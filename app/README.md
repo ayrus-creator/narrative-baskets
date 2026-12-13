@@ -50,20 +50,19 @@ https://narrative-baskets.onrender.com. That is the default URL, and both EAS pr
        (`lastValidBlockHeight`). Anything not found by then is shown as not sent.
 
      Every step and error is logged to the Metro console as `[MWA] …`.
-  **Per-coin mode** (for slower phones): one wallet approval per coin instead of one for the whole basket.
-  Each coin is rebuilt (fresh quote and blockhash, `POST /swap/build` with `coinIds`) right before its own
-  wallet request, with progress ("Buying 2 of 4: NOS…"). A coin whose minimum dropped more than 1%, that
-  can't be built, or that you decline is marked ✗ and the next coin goes on; a wallet timeout stops the
-  run. Turn it on with "Approve each coin separately (for slower phones)" on the preview. The app turns it
-  on by itself (stored per device) after the wallet times out on a whole basket or a swap expires before
-  landing. One approval for the whole basket stays the default.
+     **Per-coin mode** (for slower phones): one wallet approval per coin instead of one for the whole basket.
+     Each coin is rebuilt (fresh quote and blockhash, `POST /swap/build` with `coinIds`) right before its own
+     wallet request, with progress ("Buying 2 of 4: NOS…"). A coin whose minimum dropped more than 1%, that
+     can't be built, or that you decline is marked ✗ and the next coin goes on; a wallet timeout stops the
+     run. Turn it on with "Approve each coin separately (for slower phones)" on the preview. The app turns it
+     on by itself (stored per device) after the wallet times out on a whole basket or a swap expires before
+     landing. One approval for the whole basket stays the default.
 
   "Retry N missing coins" appears when a basket ended partial (not sent, or failed on-chain). It previews
   just those coins.
 
   5. The app polls `POST /swap/status` and shows each swap as confirmed, failed or not sent, with a
      Solscan link.
-
 
   Swaps use Jupiter's shared accounts (`shared_accounts_route_v2`, which `/swap/v2/build` picks itself), so
   multi-hop routes open no intermediate token accounts. The rent shown is only for the token account of
