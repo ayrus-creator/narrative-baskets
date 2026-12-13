@@ -43,7 +43,12 @@ https://narrative-baskets.onrender.com. That is the default URL, and both EAS pr
      - `sign_and_send_transactions`, in batches of the wallet's `max_transactions_per_request`. If the
        wallet can't or won't sign-and-send, the rest are signed with `sign_transactions` in the same
        session and sent through RPC by the app.
-     - While the wallet checks the swaps, the app says that this can take up to a minute on some phones.
+     - Right before each signing request, inside the session, the app writes a fresh `confirmed`
+       blockhash into the unsigned transactions (`lib/blockhash.ts`). Mainnet runs ~213 ms slots (Dec 2026),
+       so a blockhash lasts only 150 blocks, **about 31 s**; the server's blockhash would already be several
+       seconds old. A batch the wallet already saw is never changed (a different blockhash would make a
+       different transaction).
+     - While the wallet checks the swaps, the app asks you to approve as soon as they show.
      - The native module gives each request **90 s** (fixed in the APK). If the wallet hasn't answered
        by then, the app does **not** ask again. It looks for the swaps on-chain by matching each
        transaction's message against the wallet's recent transactions, until the blockhash expires

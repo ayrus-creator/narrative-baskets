@@ -20,6 +20,7 @@ npm install
 | `npm run heat -- [categoryId ...]` | Heat diagnostics: raw inputs, component scores and the label under each benchmark (global, solana-ecosystem, sol). Read-only. |
 | `npm test` | Vitest, offline (recorded fixtures) |
 | `npm run capture-fixtures -- <categoryId> [--chain-only]` | Re-record the integration fixture (`--chain-only` keeps market data and quotes, re-records only Solana RPC calls) |
+| `node scripts/diagnoseSwaps.mjs [categoryId] [amountUsd] [wallet]` | Builds a basket's swaps on the live API and checks each one the way a wallet would, signing and sending nothing: lookup tables, compute budget, token program, simulation with program logs, blocks left on the blockhash |
 | `npx tsx scripts/captureAuthorityFixtures.ts` | Re-record the real-token authority cases (RENDER, Wormhole WETH, AIXBT, BONK, ATH, GRASS, VIRTUAL) |
 
 ## API

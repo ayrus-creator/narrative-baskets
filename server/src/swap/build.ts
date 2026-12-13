@@ -80,7 +80,7 @@ export interface SwapBuildResult {
     solNeeded: number;
   };
   balances: { sol: number; input: number };
-  /** Transactions expire around this block height (~60-90 s after building). */
+  /** Transactions expire around this block height (150 blocks: ~31 s on mainnet's ~213 ms slots, Dec 2026). */
   lastValidBlockHeight: number | null;
   warnings: string[];
 }

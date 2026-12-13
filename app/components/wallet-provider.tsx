@@ -6,7 +6,15 @@ import { toUint8Array } from 'js-base64'
 import { createContext, PropsWithChildren, useContext, useMemo } from 'react'
 import { ChainLookup, findSent } from '@/lib/find-sent'
 import { createMwa, MwaIdentity, SendOutcome, StoredWallet, walletName } from '@/lib/mwa'
+
 import { nativeOpenSession } from '@/lib/mwa-native'
+
+/** What a signing request gives back (see lib/mwa.ts SignAndSendResult). */
+export interface SignedBatch {
+  outcomes: SendOutcome[]
+  transactions: Uint8Array[]
+  lastValidBlockHeight?: number
+}
 
 export interface WalletAccount {
   address: Address
@@ -20,9 +28,10 @@ export interface WalletContextValue {
   disconnect: () => Promise<void>
   /**
    * Sign and send pre-built, serialized transactions in ONE Mobile Wallet Adapter session
-   * (signAndSendTransactions, or signTransactions + RPC as a fallback). One outcome per transaction, in order.
+   * (signAndSendTransactions, or signTransactions + RPC as a fallback), each with a fresh blockhash written
+   * in right before its request. One outcome per transaction, in order, plus the transactions as signed.
    */
-  signAndSendSerialized: (transactions: Uint8Array[]) => Promise<SendOutcome[]>
+  signAndSendSerialized: (transactions: Uint8Array[]) => Promise<SignedBatch>
   /** The connected wallet's name ("Phantom"), when it can be told from what it reported. */
   walletName?: string
   /**
@@ -80,6 +89,10 @@ export function WalletProvider({
       store: AsyncStorage,
       chain,
       identity,
+      latestBlockhash: async () => {
+        const { value } = await rpc.getLatestBlockhash({ commitment: 'confirmed' }).send()
+        return { blockhash: value.blockhash, lastValidBlockHeight: Number(value.lastValidBlockHeight) }
+      },
       sendRaw: (base64) =>
         rpc
           .sendTransaction(base64 as Base64EncodedWireTransaction, {
@@ -120,7 +133,8 @@ export function WalletProvider({
       async signAndSendSerialized(transactions) {
         if (!account) throw new Error('Connect a wallet first')
         try {
-          return (await mwa.signAndSend(transactions, account.address)).outcomes
+          const r = await mwa.signAndSend(transactions, account.address)
+          return { outcomes: r.outcomes, transactions: r.transactions, lastValidBlockHeight: r.lastValidBlockHeight }
         } finally {
           // The session may have replaced or refreshed the stored authorization.
           await remember(await mwa.load())

@@ -61,7 +61,8 @@ function run(o: {
     },
     signAndSend: async ([tx]) => {
       signed.push(tx![0]!)
-      return o.sign ? o.sign(tx!, n++) : [{ signature: `sig-${tx![0]}` }]
+      const outcomes = o.sign ? await o.sign(tx!, n++) : [{ signature: `sig-${tx![0]}` }]
+      return { outcomes, transactions: [tx!] }
     },
     onStep: (s) => progress.push(s),
   })
@@ -139,7 +140,8 @@ describe('buyPerCoin', () => {
   it('stops after a wallet timeout: that coin is looked up on-chain, the rest can be retried', async () => {
     const t = run({
       sign: async (tx, n) => {
-        if (n === 1) throw new WalletTimeoutError([{}])
+        // The wallet got WIF with a fresh blockhash written in (here: bytes [99]), valid to block 999.
+        if (n === 1) throw new WalletTimeoutError([{}], [new Uint8Array([99])], 999)
         return [{ signature: `sig-${tx[0]}` }]
       },
     })
@@ -152,8 +154,9 @@ describe('buyPerCoin', () => {
     expect(r.signatures).toEqual(['sig-1', ''])
     expect(r.sendErrors).toEqual([undefined, undefined])
     expect(r.build.legs[3]).toMatchObject({ status: 'failed', error: 'not tried: your wallet timed out on WIF' })
-    // Search for the timed-out coin until ITS blockhash expires.
-    expect(r.build.lastValidBlockHeight).toBe(202)
+    // Look on-chain for WIF exactly as the wallet got it, until ITS fresh blockhash expires.
+    expect(r.build.transactions[1]).toBe(Buffer.from([99]).toString('base64'))
+    expect(r.build.lastValidBlockHeight).toBe(999)
   })
 
   it('stops when the wallet session breaks', async () => {

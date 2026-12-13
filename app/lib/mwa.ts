@@ -13,6 +13,7 @@
  */
 import { getBase58Decoder, getTransactionDecoder } from '@solana/kit'
 import { fromUint8Array, toUint8Array } from 'js-base64'
+import { withBlockhash } from '@/lib/blockhash'
 
 // Types and constants mirrored from @solana-mobile/mobile-wallet-adapter-protocol, so this file
 // doesn't load its native module (tests run in Node). The provider passes the real `transact`.
@@ -71,7 +72,22 @@ export interface MwaDeps {
   identity: MwaIdentity
   /** Send a signed wire transaction (base64) through RPC; resolves to its signature. */
   sendRaw: (base64: string) => Promise<string>
+  /**
+   * The latest blockhash ("confirmed"). If given, it is written into the unsigned transactions inside the
+   * session right before each signing request: mainnet's ~213 ms slots leave a blockhash only ~31 s.
+   */
+  latestBlockhash?: () => Promise<{ blockhash: string; lastValidBlockHeight: number }>
   log?: (...args: unknown[]) => void
+}
+
+/** What signAndSend gives back. */
+export interface SignAndSendResult {
+  outcomes: SendOutcome[]
+  wallet: StoredWallet
+  /** The transactions as given to the wallet (fresh blockhash). */
+  transactions: Uint8Array[]
+  /** When the last of them expires, if a fresh blockhash was written. */
+  lastValidBlockHeight?: number
 }
 
 /** One per transaction, in order: the signature if it was sent, otherwise why not. */
@@ -87,7 +103,13 @@ export interface SendOutcome {
  */
 export class WalletTimeoutError extends Error {
   readonly code = 'ERROR_REQUEST_TIMEOUT'
-  constructor(readonly outcomes: SendOutcome[]) {
+  constructor(
+    readonly outcomes: SendOutcome[],
+    /** The transactions as given to the wallet (fresh blockhash), to look them up on-chain. */
+    readonly transactions: Uint8Array[] = [],
+    /** When the last of them expires. */
+    readonly lastValidBlockHeight?: number,
+  ) {
     super('The wallet took longer than 90 seconds to answer')
     this.name = 'WalletTimeoutError'
   }
@@ -344,11 +366,31 @@ export function createMwa(deps: MwaDeps) {
      * Re-sending a transaction is harmless: the same message signs to the same signature, and the
      * network drops duplicates.
      */
-    async signAndSend(
-      transactions: Uint8Array[],
-      expectedAddress?: string,
-    ): Promise<{ outcomes: SendOutcome[]; wallet: StoredWallet }> {
-      const payloads = transactions.map((t) => fromUint8Array(t))
+    async signAndSend(transactions: Uint8Array[], expectedAddress?: string): Promise<SignAndSendResult> {
+      const wires: Uint8Array[] = transactions.map((t) => t.slice())
+      const payloads = wires.map((t) => fromUint8Array(t))
+      let lastValidBlockHeight: number | undefined
+
+      /** Write a fresh blockhash into this batch right before it goes to the wallet. */
+      async function refresh(batch: number[]) {
+        if (!deps.latestBlockhash) return
+        try {
+          const t0 = Date.now()
+          const fresh = await deps.latestBlockhash()
+          for (const i of batch) {
+            wires[i] = withBlockhash(wires[i]!, fresh.blockhash)
+            payloads[i] = fromUint8Array(wires[i]!)
+          }
+          lastValidBlockHeight = Math.max(lastValidBlockHeight ?? 0, fresh.lastValidBlockHeight)
+          log(
+            `fresh blockhash ${fresh.blockhash} (valid to block ${fresh.lastValidBlockHeight}, ~31 s) ` +
+              `written into ${batch.length} tx in ${Date.now() - t0} ms`,
+          )
+        } catch (e) {
+          fail('fresh blockhash (keeping the server one)', e)
+        }
+      }
+      const timedOut = () => new WalletTimeoutError(outcomes, wires, lastValidBlockHeight)
       const signedForRpc: { index: number; wire: Uint8Array }[] = []
       const outcomes: SendOutcome[] = payloads.map(() => ({}))
 
@@ -365,6 +407,7 @@ export function createMwa(deps: MwaDeps) {
 
         const indices = payloads.map((_, i) => i)
         for (const batch of chunk(indices, max)) {
+          await refresh(batch)
           if (signAndSendOk) {
             log(`batch: indices ${batch.join(',')}`)
             try {
@@ -384,7 +427,7 @@ export function createMwa(deps: MwaDeps) {
               const code = errorCode(e)
               // The wallet may still be checking, signing and sending them: never ask again.
               if (code === 'ERROR_REQUEST_TIMEOUT') {
-                timeout = new WalletTimeoutError(outcomes)
+                timeout = timedOut()
                 return stored
               }
               // The session is gone, or the user plainly declined a single transaction: stop here.
@@ -406,7 +449,7 @@ export function createMwa(deps: MwaDeps) {
             ).signed_payloads
           } catch (e) {
             if (errorCode(e) === 'ERROR_REQUEST_TIMEOUT') {
-              timeout = new WalletTimeoutError(outcomes)
+              timeout = timedOut()
               return stored
             }
             throw e
@@ -436,7 +479,7 @@ export function createMwa(deps: MwaDeps) {
         log('the wallet timed out: not asking again; the app looks for these transactions on-chain')
         throw timeout
       }
-      return { outcomes, wallet }
+      return { outcomes, wallet, transactions: wires, lastValidBlockHeight }
     },
   }
 }

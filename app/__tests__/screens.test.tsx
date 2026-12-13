@@ -12,13 +12,24 @@ vi.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ id: 'meme-token' }),
 }))
 
+type Signed = {
+  outcomes: { signature?: string; error?: string }[]
+  transactions: Uint8Array[]
+  lastValidBlockHeight?: number
+}
+/** A signing result: outcomes, and the transactions as the wallet got them. */
+const signed = (outcomes: Signed['outcomes'], transactions: Uint8Array[] = []): Signed => ({ outcomes, transactions })
+
 const wallet = {
   account: { address: 'User1111111111111111111111111111111111111111', label: 'test' } as
     { address: string; label: string } | undefined,
   connect: vi.fn(),
   disconnect: vi.fn(),
-  signAndSendSerialized: vi.fn(async (txs: Uint8Array[]): Promise<{ signature?: string; error?: string }[]> =>
-    txs.map((_, i) => ({ signature: `sig${i + 1}` })),
+  signAndSendSerialized: vi.fn(async (txs: Uint8Array[]): Promise<Signed> =>
+    signed(
+      txs.map((_, i) => ({ signature: `sig${i + 1}` })),
+      txs,
+    ),
   ),
   walletName: 'Phantom' as string | undefined,
   findSent: vi.fn(async (txs: Uint8Array[], _cache: Map<string, Uint8Array | null>) =>
@@ -278,10 +289,9 @@ describe('Buy', () => {
   })
 
   it('shows a swap the network refused as not sent, and polls only the sent ones', async () => {
-    wallet.signAndSendSerialized.mockImplementationOnce(async () => [
-      { signature: 'sig1' },
-      { error: 'the network refused it: blockhash not found' },
-    ])
+    wallet.signAndSendSerialized.mockImplementationOnce(async () =>
+      signed([{ signature: 'sig1' }, { error: 'the network refused it: blockhash not found' }]),
+    )
     const polled: string[][] = []
     stubFetch({
       '/swap/build': () => swapBuild(),
@@ -349,7 +359,7 @@ describe('Buy', () => {
   })
 
   it('tells the user the wallet is checking the swaps while it waits', async () => {
-    let finish: (v: { signature?: string }[]) => void = () => {}
+    let finish: (v: Signed) => void = () => {}
     wallet.signAndSendSerialized.mockImplementationOnce(() => new Promise((r) => (finish = r)))
     stubFetch({ '/swap/build': () => swapBuild(), '/swap/status': () => ({ statuses: [] }) })
     const s = await render(withQuery(<BuyScreen />))
@@ -358,9 +368,9 @@ describe('Buy', () => {
     // The press resolves only when the wallet answers, so don't await it yet.
     const pressed = fireEvent.press(s.getByText('Confirm and sign 2 swaps'))
     await waitFor(() =>
-      expect(s.getByText(/Phantom is checking your swaps. This can take up to a minute on some phones/)).toBeTruthy(),
+      expect(s.getByText(/Phantom is checking your swaps. Approve them as soon as they show/)).toBeTruthy(),
     )
-    await act(async () => finish([{ signature: 'sig1' }, { signature: 'sig2' }]))
+    await act(async () => finish(signed([{ signature: 'sig1' }, { signature: 'sig2' }])))
     await pressed
     await waitFor(() => expect(s.queryByText(/is checking your swaps/)).toBeNull())
   })
@@ -407,7 +417,17 @@ describe('Buy', () => {
     })
     let release: () => void = () => {}
     wallet.signAndSendSerialized.mockImplementationOnce(
-      (txs) => new Promise((r) => (release = () => r(txs.map(() => ({ signature: 'sigW' }))))),
+      (txs) =>
+        new Promise(
+          (r) =>
+            (release = () =>
+              r(
+                signed(
+                  txs.map(() => ({ signature: 'sigW' })),
+                  txs,
+                ),
+              )),
+        ),
     )
     const s = await render(withQuery(<BuyScreen />))
     await fireEvent.press(s.getByText('Preview'))
@@ -442,10 +462,9 @@ describe('Buy', () => {
   })
 
   it('offers to retry the missing coins of a partial basket', async () => {
-    wallet.signAndSendSerialized.mockImplementationOnce(async () => [
-      { signature: 'sig1' },
-      { error: 'the network refused it: insufficient funds' },
-    ])
+    wallet.signAndSendSerialized.mockImplementationOnce(async () =>
+      signed([{ signature: 'sig1' }, { error: 'the network refused it: insufficient funds' }]),
+    )
     const bodies: { coinIds?: string[] }[] = []
     stubFetch({
       '/swap/build': (_u, init) => {

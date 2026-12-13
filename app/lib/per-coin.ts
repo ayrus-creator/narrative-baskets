@@ -6,7 +6,7 @@
  * Also holds the stored "approve each coin separately" preference.
  */
 import { ApiError, SwapBuild, SwapLeg } from '@/lib/api'
-import { base64ToBytes } from '@/lib/format'
+import { base64ToBytes, bytesToBase64 } from '@/lib/format'
 import { describeMwaError, errorCode, KeyValueStore, SendOutcome, WalletTimeoutError } from '@/lib/mwa'
 
 export type CoinState = 'waiting' | 'building' | 'signing' | 'sent' | 'failed' | 'timeout' | 'skipped'
@@ -22,8 +22,10 @@ export interface CoinStep {
 export interface PerCoinDeps {
   /** POST /swap/build for these coins only (same amount, asset and theme as the preview). */
   build: (coinIds: string[]) => Promise<SwapBuild>
-  /** One wallet request (lib/mwa.ts signAndSend). */
-  signAndSend: (transactions: Uint8Array[]) => Promise<SendOutcome[]>
+  /** One wallet request (lib/mwa.ts signAndSend): outcomes, and the transactions as signed (fresh blockhash). */
+  signAndSend: (
+    transactions: Uint8Array[],
+  ) => Promise<{ outcomes: SendOutcome[]; transactions: Uint8Array[]; lastValidBlockHeight?: number }>
   /** Called with a fresh copy of the steps whenever one changes. */
   onStep: (steps: CoinStep[]) => void
 }
@@ -100,7 +102,11 @@ export async function buyPerCoin(previewed: SwapBuild, deps: PerCoinDeps): Promi
     done[i] = { leg, tx, lastValidBlockHeight: fresh.lastValidBlockHeight }
     set(i, { state: 'signing' })
     try {
-      const [outcome] = await deps.signAndSend([base64ToBytes(tx)])
+      const r = await deps.signAndSend([base64ToBytes(tx)])
+      // Keep the transaction as the wallet got it (fresh blockhash), for the on-chain lookup.
+      if (r.transactions[0]) done[i]!.tx = bytesToBase64(r.transactions[0])
+      if (r.lastValidBlockHeight) done[i]!.lastValidBlockHeight = r.lastValidBlockHeight
+      const [outcome] = r.outcomes
       if (outcome?.signature) {
         done[i]!.signature = outcome.signature
         set(i, { state: 'sent' })
@@ -111,6 +117,8 @@ export async function buyPerCoin(previewed: SwapBuild, deps: PerCoinDeps): Promi
     } catch (e) {
       if (e instanceof WalletTimeoutError) {
         timedOut = true
+        if (e.transactions[0]) done[i]!.tx = bytesToBase64(e.transactions[0])
+        if (e.lastValidBlockHeight) done[i]!.lastValidBlockHeight = e.lastValidBlockHeight
         set(i, { state: 'timeout', error: describeMwaError(e) })
         stop = `not tried: your wallet timed out on ${before.symbol}`
         continue

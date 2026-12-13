@@ -9,6 +9,7 @@ import { api, SOL_MINT, SwapBuild, SwapStatus, USDC_MINT } from '@/lib/api'
 import {
   amount,
   base64ToBytes,
+  bytesToBase64,
   costPct,
   legResults,
   parseAmount,
@@ -136,7 +137,7 @@ export default function BuyScreen() {
     if (mode.perCoin) return confirmPerCoin(previewed)
     setError(null)
     // Rebuild immediately before opening the wallet: the server compiles every swap with the freshest
-    // "confirmed" blockhash, so the wallet gets the longest possible time (slow phones need ~1 min).
+    // "confirmed" blockhash and fresh prices (the app writes an even fresher blockhash in inside the wallet session).
     setPhase({ kind: 'refreshing', build: previewed })
     const b = await build()
     if (!b) {
@@ -150,17 +151,26 @@ export default function BuyScreen() {
     setPhase({ kind: 'signing', build: b })
     try {
       // ONE Mobile Wallet Adapter session for every swap (batched to the wallet's limit inside it).
-      const outcomes = await wallet.signAndSendSerialized(b.transactions.map(base64ToBytes))
-      const signatures = outcomes.map((o) => o.signature ?? '')
-      const sendErrors = outcomes.map((o) => o.error)
-      setPhase({ kind: 'sent', build: b, signatures, sendErrors, statuses: [], done: false, sentAt: Date.now() })
+      const r = await wallet.signAndSendSerialized(b.transactions.map(base64ToBytes))
+      const signatures = r.outcomes.map((o) => o.signature ?? '')
+      const sendErrors = r.outcomes.map((o) => o.error)
+      setPhase({
+        kind: 'sent',
+        build: asSigned(b, r.transactions, r.lastValidBlockHeight),
+        signatures,
+        sendErrors,
+        statuses: [],
+        done: false,
+        sentAt: Date.now(),
+      })
     } catch (e) {
       if (e instanceof WalletTimeoutError) {
         // The wallet may still send them: never ask again, find them on-chain instead.
         slowWallet()
         setPhase({
           kind: 'sent',
-          build: b,
+          // Look on-chain for the transactions exactly as the wallet got them (fresh blockhash).
+          build: asSigned(b, e.transactions, e.lastValidBlockHeight),
           signatures: e.outcomes.map((o) => o.signature ?? ''),
           sendErrors: e.outcomes.map((o) => o.error),
           statuses: [],
@@ -240,6 +250,16 @@ export default function BuyScreen() {
       </ScrollView>
     </>
   )
+}
+
+/** The build with its transactions as given to the wallet (fresh blockhash written in) and their expiry. */
+function asSigned(b: SwapBuild, transactions: Uint8Array[], lastValidBlockHeight?: number): SwapBuild {
+  if (transactions.length !== b.transactions.length) return b
+  return {
+    ...b,
+    transactions: transactions.map(bytesToBase64),
+    lastValidBlockHeight: lastValidBlockHeight ?? b.lastValidBlockHeight,
+  }
 }
 
 function AmountForm(p: {
@@ -375,8 +395,8 @@ function Preview({
       </View>
       {busy === 'signing' ? (
         <Banner kind="info">
-          {walletName ?? 'Your wallet'} is checking your swaps. This can take up to a minute on some phones: keep it
-          open, and approve when it asks.
+          {walletName ?? 'Your wallet'} is checking your swaps. Approve them as soon as they show: Solana swaps expire
+          about 30 seconds after the wallet gets them.
         </Banner>
       ) : null}
       <Button
@@ -415,7 +435,7 @@ function BuyingProgress({ build, steps, walletName }: { build: SwapBuild; steps:
       <Banner kind="info">
         {step ? `Buying ${current + 1} of ${n}: ${step.symbol}…` : `Buying ${n} coins…`}
         {step?.state === 'signing'
-          ? ` ${walletName ?? 'Your wallet'} is checking the swap. This can take up to a minute on some phones: keep it open, and approve when it asks.`
+          ? ` ${walletName ?? 'Your wallet'} is checking the swap. Approve it as soon as it shows: it expires about 30 seconds after the wallet gets it.`
           : ''}
       </Banner>
       {steps.map((s) => (

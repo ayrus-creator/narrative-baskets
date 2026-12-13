@@ -12,6 +12,7 @@ import {
 import { fromUint8Array, toUint8Array } from 'js-base64'
 import { describe, expect, it } from 'vitest'
 import { AppConfig } from '@/constants/app-config'
+import { blockhashOffset } from '@/lib/blockhash'
 import {
   createMwa,
   describeMwaError,
@@ -88,6 +89,8 @@ interface FakeOptions {
 /** A scripted wallet session; `calls` records every raw MWA request in order (sign payloads as a count). */
 function fakeWallet(o: FakeOptions = {}) {
   const calls: { method: string; params?: unknown }[] = []
+  /** The payloads (base64) of every signing request. */
+  const payloadsSeen: string[][] = []
   let sessions = 0
   const result = (token: string): MwaAuthorizationResult => ({
     accounts: [{ address: fromUint8Array(o.account ?? KEY_A), label: 'Phantom' }],
@@ -99,6 +102,7 @@ function fakeWallet(o: FakeOptions = {}) {
     async invoke(method, params) {
       const payloads = params.payloads as string[] | undefined
       calls.push({ method, params: payloads ? payloads.length : params })
+      if (payloads) payloadsSeen.push(payloads)
       switch (method) {
         case 'authorize':
           if (params.auth_token && o.tokenRefused) throw protocolError(-1, 'auth token not valid')
@@ -123,6 +127,7 @@ function fakeWallet(o: FakeOptions = {}) {
   }
   return {
     calls,
+    payloadsSeen,
     sessions: () => sessions,
     openSession: async <T>(run: (s: MwaSession) => Promise<T>) => {
       sessions++
@@ -131,7 +136,11 @@ function fakeWallet(o: FakeOptions = {}) {
   }
 }
 
-function setup(o: FakeOptions = {}, sendRaw?: (b64: string) => Promise<string>) {
+function setup(
+  o: FakeOptions = {},
+  sendRaw?: (b64: string) => Promise<string>,
+  latestBlockhash?: () => Promise<{ blockhash: string; lastValidBlockHeight: number }>,
+) {
   const w = fakeWallet(o)
   const store = new MemoryStore()
   const logs: string[] = []
@@ -148,6 +157,7 @@ function setup(o: FakeOptions = {}, sendRaw?: (b64: string) => Promise<string>) 
         return firstSignature(toUint8Array(b64))
       }),
     log: (...a) => logs.push(a.map(String).join(' ')),
+    latestBlockhash,
   })
   return { ...w, store, logs, sent, mwa }
 }
@@ -417,6 +427,77 @@ describe('MWA signAndSend', () => {
     const t = setup({ account: KEY_B })
     await expect(t.mwa.signAndSend(txs(), ADDR_A)).rejects.toThrow(/built for/)
     expect(t.calls.map((c) => c.method)).toEqual(['authorize'])
+  })
+})
+
+describe('fresh blockhash inside the session', () => {
+  const blockhashOf = (b64: string) => {
+    const wire = toUint8Array(b64)
+    const at = blockhashOffset(wire)
+    return b58(wire.subarray(at, at + 32))
+  }
+  const hash = (n: number) => b58(new Uint8Array(32).fill(n))
+  /** A blockhash source: 11, 12, 13, ... valid to 1000, 1001, ... */
+  const source = () => {
+    let n = 10
+    return async () => ({ blockhash: hash(++n), lastValidBlockHeight: 989 + n })
+  }
+
+  it('writes a fresh blockhash into every transaction right before the signing request', async () => {
+    const t = setup({}, undefined, source())
+    const r = await t.mwa.signAndSend([tx(), tx()])
+    expect(t.payloadsSeen[0]!.map(blockhashOf)).toEqual([hash(11), hash(11)])
+    expect(r.transactions.map((w) => blockhashOf(fromUint8Array(w)))).toEqual([hash(11), hash(11)])
+    expect(r.lastValidBlockHeight).toBe(1000)
+    expect(t.logs.some((l) => l.includes('fresh blockhash'))).toBe(true)
+  })
+
+  it('takes a new one per batch, but never changes a batch the wallet already saw', async () => {
+    let n = 0
+    const t = setup(
+      {
+        caps: { max_transactions_per_request: 2 },
+        signAndSend: async (p) => {
+          if (n++ === 0) throw protocolError(-4, 'not submitted')
+          return { signatures: p.map(() => fromUint8Array(new Uint8Array(64).fill(7))) }
+        },
+      },
+      undefined,
+      source(),
+    )
+    const r = await t.mwa.signAndSend([tx(), tx(), tx()])
+    // Batch 1: sign_and_send (fails) then sign_transactions with the SAME blockhash; batch 2: a new one.
+    expect(t.calls.filter((c) => /^sign_/.test(c.method)).map((c) => c.method)).toEqual([
+      'sign_and_send_transactions',
+      'sign_transactions',
+      'sign_transactions',
+    ])
+    expect(t.payloadsSeen.map((p) => p.map(blockhashOf))).toEqual([
+      [hash(11), hash(11)],
+      [hash(11), hash(11)],
+      [hash(12)],
+    ])
+    expect(r.lastValidBlockHeight).toBe(1001)
+  })
+
+  it('keeps the server blockhash if a fresh one cannot be fetched', async () => {
+    const t = setup({}, undefined, async () => Promise.reject(new Error('rpc down')))
+    const r = await t.mwa.signAndSend([tx()])
+    expect(blockhashOf(t.payloadsSeen[0]![0]!)).toBe(b58(new Uint8Array(32).fill(9)))
+    expect(r.lastValidBlockHeight).toBeUndefined()
+    expect(t.logs.some((l) => l.includes('fresh blockhash (keeping the server one) FAILED'))).toBe(true)
+  })
+
+  it('on a timeout, hands back the transactions as the wallet got them, for the on-chain lookup', async () => {
+    const t = setup(
+      { signAndSend: () => Promise.reject(sessionError('ERROR_REQUEST_TIMEOUT', 'Timed out')) },
+      undefined,
+      source(),
+    )
+    const err = (await t.mwa.signAndSend([tx()]).catch((e) => e)) as WalletTimeoutError
+    expect(err).toBeInstanceOf(WalletTimeoutError)
+    expect(blockhashOf(fromUint8Array(err.transactions[0]!))).toBe(hash(11))
+    expect(err.lastValidBlockHeight).toBe(1000)
   })
 })
 

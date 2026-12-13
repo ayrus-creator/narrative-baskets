@@ -1,4 +1,4 @@
-import { toUint8Array } from 'js-base64'
+import { fromUint8Array, toUint8Array } from 'js-base64'
 import type { BasketToken, CheckResult, RejectedToken, RiskLevel, SwapBuild, SwapLeg, SwapStatus } from '@/lib/api'
 
 export const pct = (f: number | null | undefined, digits = 1) => (f == null ? '–' : `${(f * 100).toFixed(digits)}%`)
@@ -129,3 +129,4 @@ export function parseAmount(text: string): { ok: true; value: number } | { ok: f
 
 /** Base64 -> bytes (React Native has no Buffer). */
 export const base64ToBytes = (b64: string): Uint8Array => toUint8Array(b64)
+export const bytesToBase64 = (bytes: Uint8Array): string => fromUint8Array(bytes)
