@@ -29,6 +29,10 @@ export function fixtureDeps(categoryId: string): { src: MarketDataSource; jup: Q
     accounts: (addrs) => Promise.all(addrs.map((a) => get<null>(`account:${a}`))),
     signatures: (addr, limit) => get(`signatures:${addr}:${limit}`),
     transactionAccountKeys: (sig) => get(`txKeys:${sig}`),
+    accountData: async (a) => {
+      const r = await get<{ owner: string; data64: string } | null>(`data:${a}`);
+      return r ? { owner: r.owner, data: Buffer.from(r.data64, "base64") } : null;
+    },
   };
   return { src, jup, rpc, fx };
 }

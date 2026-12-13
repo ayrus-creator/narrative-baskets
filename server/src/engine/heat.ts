@@ -18,6 +18,8 @@ export interface HeatResult {
   volumeTrend: number | null;
   oneCoin: { flagged: boolean; coinId: string | null; shareOfGain: number };
   tokensMeasured: number;
+  /** Each component's 0..1 score and the weighted total before the one-coin penalty. */
+  components: { relStrength: number; breadth: number; volumeTrend: number; beforePenalty: number };
 }
 
 /** Combined 7d market-cap change, reconstructing each coin's market cap 7 days ago from its 7d price change. */
@@ -88,8 +90,8 @@ export function computeHeat(solanaMarkets: CgMarket[], marketChange: number, vol
   const relScore = clamp01((rel * 100) / H.fullScoreRelStrengthPct);
   const volScore = volTrend == null ? 0.5 : clamp01((volTrend - 1) / (H.fullScoreVolumeTrend - 1));
   const w = H.componentWeights;
-  let score = relScore * w.relStrength + b * w.breadth + volScore * w.volumeTrend;
-  if (oneCoin.flagged) score *= H.oneCoinPenalty;
+  const beforePenalty = relScore * w.relStrength + b * w.breadth + volScore * w.volumeTrend;
+  const score = oneCoin.flagged ? beforePenalty * H.oneCoinPenalty : beforePenalty;
 
   // HOT must beat the market and be broad-based.
   let label: HeatLabel = score >= H.hotMinScore ? "HOT" : score >= H.warmMinScore ? "WARM" : "COOLING";
@@ -105,5 +107,6 @@ export function computeHeat(solanaMarkets: CgMarket[], marketChange: number, vol
     volumeTrend: volTrend,
     oneCoin,
     tokensMeasured: deltas.size,
+    components: { relStrength: relScore, breadth: b, volumeTrend: volScore, beforePenalty },
   };
 }

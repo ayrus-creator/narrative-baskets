@@ -3,12 +3,12 @@ import type { ChainSource, MarketDataSource, QuoteSource } from "../clients/type
 import { type AuthorityLabel, AuthorityInspector } from "./authority.js";
 import { type ExitTestResult, exitTest } from "./exitTest.js";
 import type { HeatResult } from "./heat.js";
-import { categoryHeat, overallMarket7dChange } from "./narratives.js";
+import { benchmark7dChange, categoryHeat } from "./narratives.js";
 import { type RiskResult, riskometer } from "./riskometer.js";
 import { type CheckResult, type SafetyResult, type TokenMetrics, failureReasons, runSafety } from "./safety.js";
-import { annualizedVol, dailySeries, logReturns } from "./stats.js";
 import { loadCategory, loadExclusionIds } from "./universe.js";
-import { type CapBinding, type QualityScore, inverseVolWeights, qualityScore } from "./weights.js";
+import { type CapBinding, type QualityScore, inverseVolWeights } from "./weights.js";
+import { rankCandidates } from "./selection.js";
 
 export interface BasketToken {
   coinId: string;
@@ -52,12 +52,16 @@ export interface BasketResult {
   exitCost: {
     totalUsdIn: number;
     totalUsdOut: number;
-    /** 1 − out/in across the whole basket (impact + fees vs CoinGecko price). */
+    /** 1 − out/in across the whole basket (impact + fees vs CoinGecko price), floored at 0. */
     basketExitCost: number;
+    /** The same before flooring: negative when the quote beat the CoinGecko price. */
+    basketExitCostRaw: number;
     weightedPriceImpact: number;
     stressMultiplier: number;
     stressWeightedPriceImpact: number | null;
+    /** Floored at 0 like basketExitCost. */
     stressBasketExitCost: number | null;
+    stressBasketExitCostRaw: number | null;
   } | null;
   riskometer: RiskResult | null;
   heat: HeatResult;
@@ -65,12 +69,6 @@ export interface BasketResult {
   generatedAt: string;
 }
 
-interface Candidate {
-  safety: SafetyResult;
-  returns: number[];
-  vol: number;
-  quality: QualityScore;
-}
 
 const W = config.weights;
 
@@ -95,7 +93,7 @@ export async function buildBasket(
   const [universe, exclusionIds, marketChange] = await Promise.all([
     loadCategory(src, categoryId),
     loadExclusionIds(src),
-    overallMarket7dChange(src),
+    benchmark7dChange(src),
   ]);
   const heat = await categoryHeat(src, universe, marketChange);
   const base = {
@@ -132,23 +130,8 @@ export async function buildBasket(
   const rejected: RejectedToken[] = safety.filter((s) => !s.passed).map((s) => rejectedFrom(s, "safety", failureReasons(s)));
 
   // 2. Price history → volatility → quality
-  const candidates: Candidate[] = [];
-  await Promise.all(
-    safety
-      .filter((s) => s.passed)
-      .map(async (s) => {
-        const chart = await src.marketChart(s.token.coinId, W.historyDays).catch(() => null);
-        const closes = chart ? dailySeries(chart.prices) : [];
-        if (closes.length < 8) {
-          rejected.push(rejectedFrom(s, "history", [`only ${closes.length} daily prices in the last ${W.historyDays}d`]));
-          return;
-        }
-        const returns = logReturns(closes);
-        const vol = annualizedVol(returns);
-        candidates.push({ safety: s, returns, vol, quality: qualityScore(s.metrics, vol) });
-      }),
-  );
-  candidates.sort((a, b) => b.quality.total - a.quality.total);
+  const { candidates, noHistory } = await rankCandidates(src, safety);
+  for (const { safety: s, days } of noHistory) rejected.push(rejectedFrom(s, "history", [`only ${days} daily prices in the last ${W.historyDays}d`]));
 
   // 3. Pick the top tokens, weight them, exit-test; replace failures and repeat.
   const queue = [...candidates];
@@ -256,6 +239,9 @@ export async function buildBasket(
   const stressOut = stressed.reduce((s, t) => s + (t.exit.stress!.usdOut ?? 0), 0);
   const stressW = stressed.reduce((s, t) => s + t.weight, 0);
 
+  const exitRaw = totalIn > 0 ? 1 - totalOut / totalIn : 0;
+  const stressRaw = stressIn > 0 ? 1 - stressOut / stressIn : null;
+
   const risk = riskometer(
     tokens.map((t) => ({
       weight: t.weight,
@@ -274,11 +260,13 @@ export async function buildBasket(
     exitCost: {
       totalUsdIn: totalIn,
       totalUsdOut: totalOut,
-      basketExitCost: totalIn > 0 ? 1 - totalOut / totalIn : 0,
+      basketExitCost: Math.max(0, exitRaw),
+      basketExitCostRaw: exitRaw,
       weightedPriceImpact: wImpact,
       stressMultiplier: config.exitTest.stressMultiplier,
       stressWeightedPriceImpact: stressW > 0 ? stressed.reduce((s, t) => s + t.weight * t.exit.stress!.priceImpact!, 0) / stressW : null,
-      stressBasketExitCost: stressIn > 0 ? 1 - stressOut / stressIn : null,
+      stressBasketExitCost: stressRaw == null ? null : Math.max(0, stressRaw),
+      stressBasketExitCostRaw: stressRaw,
     },
     riskometer: risk,
   };

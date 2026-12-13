@@ -11,7 +11,12 @@ export function createApp(deps: Deps) {
 
   app.get("/health", (c) => c.json({ status: "ok", time: new Date().toISOString() }));
 
-  app.get("/narratives", async (c) => c.json(await listNarratives(deps.src, { chain: deps.rpc })));
+  // Duplicate themes (duplicate_of set) are hidden unless ?all=1.
+  app.get("/narratives", async (c) => {
+    const r = await listNarratives(deps.src, { chain: deps.rpc });
+    const all = c.req.query("all") === "1";
+    return c.json(all ? r : { ...r, narratives: r.narratives.filter((n) => !n.duplicate_of) });
+  });
 
   app.get("/baskets/:categoryId", async (c) => {
     const sizeParam = c.req.query("size");

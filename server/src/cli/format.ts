@@ -43,6 +43,9 @@ export function heatLine(h: HeatResult): string {
   );
 }
 
+/** Show the raw value next to a floored cost when the quote beat the reference price. */
+const raw = (r: number | null) => (r != null && r < 0 ? ` (raw ${(r * 100).toFixed(2)}%: quote beat CoinGecko price)` : "");
+
 export function renderBasket(b: BasketResult, showAllRejected = false): string {
   const out: string[] = [];
   out.push(`\n=== ${b.category.name} (${b.category.id}) === ${b.solanaTokenCount} Solana tokens | basket ${usd(b.basketUsd)}`);
@@ -54,8 +57,8 @@ export function renderBasket(b: BasketResult, showAllRejected = false): string {
     out.push(`Riskometer: ${r.level} — ${r.reasons.join("; ")}`);
     const e = b.exitCost!;
     out.push(
-      `Exit cost: ${usd(e.totalUsdIn)} -> ${usd(e.totalUsdOut)} USDC (${pct(e.basketExitCost, 2)}, weighted impact ${pct(e.weightedPriceImpact, 3)}) | ` +
-        `${e.stressMultiplier}x stress: impact ${pct(e.stressWeightedPriceImpact, 2)}, cost ${pct(e.stressBasketExitCost, 2)}` +
+      `Exit cost: ${usd(e.totalUsdIn)} -> ${usd(e.totalUsdOut)} USDC (${pct(e.basketExitCost, 2)}${raw(e.basketExitCostRaw)}, weighted impact ${pct(e.weightedPriceImpact, 3)}) | ` +
+        `${e.stressMultiplier}x stress: impact ${pct(e.stressWeightedPriceImpact, 2)}, cost ${pct(e.stressBasketExitCost, 2)}${raw(e.stressBasketExitCostRaw)}` +
         (b.unallocatedWeight > 0.0001 ? ` | unallocated ${pct(b.unallocatedWeight)}` : ""),
     );
     out.push("\nINCLUDED");

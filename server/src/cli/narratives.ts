@@ -1,8 +1,9 @@
 import { liveDeps } from "../context.js";
 import { type NarrativeSummary, listNarratives } from "../engine/narratives.js";
-import { pct, signedPct, table, usd } from "./format.js";
+import { pct, signedPct, table } from "./format.js";
 
 const limit = Number(process.argv.find((a) => a.startsWith("--top="))?.split("=")[1] ?? 25);
+const showAll = process.argv.includes("--all");
 const deps = liveDeps();
 const r = await listNarratives(deps.src, {
   chain: deps.rpc,
@@ -39,23 +40,28 @@ for (const [reason, ids] of [...byReason.entries()].sort((a, b) => b[1].length -
 
 console.log(
   `\nOverall market 7d: ${signedPct(r.marketChange7d)} | ${r.categoriesScanned} categories, ${r.excluded.length} blocklisted, ${r.eligibleCount} eligible | ` +
-    `${r.narratives.length} basketable, ${r.hotNoSafeBasket.length} hot_no_safe_basket, ${r.omittedCount} omitted\n`,
+    `${r.narratives.length} basketable (${r.duplicateCount} duplicate), ${r.hotNoSafeBasket.length} hot_no_safe_basket, ${r.omittedCount} omitted\n`,
 );
-console.log(`BASKETABLE NARRATIVES (>= 4 Solana tokens pass every non-quote gate, authority included), hottest first`);
+const shown = r.narratives.filter((n) => showAll || !n.duplicate_of);
+const basketStr = (n: NarrativeSummary) => (n.basket ? n.basket.tokens.map((t) => `${t.symbol} ${(t.weight * 100).toFixed(0)}`).join(", ") : "—");
+console.log(`BASKETABLE NARRATIVES (>= 4 Solana tokens pass every non-quote gate, authority included), hottest first${showAll ? "" : "; duplicates hidden (--all to show)"}`);
 console.log(
   table(
-    ["#", "Category", "Heat", "Score", "Sol 7d", "Rel", "Breadth", "Vol trend", "One-coin", "Pass/Sol", "Capped", "Sol mcap", "Top tokens"],
-    r.narratives.slice(0, limit).map((n, i) => [
+    ["#", "Category", "Heat", "Score", "Sol 7d", "Rel", "Breadth", "Vol trend", "One-coin", "Pass/Sol", "Capped", "Duplicate of", "Basket (pre-quote, %)"],
+    shown.slice(0, limit).map((n, i) => [
       String(i + 1),
       n.id,
       ...heatCols(n),
       `${n.gates.passed}/${n.solanaTokenCount}`,
       capped(n),
-      usd(n.solanaMarketCapUsd),
-      n.topSolanaTokens.join(","),
+      n.duplicate_of ? `${n.duplicate_of} (${pct(n.sharedWeight, 0)})` : "—",
+      basketStr(n),
     ]),
   ),
 );
+if (!showAll && r.duplicateCount) {
+  console.log(`\nHidden duplicates: ${r.narratives.filter((n) => n.duplicate_of).map((n) => `${n.id} -> duplicate_of ${n.duplicate_of} (${pct(n.sharedWeight, 0)} shared weight)`).join("; ")}`);
+}
 console.log(`\nHOT, NO SAFE BASKET (flag hot_no_safe_basket: fewer than 4 tokens pass every non-quote gate)`);
 console.log(
   table(

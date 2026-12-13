@@ -71,6 +71,9 @@ describe(`basket build from recorded fixtures (${CATEGORY})`, () => {
 
   it("reports exit cost, riskometer and heat", () => {
     expect(b.exitCost!.totalUsdIn).toBeCloseTo(deps.fx.basketUsd);
+    expect(b.exitCost!.basketExitCost).toBe(Math.max(0, b.exitCost!.basketExitCostRaw));
+    expect(b.exitCost!.basketExitCost).toBeGreaterThanOrEqual(0);
+    expect(b.exitCost!.basketExitCostRaw).toBeCloseTo(1 - b.exitCost!.totalUsdOut / b.exitCost!.totalUsdIn, 12);
     expect(b.exitCost!.weightedPriceImpact).toBeLessThan(config.exitTest.maxPriceImpact);
     expect(["LOW", "MODERATE", "HIGH", "VERY_HIGH"]).toContain(b.riskometer!.level);
     expect(b.riskometer!.basketVolatility).toBeGreaterThan(0);
@@ -106,6 +109,14 @@ describe("API routes (fixture-backed)", () => {
     expect(body.rejected.length).toBeGreaterThan(0);
     expect(body.exitCost).not.toBeNull();
     expect(body.riskometer).not.toBeNull();
+  });
+
+  it("GET /narratives includes a pre-quote basket and hides duplicates unless ?all=1", async () => {
+    const body = (await (await app.request("/narratives")).json()) as { narratives: { duplicate_of?: string; basket: { tokens: { weight: number }[] } }[] };
+    expect(body.narratives.every((n) => !n.duplicate_of)).toBe(true);
+    const w = body.narratives[0]!.basket.tokens.reduce((s, t) => s + t.weight, 0);
+    expect(w).toBeGreaterThan(0.99);
+    expect((await app.request("/narratives?all=1")).status).toBe(200);
   });
 
   it("rejects a bad size and an unknown category", async () => {

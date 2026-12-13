@@ -180,6 +180,8 @@ export interface AccountSummary {
 export interface ChainSource extends MintAccountSource {
   /** Owner of each account, or null where the account does not exist. Same order as the input. */
   accounts(addresses: string[]): Promise<(AccountSummary | null)[]>;
+  /** Raw account data (null if the account does not exist). */
+  accountData(address: string): Promise<{ owner: string; data: Uint8Array } | null>;
   /** Recent successful transaction signatures that touch `address`, newest first. */
   signatures(address: string, limit: number): Promise<string[]>;
   /** Every account key of a transaction (including lookup-table addresses), or null if not found. */

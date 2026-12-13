@@ -101,6 +101,14 @@ export class SolanaRpcClient implements ChainSource {
     });
   }
 
+  async accountData(address: string): Promise<{ owner: string; data: Uint8Array } | null> {
+    const v = await this.cache.wrap(`rpc:data:${address}`, config.cacheTtlSec.accountOwner, async () => {
+      const r = await this.call<{ value: { owner: string; data: [string, string] } | null }>("getAccountInfo", [address, { encoding: "base64" }]);
+      return r.value ? { owner: r.value.owner, data64: r.value.data[0] } : { missing: true as const };
+    });
+    return "missing" in v ? null : { owner: v.owner, data: Buffer.from(v.data64, "base64") };
+  }
+
   signatures(address: string, limit: number): Promise<string[]> {
     return this.cache.wrap(`rpc:sigs:${address}:${limit}`, config.cacheTtlSec.signatures, async () => {
       const r = await this.call<Array<{ signature: string; err: unknown }>>("getSignaturesForAddress", [address, { limit }]);

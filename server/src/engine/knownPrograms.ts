@@ -7,6 +7,12 @@
 
 export const SYSTEM_PROGRAM = "11111111111111111111111111111111";
 
+/** SPL Token programs (their native Multisig account can hold an authority). */
+export const TOKEN_PROGRAMS = new Map([
+  ["TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", "SPL Token multisig"],
+  ["TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb", "Token-2022 multisig"],
+]);
+
 export interface BridgeAuthority {
   /** Human-readable bridge name shown in output. */
   name: string;

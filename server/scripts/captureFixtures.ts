@@ -145,12 +145,19 @@ const rpcRecorder: ChainSource = {
   accounts: (addrs) => Promise.all(addrs.map((a) => record(`account:${a}`, async () => (await live.rpc.accounts([a]))[0] ?? null))),
   signatures: (addr, limit) => record(`signatures:${addr}:${limit}`, () => live.rpc.signatures(addr, limit)),
   transactionAccountKeys: (sig) => record(`txKeys:${sig}`, () => live.rpc.transactionAccountKeys(sig)),
+  accountData: async (a) => {
+    const r = await record(`data:${a}`, async () => {
+      const d = await live.rpc.accountData(a);
+      return d ? { owner: d.owner, data64: Buffer.from(d.data).toString("base64") } : null;
+    });
+    return r ? { owner: r.owner, data: Buffer.from(r.data64, "base64") } : null;
+  },
 };
 
 if (args.includes("--chain-only")) {
   const { fixtureDeps } = await import("../test/fixtureSource.js");
   const old = fixtureDeps(categoryId);
-  for (const k of Object.keys(old.fx.calls)) if (!/^(mintAuthorities|account|signatures|txKeys):/.test(k)) calls[k] = old.fx.calls[k];
+  for (const k of Object.keys(old.fx.calls)) if (!/^(mintAuthorities|account|signatures|txKeys|data):/.test(k)) calls[k] = old.fx.calls[k];
   const b = await buildBasket(old.src, old.jup, categoryId, old.fx.basketUsd, Date.parse(old.fx.recordedAt), rpcRecorder);
   const file = join(import.meta.dirname, "..", "test", "fixtures", "integration", `${categoryId}.json`);
   writeFileSync(file, JSON.stringify({ ...old.fx, calls }));

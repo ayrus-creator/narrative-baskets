@@ -64,6 +64,15 @@ export const config = {
     heatTopTokensForVolume: 5,
   },
 
+  narratives: {
+    /**
+     * Two basketable themes are duplicates when their (pre-quote) baskets share at least this
+     * much weight (sum over common tokens of the smaller weight). The theme with fewer Solana
+     * tokens is kept; the other gets duplicate_of and is hidden from /narratives unless ?all=1.
+     */
+    duplicateMinSharedWeight: 0.5,
+  },
+
   /**
    * Categories that are lists, not narratives. Reviewed by hand against the 785 CoinGecko
    * categories (2026-12-13). Each `pattern` is a regex matched against the category id; the
@@ -175,6 +184,14 @@ export const config = {
   },
 
   heat: {
+    /**
+     * What a theme's 7d change is compared against:
+     *  "global"           CoinGecko global market cap (BTC, ETH, stablecoins included)
+     *  "solana-ecosystem" market-cap-weighted 7d change of the top 250 Solana-ecosystem coins
+     *                     (stablecoins, wrapped tokens and LSTs excluded; SOL included)
+     *  "sol"              SOL's 7d price change
+     */
+    benchmark: "global" as "global" | "solana-ecosystem" | "sol",
     /** Relative strength (category 7d − market 7d, in percentage points) that maps to a full score. */
     fullScoreRelStrengthPct: 15,
     /** Volume trend ratio (last 7d avg / prior 23d avg) that maps to a full score. */

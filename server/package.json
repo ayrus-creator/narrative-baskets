@@ -10,7 +10,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
-    "capture-fixtures": "tsx scripts/captureFixtures.ts"
+    "capture-fixtures": "tsx scripts/captureFixtures.ts",
+    "heat": "tsx src/cli/heat.ts"
   },
   "type": "module",
   "dependencies": {

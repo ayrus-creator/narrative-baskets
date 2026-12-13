@@ -1,8 +1,9 @@
 import { config } from "../config.js";
 import type { ChainSource, MarketDataSource } from "../clients/types.js";
 import { AuthorityInspector, type AuthorityLabel } from "./authority.js";
-import { type HeatResult, computeHeat, market7dChange, volumeTrend } from "./heat.js";
-import { type SafetyResult, runSafety } from "./safety.js";
+import { type HeatResult, aggregate7dChange, computeHeat, market7dChange, volumeTrend } from "./heat.js";
+import { type SafetyResult, excludedAssetReason, runSafety } from "./safety.js";
+import { type ProvisionalBasket, basketOverlap, provisionalBasket } from "./selection.js";
 import { type CategoryUniverse, loadExclusionIds, loadUniverse } from "./universe.js";
 
 export type NarrativeFlag = "basketable" | "hot_no_safe_basket";
@@ -44,6 +45,12 @@ export interface NarrativeSummary {
   topSolanaTokens: string[];
   gates: GateSummary;
   heat: HeatResult;
+  /** Basketable themes: the basket before Jupiter exit quotes (null if fewer than 4 tokens have price history). */
+  basket?: ProvisionalBasket | null;
+  /** Set when another, more specific theme's basket shares >= duplicateMinSharedWeight of this one's weight. */
+  duplicate_of?: string;
+  /** Shared weight with duplicate_of. */
+  sharedWeight?: number;
 }
 
 export interface NarrativeList {
@@ -53,8 +60,10 @@ export interface NarrativeList {
   excluded: ExcludedCategory[];
   /** Non-blocklisted categories with enough Solana tokens to be considered at all. */
   eligibleCount: number;
-  /** Ranked by heat: categories where at least `minTokens` tokens pass every non-quote gate. */
+  /** Ranked by heat: categories where at least `minTokens` tokens pass every non-quote gate. Includes duplicates (marked duplicate_of). */
   narratives: NarrativeSummary[];
+  /** How many of `narratives` are duplicates. */
+  duplicateCount: number;
   /** HOT categories with too few tokens passing every non-quote gate to form a basket. */
   hotNoSafeBasket: NarrativeSummary[];
   /** Eligible categories omitted: not basketable and not HOT. */
@@ -63,6 +72,20 @@ export interface NarrativeList {
 
 export async function overallMarket7dChange(src: MarketDataSource): Promise<number> {
   return market7dChange(await src.globalMarketCapChart(7));
+}
+
+export type HeatBenchmark = (typeof config.heat)["benchmark"];
+
+/** 7d change of the chosen benchmark (see config.heat.benchmark). */
+export async function benchmark7dChange(src: MarketDataSource, benchmark: HeatBenchmark = config.heat.benchmark): Promise<number> {
+  if (benchmark === "global") return overallMarket7dChange(src);
+  const [rows, exclusionIds] = await Promise.all([src.categoryMarkets("solana-ecosystem"), loadExclusionIds(src)]);
+  if (benchmark === "sol") {
+    const sol = rows.find((r) => r.id === "solana");
+    if (sol?.price_change_percentage_7d_in_currency == null) throw new Error("SOL 7d change unavailable");
+    return sol.price_change_percentage_7d_in_currency / 100;
+  }
+  return aggregate7dChange(rows.filter((r) => !excludedAssetReason(r, exclusionIds))).change;
 }
 
 /** Heat for one category: volume trend uses the daily volumes of its top Solana tokens by market cap. */
@@ -102,6 +125,30 @@ export function gateSummary(results: SafetyResult[], topN = 3): GateSummary {
   return { passed, failed: results.length - passed, passedBy, topFailureReasons };
 }
 
+/**
+ * Mark overlapping themes. Themes are visited from fewest Solana tokens (most specific) to most;
+ * each one is a duplicate of the kept theme it shares the most weight with, if that share is at
+ * least `minShared`; otherwise it is kept. Mutates and returns the summaries.
+ */
+export function markDuplicates(summaries: NarrativeSummary[], minShared: number = config.narratives.duplicateMinSharedWeight): NarrativeSummary[] {
+  const order = summaries
+    .filter((s) => s.basket)
+    .sort((a, b) => a.solanaTokenCount - b.solanaTokenCount || b.heat.score - a.heat.score || a.id.localeCompare(b.id));
+  const kept: NarrativeSummary[] = [];
+  for (const s of order) {
+    let best: { id: string; shared: number } | null = null;
+    for (const k of kept) {
+      const shared = basketOverlap(s.basket!, k.basket!);
+      if (shared >= minShared && (!best || shared > best.shared)) best = { id: k.id, shared };
+    }
+    if (best) {
+      s.duplicate_of = best.id;
+      s.sharedWeight = best.shared;
+    } else kept.push(s);
+  }
+  return summaries;
+}
+
 /** Basketable if enough tokens pass every non-quote gate; otherwise flagged only when HOT; else omitted (null). */
 export function classifyNarrative(gates: GateSummary, heat: HeatResult, minTokens: number = config.weights.minTokens): NarrativeFlag | null {
   if (gates.passed >= minTokens) return "basketable";
@@ -129,6 +176,8 @@ export interface ListOptions {
   /** Chain reads for the authority gate. Without it, any authority CoinGecko does not report as revoked fails. */
   chain?: ChainSource | AuthorityInspector;
   now?: number;
+  /** Heat benchmark; defaults to config.heat.benchmark. */
+  benchmark?: HeatBenchmark;
 }
 
 /**
@@ -141,7 +190,7 @@ export interface ListOptions {
 export async function listNarratives(src: MarketDataSource, opts: ListOptions = {}): Promise<NarrativeList> {
   const [universe, marketChange, exclusionIds] = await Promise.all([
     loadUniverse(src, { onProgress: (d, t) => opts.onProgress?.("categories", d, t) }),
-    overallMarket7dChange(src),
+    benchmark7dChange(src, opts.benchmark),
     loadExclusionIds(src),
   ]);
   const authority = opts.chain instanceof AuthorityInspector ? opts.chain : opts.chain ? new AuthorityInspector(opts.chain) : undefined;
@@ -164,16 +213,21 @@ export async function listNarratives(src: MarketDataSource, opts: ListOptions = 
       opts.onProgress?.("gates", ++done, eligible.length);
       const gates = gateSummary(results);
       const flag = classifyNarrative(gates, heat);
-      return flag ? summarize(u, heat, gates, flag) : null;
+      if (!flag) return null;
+      const summary = summarize(u, heat, gates, flag);
+      if (flag === "basketable") summary.basket = await provisionalBasket(src, results);
+      return summary;
     }),
   );
   const kept = summaries.filter((s): s is NarrativeSummary => s !== null).sort((a, b) => b.heat.score - a.heat.score);
+  const basketable = markDuplicates(kept.filter((s) => s.flag === "basketable"));
   return {
     marketChange7d: marketChange,
     categoriesScanned: universe.length,
     excluded,
     eligibleCount: eligible.length,
-    narratives: kept.filter((s) => s.flag === "basketable"),
+    narratives: basketable,
+    duplicateCount: basketable.filter((s) => s.duplicate_of).length,
     hotNoSafeBasket: kept.filter((s) => s.flag === "hot_no_safe_basket"),
     omittedCount: eligible.length - kept.length,
   };
