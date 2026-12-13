@@ -7,7 +7,7 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "http://localhost:8787"
+        "EXPO_PUBLIC_API_URL": "https://narrative-baskets.onrender.com"
       }
     },
     "preview": {
@@ -16,7 +16,7 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://narrative-baskets-api.onrender.com"
+        "EXPO_PUBLIC_API_URL": "https://narrative-baskets.onrender.com"
       }
     }
   }

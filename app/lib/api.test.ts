@@ -11,8 +11,10 @@ function fakeFetch(status: number, body: unknown, seen: { url?: string; init?: R
 }
 
 describe('api client', () => {
-  it('reads the server URL from config (EXPO_PUBLIC_API_URL, default localhost)', () => {
-    expect(AppConfig.apiUrl).toBe(process.env.EXPO_PUBLIC_API_URL?.replace(/\/+$/, '') || 'http://localhost:8787')
+  it('reads the server URL from config (EXPO_PUBLIC_API_URL, default the Render server)', () => {
+    expect(AppConfig.apiUrl).toBe(
+      process.env.EXPO_PUBLIC_API_URL?.replace(/\/+$/, '') || 'https://narrative-baskets.onrender.com',
+    )
   })
 
   it('POSTs /swap/build with a JSON body and no credentials', async () => {

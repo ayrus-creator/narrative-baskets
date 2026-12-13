@@ -5,8 +5,9 @@ Expo app, created from the official Solana Mobile template `expo-kit-minimal`
 The wallet connects through Mobile Wallet Adapter, using the template's Seeker Connect provider
 (`components/seeker-wallet-provider.tsx`). Android only, **mainnet**.
 
-The app holds **no API keys**. It only talks to the basket engine in `../server`, which it finds at
-`EXPO_PUBLIC_API_URL` (default `http://localhost:8787`).
+The app holds **no API keys**. It only talks to the basket engine in `../server`, live at
+https://narrative-baskets.onrender.com. That is the default URL, and both EAS profiles set it.
+`EXPO_PUBLIC_API_URL` overrides it, e.g. `http://localhost:8787` in `.env.local`.
 
 ## Screens
 
@@ -32,14 +33,22 @@ The app holds **no API keys**. It only talks to the basket engine in `../server`
 ## Develop
 
 A development build is required: Mobile Wallet Adapter is a native module, so Expo Go won't work. You
-need an Android device or emulator with a wallet app installed.
+need an Android device with a wallet app installed. The phone talks to the online server, so you need
+no local server and no `adb`.
 
 ```bash
-npm install
-# server running locally on :8787 (cd ../server && npm start); let the phone reach it:
-adb reverse tcp:8787 tcp:8787
-npm run android            # builds and installs the dev client locally (needs the Android SDK)
+npm install                      # includes @expo/ngrok for the ngrok tunnel
+npx expo login                   # once; the Expo tunnel needs your account (same login as eas)
+npx expo start --dev-client --tunnel
 ```
+
+Open the development build on the phone and scan the QR code, or enter the URL shown.
+
+- `--tunnel` uses Expo's tunnel. It needs you to be logged in to Expo.
+- `--tunnel ngrok` uses ngrok instead. It doesn't need a login.
+
+`EXPO_PUBLIC_API_URL` is read when Metro bundles, so in a `--dev-client` session the bundle uses your
+local environment (or the Render default), not `eas.json`.
 
 `npm test` runs the unit and screen tests, `npx tsc --noEmit` the typecheck, and `npm run lint` the linter.
 
@@ -47,11 +56,10 @@ npm run android            # builds and installs the dev client locally (needs t
 
 `eas.json` has two profiles, both producing an APK:
 
-- `development`: a development client, with `EXPO_PUBLIC_API_URL=http://localhost:8787`.
-- `preview`: a standalone app, with `EXPO_PUBLIC_API_URL` set to the Render URL. Edit `eas.json` if your
-  Render URL differs.
+- `development`: a development client.
+- `preview`: a standalone app.
 
-Android blocks plain `http://` in release builds, so the preview build needs the `https` server URL.
+Both set `EXPO_PUBLIC_API_URL=https://narrative-baskets.onrender.com`.
 
 ```bash
 npm install -g eas-cli
