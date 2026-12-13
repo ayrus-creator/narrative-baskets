@@ -184,6 +184,8 @@ export const api = {
       categoryId: string
       /** Only these coins of the basket. */
       coinIds?: string[]
+      /** Legacy transactions without address lookup tables (simpler routes; a wallet diagnostic). */
+      simpleRoutes?: boolean
     },
     fetcher?: typeof fetch,
   ) => request<SwapBuild>('/swap/build', { method: 'POST', body: JSON.stringify(body) }, fetcher),

@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { router } from 'expo-router'
-import { RefreshControl, ScrollView, Text, View } from 'react-native'
+import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import {
   Banner,
@@ -56,6 +56,9 @@ export default function HomeScreen() {
             ))}
           </>
         )}
+        <Pressable onPress={() => router.push('/debug')} accessibilityRole="link" style={{ paddingVertical: 16 }}>
+          <Muted>Wallet test (debug) ›</Muted>
+        </Pressable>
       </ScrollView>
     </SafeAreaView>
   )

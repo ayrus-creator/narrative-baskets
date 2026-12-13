@@ -172,6 +172,8 @@ export async function buyPerCoin(previewed: SwapBuild, deps: PerCoinDeps): Promi
 export interface BuyModePref {
   perCoin: boolean
   auto?: boolean
+  /** Diagnostic: build legacy swaps without address lookup tables (simpler routes, maybe worse prices). */
+  simpleRoutes?: boolean
 }
 
 export const BUY_MODE_KEY = 'narrative-baskets:buy-mode:v1'

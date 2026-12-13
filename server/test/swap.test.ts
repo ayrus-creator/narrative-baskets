@@ -42,6 +42,11 @@ interface MockOpts {
   units?: number;
   existing?: (address: string) => boolean;
   solPrice?: number;
+  /** Jupiter returns a short route (fits without lookup tables) when maxAccounts is at most this. */
+  shortRouteAt?: number;
+  /** Mints whose route, unless maxAccounts is at most `locksOkAt`, fails with TooManyAccountLocks. */
+  tooManyLocks?: string[];
+  locksOkAt?: number;
 }
 
 function mockDeps(o: MockOpts = {}) {
@@ -59,6 +64,13 @@ function mockDeps(o: MockOpts = {}) {
         b.inputMint = p.inputMint;
         b.outputMint = p.outputMint;
         b.inAmount = p.amountRaw.toString();
+        if (o.tooManyLocks?.includes(p.outputMint) && !(p.maxAccounts && p.maxAccounts <= (o.locksOkAt ?? 40))) {
+          b.swapInstruction = { ...b.swapInstruction, data: Buffer.concat([Buffer.from(b.swapInstruction.data, "base64"), Buffer.from("LOCKS")]).toString("base64") };
+        }
+        // A small maxAccounts gets a short route: far fewer accounts in the swap.
+        if (p.maxAccounts && p.maxAccounts <= (o.shortRouteAt ?? 24)) {
+          b.swapInstruction = { ...b.swapInstruction, accounts: b.swapInstruction.accounts.slice(0, 12) };
+        }
         // Tag the swap's data so the simulator can tell legs apart.
         b.swapInstruction = { ...b.swapInstruction, data: Buffer.concat([Buffer.from(b.swapInstruction.data, "base64"), Buffer.from(p.outputMint)]).toString("base64") };
         // Make the created token account depend on the output mint.
@@ -73,6 +85,7 @@ function mockDeps(o: MockOpts = {}) {
         const tx = VersionedTransaction.deserialize(Buffer.from(txBase64, "base64"));
         simulated.push(tx);
         const data = Buffer.from(tx.message.compiledInstructions.at(-1)!.data).toString("latin1");
+        if (data.includes("LOCKS")) return { err: "TooManyAccountLocks", unitsConsumed: 0, logs: [] };
         const failing = o.simFails?.find((m) => data.endsWith(m));
         if (failing) mintOfTx.set(txBase64, failing);
         return failing
@@ -122,13 +135,14 @@ describe("POST /swap/build request validation", () => {
     [{ ...ok, coinIds: [] }, /coinIds must be/],
     [{ ...ok, coinIds: "wif" }, /coinIds must be/],
     [{ ...ok, coinIds: [1] }, /coinIds must be/],
+    [{ ...ok, simpleRoutes: "yes" }, /simpleRoutes must be/],
   ])("rejects %j", (body, msg) => {
     expect(() => validateSwapRequest(body)).toThrow(msg);
   });
 });
 
 describe("buildSwaps (mocked Jupiter /build and RPC)", () => {
-  const req = (o: Partial<{ inputMint: string; amountUsd: number; coinIds: string[] }> = {}) => ({ userPublicKey: USER, inputMint: USDC, amountUsd: 50, categoryId: CATEGORY, ...o });
+  const req = (o: Partial<{ inputMint: string; amountUsd: number; coinIds: string[]; simpleRoutes: boolean }> = {}) => ({ userPublicKey: USER, inputMint: USDC, amountUsd: 50, categoryId: CATEGORY, ...o });
 
   it("builds one unsigned v0 transaction per basket token, sized by weight, slippage 1%", async () => {
     const m = mockDeps({ units: 120_000 });
@@ -222,6 +236,51 @@ describe("buildSwaps (mocked Jupiter /build and RPC)", () => {
     expect(r.transactions).toHaveLength(2);
     expect(r.legs[0]!.usdIn).toBeCloseTo(50 * second!.weight, 2);
     expect(m.calls.map((c) => c.outputMint)).toEqual([second!.mint, third!.mint]);
+  });
+
+  it("simpleRoutes: legacy transactions without lookup tables, Jupiter asked for fewer accounts", async () => {
+    const m = mockDeps({ shortRouteAt: 20 });
+    const r = await buildSwaps(m.deps, basket, "t", req({ simpleRoutes: true, coinIds: [basket.tokens[0]!.coinId] }));
+    expect(r.legs[0]!.status).toBe("ready");
+    // 24 accounts still too big without tables; 20 fits.
+    expect(m.calls.map((c) => c.maxAccounts)).toEqual([24, 20]);
+    const tx = VersionedTransaction.deserialize(Buffer.from(r.transactions[0]!, "base64"));
+    expect(tx.message.version).toBe("legacy");
+    expect("addressTableLookups" in tx.message ? tx.message.addressTableLookups : []).toEqual([]);
+    expect(tx.message.recentBlockhash).toBe(FRESH_BLOCKHASH);
+    expect(tx.serialize().length).toBeLessThanOrEqual(1232);
+  });
+
+  it("simpleRoutes: a coin with no route small enough is left out, with the sizes tried", async () => {
+    const m = mockDeps({ shortRouteAt: 0 });
+    await expect(buildSwaps(m.deps, basket, "t", req({ simpleRoutes: true, coinIds: [basket.tokens[0]!.coinId] }))).rejects.toMatchObject({
+      status: 422,
+      details: { legs: [expect.objectContaining({ error: expect.stringMatching(/no route small enough without lookup tables \(maxAccounts 24: \d+ bytes/) })] },
+    });
+  });
+
+  it("without simpleRoutes, swaps stay v0 with lookup tables and Jupiter's default account limit", async () => {
+    const m = mockDeps();
+    const r = await buildSwaps(m.deps, basket, "t", req({ coinIds: [basket.tokens[0]!.coinId] }));
+    expect(m.calls[0]!.maxAccounts).toBeUndefined();
+    expect(VersionedTransaction.deserialize(Buffer.from(r.transactions[0]!, "base64")).message.version).toBe(0);
+  });
+
+  it("retries with fewer accounts when Jupiter's route locks too many (TooManyAccountLocks)", async () => {
+    const mint = basket.tokens[0]!.mint;
+    const m = mockDeps({ tooManyLocks: [mint], locksOkAt: 28 });
+    const r = await buildSwaps(m.deps, basket, "t", req({ coinIds: [basket.tokens[0]!.coinId] }));
+    expect(r.legs[0]!.status).toBe("ready");
+    expect(m.calls.map((c) => c.maxAccounts)).toEqual([undefined, 40, 28]);
+  });
+
+  it("gives up with the simulation reason when even the smallest retry locks too many", async () => {
+    const mint = basket.tokens[0]!.mint;
+    const m = mockDeps({ tooManyLocks: [mint], locksOkAt: 10 });
+    await expect(buildSwaps(m.deps, basket, "t", req({ coinIds: [basket.tokens[0]!.coinId] }))).rejects.toMatchObject({
+      details: { legs: [expect.objectContaining({ error: "simulation failed: TooManyAccountLocks" })] },
+    });
+    expect(m.calls).toHaveLength(3);
   });
 
   it("refuses coinIds that are not in the basket", async () => {

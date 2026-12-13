@@ -8,6 +8,7 @@ import { ChainLookup, findSent } from '@/lib/find-sent'
 import { createMwa, MwaIdentity, SendOutcome, StoredWallet, walletName } from '@/lib/mwa'
 
 import { nativeOpenSession } from '@/lib/mwa-native'
+import { mwaLog } from '@/lib/smoke-test'
 
 /** What a signing request gives back (see lib/mwa.ts SignAndSendResult). */
 export interface SignedBatch {
@@ -41,6 +42,8 @@ export interface WalletContextValue {
   findSent: (transactions: Uint8Array[], cache: Map<string, Uint8Array | null>) => Promise<(string | undefined)[]>
   /** Current block height ("confirmed"). */
   blockHeight: () => Promise<number>
+  /** Latest blockhash ("confirmed"). */
+  latestBlockhash: () => Promise<{ blockhash: string; lastValidBlockHeight: number }>
 }
 
 const WalletContext = createContext<WalletContextValue>({} as WalletContextValue)
@@ -83,16 +86,22 @@ export function WalletProvider({
     [rpc],
   )
 
+  const latestBlockhash = useMemo(
+    () => async () => {
+      const { value } = await rpc.getLatestBlockhash({ commitment: 'confirmed' }).send()
+      return { blockhash: value.blockhash as string, lastValidBlockHeight: Number(value.lastValidBlockHeight) }
+    },
+    [rpc],
+  )
+
   const mwa = useMemo(() => {
     return createMwa({
+      log: mwaLog,
       openSession: nativeOpenSession,
       store: AsyncStorage,
       chain,
       identity,
-      latestBlockhash: async () => {
-        const { value } = await rpc.getLatestBlockhash({ commitment: 'confirmed' }).send()
-        return { blockhash: value.blockhash, lastValidBlockHeight: Number(value.lastValidBlockHeight) }
-      },
+      latestBlockhash,
       sendRaw: (base64) =>
         rpc
           .sendTransaction(base64 as Base64EncodedWireTransaction, {
@@ -102,7 +111,7 @@ export function WalletProvider({
           })
           .send(),
     })
-  }, [chain, identity, rpc])
+  }, [chain, identity, rpc, latestBlockhash])
 
   const { data: stored } = useQuery({ queryKey, queryFn: () => mwa.load() })
 
@@ -130,6 +139,7 @@ export function WalletProvider({
       findSent: (transactions, cache) =>
         account ? findSent(chainLookup, account.address, transactions, cache) : Promise.resolve([]),
       blockHeight: () => chainLookup.blockHeight(),
+      latestBlockhash,
       async signAndSendSerialized(transactions) {
         if (!account) throw new Error('Connect a wallet first')
         try {
@@ -141,7 +151,7 @@ export function WalletProvider({
         }
       },
     }
-  }, [stored, chain, mwa, chainLookup, queryClient, queryKey])
+  }, [stored, chain, mwa, chainLookup, latestBlockhash, queryClient, queryKey])
 
   return <WalletContext.Provider value={value}>{children}</WalletContext.Provider>
 }

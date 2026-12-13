@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
+import { getCompiledTransactionMessageDecoder, getTransactionDecoder } from '@solana/kit'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react-native'
 import type { ReactNode } from 'react'
@@ -36,13 +37,19 @@ const wallet = {
     txs.map((): string | undefined => undefined),
   ),
   blockHeight: vi.fn(async () => 0),
+  latestBlockhash: vi.fn(async () => ({
+    blockhash: 'GHtXQBsoZHVnNFa9YevAzFr17DJjgHXk3ycTKD5xD3Zi',
+    lastValidBlockHeight: 1_000,
+  })),
 }
 vi.mock('@/components/wallet-provider', () => ({ useWallet: () => wallet }))
 
 import HomeScreen from '@/app/index'
 import BuyScreen from '@/app/buy/[id]'
 import { WalletTimeoutError } from '@/lib/mwa'
+import { mwaLog } from '@/lib/smoke-test'
 import BasketScreen from '@/app/basket/[id]'
+import DebugScreen from '@/app/debug'
 
 function withQuery(ui: ReactNode) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -433,7 +440,7 @@ describe('Buy', () => {
     await fireEvent.press(s.getByText('Preview'))
     await waitFor(() => expect(s.getByText('Confirm and sign 2 swaps')).toBeTruthy())
     await fireEvent(s.getByLabelText('Approve each coin separately (for slower phones)'), 'valueChange', true)
-    expect(JSON.parse((await AsyncStorage.getItem('narrative-baskets:buy-mode:v1'))!)).toEqual({ perCoin: true })
+    expect(JSON.parse((await AsyncStorage.getItem('narrative-baskets:buy-mode:v1'))!)).toMatchObject({ perCoin: true })
     const pressed = fireEvent.press(s.getByText('Buy 2 coins, one approval each'))
     await waitFor(() => expect(s.getByText(/Buying 1 of 2: WIF…/)).toBeTruthy())
     await act(async () => release())
@@ -493,5 +500,66 @@ describe('Buy', () => {
     } finally {
       wallet.account = saved
     }
+  })
+})
+
+describe('Wallet test (debug)', () => {
+  // The memo transaction needs a real 32-byte address as its fee payer.
+  const saved = wallet.account
+  beforeEach(() => {
+    wallet.account = { address: 'D2J1MFUhrogSSgbZq9nCrpzACy4BNcxZNf5Nw7VvXg7B', label: 'test' }
+  })
+  afterEach(() => {
+    wallet.account = saved
+  })
+
+  it('sends ONE memo transaction through the swap signing path and shows the result', async () => {
+    wallet.signAndSendSerialized.mockImplementationOnce(async (txs) => {
+      mwaLog('<- sign_and_send_transactions OK (1234 ms)')
+      return signed([{ signature: 'memoSig' }], txs)
+    })
+    const s = await render(<DebugScreen />)
+    await fireEvent.press(s.getByText('Test wallet'))
+    await waitFor(() => expect(s.getByText(/The wallet signed and sent it in/)).toBeTruthy())
+    expect(wallet.signAndSendSerialized).toHaveBeenCalledTimes(1)
+    const [txs] = wallet.signAndSendSerialized.mock.calls[0]!
+    expect(txs).toHaveLength(1)
+    const m = getCompiledTransactionMessageDecoder().decode(getTransactionDecoder().decode(txs[0]!).messageBytes)
+    expect(m.version).toBe('legacy')
+    expect(m.staticAccounts[0]).toBe(wallet.account!.address)
+    expect(s.getByText(/sign_and_send_transactions OK \(1234 ms\)/)).toBeTruthy()
+    expect(s.getByText(/memo transaction built: legacy/)).toBeTruthy()
+    expect(s.getByText('View on Solscan ›')).toBeTruthy()
+  })
+
+  it('the Simple routes switch is stored, and the buy screen then asks for simple routes', async () => {
+    const s = await render(<DebugScreen />)
+    await fireEvent(s.getByLabelText('Simple routes: legacy swaps without lookup tables'), 'valueChange', true)
+    expect(JSON.parse((await AsyncStorage.getItem('narrative-baskets:buy-mode:v1'))!)).toEqual({
+      perCoin: false,
+      simpleRoutes: true,
+    })
+    await cleanup()
+    const bodies: { simpleRoutes?: boolean }[] = []
+    stubFetch({
+      '/swap/build': (_u, init) => {
+        bodies.push(JSON.parse(String(init?.body)))
+        return swapBuild()
+      },
+    })
+    const b = await render(withQuery(<BuyScreen />))
+    await act(async () => {})
+    await fireEvent.press(b.getByText('Preview'))
+    await waitFor(() => expect(b.getByText(/Simple routes are on/)).toBeTruthy())
+    expect(bodies[0]!.simpleRoutes).toBe(true)
+  })
+
+  it("shows the wallet's error and how long it took", async () => {
+    wallet.signAndSendSerialized.mockImplementationOnce(async () => {
+      throw new WalletTimeoutError([{}])
+    })
+    const s = await render(<DebugScreen />)
+    await fireEvent.press(s.getByText('Test wallet'))
+    await waitFor(() => expect(s.getByText(/Failed after .* s: The wallet took longer than 90 seconds/)).toBeTruthy())
   })
 })

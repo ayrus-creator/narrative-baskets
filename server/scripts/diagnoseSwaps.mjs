@@ -5,7 +5,8 @@
  * simulateTransaction (sigVerify off) with a replaced blockhash and with its own, with full program logs.
  * Also prints how many blocks the blockhash has left.
  *
- *   node scripts/diagnoseSwaps.mjs [categoryId] [amountUsd] [wallet]
+ *   [SIMPLE=1] node scripts/diagnoseSwaps.mjs [categoryId] [amountUsd] [wallet] [coinId,coinId]
+ *   SIMPLE=1 asks for simple routes: legacy transactions without address lookup tables.
  *   API=http://localhost:8787 RPC=https://... node scripts/diagnoseSwaps.mjs artificial-intelligence 1
  */
 import { PublicKey, VersionedTransaction } from '@solana/web3.js'
@@ -30,7 +31,7 @@ async function rpc(method, params) {
 
 const category = process.argv[2] || 'artificial-intelligence'
 const amountUsd = Number(process.argv[3] || 1)
-const res = await fetch(`${API}/swap/build`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ userPublicKey: WALLET, inputMint: USDC, amountUsd, categoryId: category }) })
+const res = await fetch(`${API}/swap/build`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ userPublicKey: WALLET, inputMint: USDC, amountUsd, categoryId: category, ...(process.argv[5] ? { coinIds: process.argv[5].split(',') } : {}), ...(process.env.SIMPLE ? { simpleRoutes: true } : {}) }) })
 const build = await res.json()
 if (!res.ok) { console.log('BUILD FAILED', res.status, JSON.stringify(build, null, 1).slice(0, 3000)); process.exit(1) }
 console.log(`built ${build.builtAt}, lastValidBlockHeight ${build.lastValidBlockHeight}, warnings ${JSON.stringify(build.warnings)}`)

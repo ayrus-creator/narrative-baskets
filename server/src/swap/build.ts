@@ -28,6 +28,8 @@ export interface SwapBuildRequest {
   categoryId: string;
   /** Build only these coins of the basket (one wallet request per coin on slow phones, or a retry). */
   coinIds?: string[];
+  /** Simple routes, WITHOUT address lookup tables (for diagnosing wallets that hang on them). */
+  simpleRoutes?: boolean;
 }
 
 export interface SwapLeg {
@@ -131,7 +133,15 @@ export function validateSwapRequest(body: unknown): SwapBuildRequest {
     }
     coinIds = [...new Set(b.coinIds as string[])];
   }
-  return { userPublicKey: b.userPublicKey, inputMint: b.inputMint, amountUsd, categoryId: b.categoryId, ...(coinIds ? { coinIds } : {}) };
+  if (b.simpleRoutes !== undefined && typeof b.simpleRoutes !== "boolean") throw new SwapRequestError(400, "simpleRoutes must be true or false");
+  return {
+    userPublicKey: b.userPublicKey,
+    inputMint: b.inputMint,
+    amountUsd,
+    categoryId: b.categoryId,
+    ...(coinIds ? { coinIds } : {}),
+    ...(b.simpleRoutes ? { simpleRoutes: true } : {}),
+  };
 }
 
 const toIx = (i: JupiterInstruction) =>
@@ -154,9 +164,9 @@ export function computeUnitPrice(ixs: JupiterInstruction[]): number {
 /**
  * Compile Jupiter's instructions into an unsigned v0 transaction for `payer`, with a compute-unit
  * limit (Jupiter's /build returns the price but not the limit). The tip instruction is left out:
- * it is only for Jupiter's /submit.
+ * it is only for Jupiter's /submit. `legacy`: a legacy message instead (no lookup tables allowed).
  */
-export function compileSwap(b: JupiterBuild, payer: string, computeUnitLimit: number, blockhash?: string): VersionedTransaction {
+export function compileSwap(b: JupiterBuild, payer: string, computeUnitLimit: number, blockhash?: string, legacy = false): VersionedTransaction {
   const instructions = [
     ComputeBudgetProgram.setComputeUnitLimit({ units: computeUnitLimit }),
     ...b.computeBudgetInstructions.map(toIx),
@@ -174,8 +184,12 @@ export function compileSwap(b: JupiterBuild, payer: string, computeUnitLimit: nu
   );
   // The blockhash comes as 32 raw bytes; base58 them (PublicKey does the same encoding).
   const recentBlockhash = (blockhash ?? new PublicKey(Uint8Array.from(b.blockhashWithMetadata.blockhash)).toBase58()) as string as Blockhash;
-  const message = new TransactionMessage({ payerKey: new PublicKey(payer), recentBlockhash, instructions }).compileToV0Message(lookupTables);
-  return new VersionedTransaction(message);
+  const tm = new TransactionMessage({ payerKey: new PublicKey(payer), recentBlockhash, instructions });
+  if (legacy) {
+    if (lookupTables.length) throw new Error("a legacy transaction can't use lookup tables");
+    return new VersionedTransaction(tm.compileToLegacyMessage());
+  }
+  return new VersionedTransaction(tm.compileToV0Message(lookupTables));
 }
 
 const b64 = (tx: VersionedTransaction) => Buffer.from(tx.serialize()).toString("base64");
@@ -194,6 +208,9 @@ const SHARED_ACCOUNTS_ROUTES = new Set(["c1209b3341d69c81" /* shared_accounts_ro
 
 /** Whether the swap instruction uses shared accounts (see SHARED_ACCOUNTS_ROUTES). */
 export const usesSharedAccounts = (b: JupiterBuild) => SHARED_ACCOUNTS_ROUTES.has(Buffer.from(b.swapInstruction.data, "base64").subarray(0, 8).toString("hex"));
+
+/** A simulation failure that a route with fewer accounts avoids. */
+const tooManyAccounts = (reason: string) => /TooManyAccountLocks|too many account/i.test(reason);
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : typeof e === "string" ? e : JSON.stringify(e));
 
@@ -240,6 +257,27 @@ async function buildWithLiveTables(deps: SwapDeps, p: SwapBuildParams): Promise<
     `Jupiter's routes used a lookup table that no longer exists on-chain (${missing.join(", ")}), ${C.buildAttempts} tries` +
       (excluded.size ? `, excluding ${[...excluded].join(", ")}` : ""),
   );
+}
+
+/**
+ * A route that fits in one transaction WITHOUT address lookup tables: ask Jupiter for routes with fewer
+ * and fewer accounts (`simpleRouteMaxAccounts`) until the compiled transaction, tables dropped, fits.
+ */
+async function buildWithoutTables(deps: SwapDeps, p: SwapBuildParams): Promise<JupiterBuild> {
+  const sizes: string[] = [];
+  for (const maxAccounts of C.simpleRouteMaxAccounts) {
+    let b: JupiterBuild;
+    try {
+      b = { ...(await deps.jupiter.build({ ...p, maxAccounts })), addressesByLookupTableAddress: {} };
+    } catch (e) {
+      sizes.push(`maxAccounts ${maxAccounts}: ${errText(e).slice(0, 80)}`);
+      continue;
+    }
+    const size = compileSwap(b, p.taker, C.maxComputeUnits, undefined, true).serialize().length;
+    if (size <= MAX_TX_BYTES) return b;
+    sizes.push(`maxAccounts ${maxAccounts}: ${size} bytes`);
+  }
+  throw new MissingTablesError(`no route small enough without lookup tables (${sizes.join("; ")})`);
 }
 
 const round = (n: number, d: number) => Math.round(n * 10 ** d) / 10 ** d;
@@ -305,43 +343,57 @@ export async function buildSwaps(deps: SwapDeps, basket: BasketResult, snapshotU
       leg.error = "amount too small for this coin's share";
       continue;
     }
-    let b: JupiterBuild;
-    try {
-      b = await buildWithLiveTables(deps, { inputMint: req.inputMint, outputMint: t.mint, amountRaw: raw, taker: req.userPublicKey, slippageBps: C.slippageBps });
-    } catch (e) {
-      leg.error = e instanceof MissingTablesError ? e.message : `Jupiter could not build this swap: ${errText(e).slice(0, 200)}`;
-      continue;
-    }
-    const outDec = t.metrics.decimals ?? null;
-    leg.expectedOut = outDec != null ? Number(b.outAmount) / 10 ** outDec : null;
-    leg.minimumOut = outDec != null ? Number(b.otherAmountThreshold) / 10 ** outDec : null;
-    leg.priceImpact = b.priceImpactPct != null ? Number(b.priceImpactPct) : null;
-    leg.route = b.routePlan.map((r) => r.swapInfo.label);
-    leg.sharedAccounts = usesSharedAccounts(b);
-    leg.lastValidBlockHeight = b.blockhashWithMetadata.lastValidBlockHeight;
-    newAccounts[newAccounts.length - 1] = createdTokenAccounts(b);
-    builds[builds.length - 1] = b;
+    // Jupiter's best route sometimes locks more accounts than a transaction may (TooManyAccountLocks) or
+    // doesn't fit: ask again for routes with fewer accounts (`fewerAccountsRetry`).
+    const attempts: (number | undefined)[] = req.simpleRoutes ? [undefined] : [undefined, ...C.fewerAccountsRetry];
+    for (const [attempt, maxAccounts] of attempts.entries()) {
+      const last = attempt === attempts.length - 1;
+      leg.error = undefined;
+      let b: JupiterBuild;
+      try {
+        const p = { inputMint: req.inputMint, outputMint: t.mint, amountRaw: raw, taker: req.userPublicKey, slippageBps: C.slippageBps, ...(maxAccounts ? { maxAccounts } : {}) };
+        b = req.simpleRoutes ? await buildWithoutTables(deps, p) : await buildWithLiveTables(deps, p);
+      } catch (e) {
+        leg.error = e instanceof MissingTablesError ? e.message : `Jupiter could not build this swap: ${errText(e).slice(0, 200)}`;
+        break;
+      }
+      const outDec = t.metrics.decimals ?? null;
+      leg.expectedOut = outDec != null ? Number(b.outAmount) / 10 ** outDec : null;
+      leg.minimumOut = outDec != null ? Number(b.otherAmountThreshold) / 10 ** outDec : null;
+      leg.priceImpact = b.priceImpactPct != null ? Number(b.priceImpactPct) : null;
+      leg.route = b.routePlan.map((r) => r.swapInfo.label);
+      leg.sharedAccounts = usesSharedAccounts(b);
+      leg.lastValidBlockHeight = b.blockhashWithMetadata.lastValidBlockHeight;
+      newAccounts[newAccounts.length - 1] = createdTokenAccounts(b);
+      builds[builds.length - 1] = b;
 
-    try {
-      const sim = await deps.chain.simulate(b64(compileSwap(b, req.userPublicKey, C.maxComputeUnits)));
-      if (sim.err) {
-        leg.error = simulationReason(sim.err, sim.logs);
-        continue;
+      try {
+        const legacy = !!req.simpleRoutes;
+        const sim = await deps.chain.simulate(b64(compileSwap(b, req.userPublicKey, C.maxComputeUnits, undefined, legacy)));
+        if (sim.err) {
+          leg.error = simulationReason(sim.err, sim.logs);
+          if (!last && tooManyAccounts(leg.error)) continue;
+          break;
+        }
+        const units = Math.min(C.maxComputeUnits, Math.ceil((sim.unitsConsumed ?? C.maxComputeUnits) * C.computeUnitMargin));
+        const tx = compileSwap(b, req.userPublicKey, units, undefined, legacy);
+        const size = tx.serialize().length;
+        if (size > MAX_TX_BYTES) {
+          leg.error = `transaction too large (${size} > ${MAX_TX_BYTES} bytes)`;
+          if (!last) continue;
+          break;
+        }
+        leg.transaction = b64(tx);
+        leg.computeUnitLimit = units;
+        leg.priorityFeeLamports = Math.ceil((computeUnitPrice(b.computeBudgetInstructions) * units) / 1e6);
+        leg.status = "ready";
+        break;
+      } catch (e) {
+        leg.error = `could not prepare the transaction: ${errText(e).slice(0, 200)}`;
+        break;
       }
-      const units = Math.min(C.maxComputeUnits, Math.ceil((sim.unitsConsumed ?? C.maxComputeUnits) * C.computeUnitMargin));
-      const tx = compileSwap(b, req.userPublicKey, units);
-      const size = tx.serialize().length;
-      if (size > MAX_TX_BYTES) {
-        leg.error = `transaction too large (${size} > ${MAX_TX_BYTES} bytes)`;
-        continue;
-      }
-      leg.transaction = b64(tx);
-      leg.computeUnitLimit = units;
-      leg.priorityFeeLamports = Math.ceil((computeUnitPrice(b.computeBudgetInstructions) * units) / 1e6);
-      leg.status = "ready";
-    } catch (e) {
-      leg.error = `could not prepare the transaction: ${errText(e).slice(0, 200)}`;
     }
+    if (leg.status !== "ready") newAccounts[newAccounts.length - 1] = [];
   }
 
   // The freshest blockhash, fetched once after every leg is built and simulated (Jupiter's own blockhash is
@@ -352,7 +404,7 @@ export async function buildSwaps(deps: SwapDeps, basket: BasketResult, snapshotU
       const fresh = await deps.chain.latestBlockhash();
       legs.forEach((l, i) => {
         if (l.status !== "ready") return;
-        l.transaction = b64(compileSwap(builds[i]!, req.userPublicKey, l.computeUnitLimit!, fresh.blockhash));
+        l.transaction = b64(compileSwap(builds[i]!, req.userPublicKey, l.computeUnitLimit!, fresh.blockhash, !!req.simpleRoutes));
         l.lastValidBlockHeight = fresh.lastValidBlockHeight;
       });
     } catch {

@@ -232,6 +232,8 @@ export interface SwapBuildParams {
   slippageBps: number;
   /** DEX labels to route around (Jupiter's `excludeDexes`, case-sensitive). */
   excludeDexes?: string[];
+  /** Jupiter's `maxAccounts` (1-64, default 64): caps the accounts the route may use. */
+  maxAccounts?: number;
 }
 
 export interface SwapBuildSource {

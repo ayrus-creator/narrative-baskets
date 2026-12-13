@@ -44,6 +44,18 @@ export const config = {
     /** Rebuilds when Jupiter references a lookup table missing on-chain. */
     buildAttempts: 3,
     /**
+     * `simpleRoutes`: Jupiter `maxAccounts` values to try, in order, until the swap fits in one legacy-size
+     * transaction WITHOUT address lookup tables (1232 bytes). Fewer accounts means fewer hops, which can
+     * cost price on thin coins (measured Dec 2026, $0.25 legs: GRIFFAIN and NOS the same, KLED -1.7%,
+     * CLAUDIA -2.1%); the 1% slippage floor still applies.
+     */
+    simpleRouteMaxAccounts: [24, 20, 16],
+    /**
+     * Jupiter `maxAccounts` values to retry with when its best route fails simulation with
+     * TooManyAccountLocks or doesn't fit in 1232 bytes (seen live Dec 2026: a 5-hop GRIFFAIN route).
+     */
+    fewerAccountsRetry: [40, 28],
+    /**
      * Builds per client IP per minute. The app's per-coin mode (slow phones) builds each coin separately,
      * so a 6-coin basket takes 7 builds (preview + one per coin). Jupiter's own limiter still caps the total.
      */

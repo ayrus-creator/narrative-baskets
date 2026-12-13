@@ -258,12 +258,13 @@ export function createMwa(deps: MwaDeps) {
   /** Log and send one raw MWA request. */
   async function call<T>(session: MwaSession, method: string, params: Record<string, unknown>, shown?: unknown) {
     log(`-> ${method} ${JSON.stringify(shown ?? params)}`)
+    const t0 = Date.now()
     try {
       const r = (await session.invoke(method, params)) as T
-      log(`<- ${method} OK`)
+      log(`<- ${method} OK (${Date.now() - t0} ms)`)
       return r
     } catch (e) {
-      fail(method, e)
+      fail(`${method} after ${Date.now() - t0} ms`, e)
       throw e
     }
   }
@@ -318,15 +319,16 @@ export function createMwa(deps: MwaDeps) {
 
   async function session<T>(name: string, run: (s: MwaSession) => Promise<T>): Promise<T> {
     log(`${name}: opening wallet session`)
+    const t0 = Date.now()
     try {
       const r = await deps.openSession(async (s) => {
-        log(`${name}: session open, protocol ${s.protocolVersion}`)
+        log(`${name}: session open in ${Date.now() - t0} ms, protocol ${s.protocolVersion}`)
         return run(s)
       })
-      log(`${name}: session closed OK`)
+      log(`${name}: session closed OK, ${Date.now() - t0} ms in all`)
       return r
     } catch (e) {
-      fail(`${name} session`, e)
+      fail(`${name} session after ${Date.now() - t0} ms`, e)
       throw e
     }
   }

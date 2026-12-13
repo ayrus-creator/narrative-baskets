@@ -76,7 +76,7 @@ export default function BuyScreen() {
   /** This phone's wallet was too slow for one approval of the whole basket: approve each coin from now on. */
   function slowWallet() {
     if (mode.perCoin) return
-    changeMode({ perCoin: true, auto: true })
+    changeMode({ ...mode, perCoin: true, auto: true })
     setAutoSwitched(true)
   }
 
@@ -90,6 +90,7 @@ export default function BuyScreen() {
         amountUsd: parsed.value,
         categoryId: id,
         ...(selection.current ? { coinIds: selection.current } : {}),
+        ...(mode.simpleRoutes ? { simpleRoutes: true } : {}),
       })
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -116,6 +117,7 @@ export default function BuyScreen() {
           amountUsd: previewed.input.amountUsd,
           categoryId: previewed.categoryId,
           coinIds,
+          ...(mode.simpleRoutes ? { simpleRoutes: true } : {}),
         }),
       signAndSend: wallet.signAndSendSerialized,
       onStep: (steps) => setPhase({ kind: 'buying', build: previewed, steps }),
@@ -229,7 +231,8 @@ export default function BuyScreen() {
             busy={phase.kind === 'preview' ? null : phase.kind}
             walletName={wallet.walletName}
             perCoin={mode.perCoin}
-            onPerCoin={(perCoin) => changeMode({ perCoin })}
+            onPerCoin={(perCoin) => changeMode({ ...mode, perCoin, auto: false })}
+            simpleRoutes={!!mode.simpleRoutes}
             onConfirm={() => confirm(phase.build)}
             onCancel={() => setPhase({ kind: 'form' })}
           />
@@ -321,6 +324,7 @@ function Preview({
   walletName,
   perCoin,
   onPerCoin,
+  simpleRoutes,
   onConfirm,
   onCancel,
 }: {
@@ -330,6 +334,7 @@ function Preview({
   walletName?: string
   perCoin: boolean
   onPerCoin: (perCoin: boolean) => void
+  simpleRoutes: boolean
   onConfirm: () => void
   onCancel: () => void
 }) {
@@ -339,6 +344,12 @@ function Preview({
       {refreshed ? (
         <Banner kind="info">
           Prices moved since your preview, so here is a fresh quote. Check the numbers and confirm again.
+        </Banner>
+      ) : null}
+      {simpleRoutes ? (
+        <Banner kind="info">
+          Simple routes are on (Wallet test screen): legacy transactions without lookup tables. Prices can be a little
+          worse.
         </Banner>
       ) : null}
       {build.warnings.map((w, i) => (

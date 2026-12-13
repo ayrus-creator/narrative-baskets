@@ -219,7 +219,9 @@ describe('MWA connect', () => {
       { method: 'authorize', params: { identity: IDENTITY, chain: CHAIN } },
     ])
     expect(
-      t.logs.some((l) => l.includes('authorize FAILED: ERROR_AUTHORIZATION_FAILED (-1): auth token not valid')),
+      t.logs.some((l) =>
+        /authorize after \d+ ms FAILED: ERROR_AUTHORIZATION_FAILED \(-1\): auth token not valid/.test(l),
+      ),
     ).toBe(true)
   })
 
@@ -332,7 +334,9 @@ describe('MWA signAndSend', () => {
     ])
     expect(t.sent).toHaveLength(3)
     expect(outcomes.map((o) => o.signature)).toEqual([0, 1, 2].map((i) => b58(new Uint8Array(64).fill(50 + i))))
-    expect(t.logs.some((l) => l.includes('sign_and_send_transactions FAILED: ERROR_NOT_SUBMITTED (-4)'))).toBe(true)
+    expect(
+      t.logs.some((l) => /sign_and_send_transactions after \d+ ms FAILED: ERROR_NOT_SUBMITTED \(-4\)/.test(l)),
+    ).toBe(true)
   })
 
   it('uses signTransactions + RPC straight away when an MWA 1 wallet says it cannot sign-and-send', async () => {

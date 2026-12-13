@@ -25,6 +25,7 @@ export class JupiterBuildClient implements SwapBuildSource {
       taker: p.taker,
       slippageBps: String(p.slippageBps),
       ...(p.excludeDexes?.length ? { excludeDexes: p.excludeDexes.join(",") } : {}),
+      ...(p.maxAccounts ? { maxAccounts: String(p.maxAccounts) } : {}),
     });
     return fetchJson<JupiterBuild>(`${config.jupiter.build.url}?${qs}`, {
       headers: this.apiKey ? { "x-api-key": this.apiKey } : {},

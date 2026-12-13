@@ -10,6 +10,7 @@ export default function RootLayout() {
         <Stack.Screen name="index" options={{ headerShown: false }} />
         <Stack.Screen name="basket/[id]" options={{ title: 'Basket' }} />
         <Stack.Screen name="buy/[id]" options={{ title: 'Buy' }} />
+        <Stack.Screen name="debug" options={{ title: 'Wallet test' }} />
       </Stack>
       <StatusBar style="auto" />
     </AppProviders>
