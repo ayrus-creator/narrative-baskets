@@ -12,7 +12,7 @@ const now = Date.parse(deps.fx.recordedAt);
 describe(`basket build from recorded fixtures (${CATEGORY})`, () => {
   let b: BasketResult;
   beforeAll(async () => {
-    b = await buildBasket(deps.src, deps.jup, CATEGORY, deps.fx.basketUsd, now);
+    b = await buildBasket(deps.src, deps.jup, CATEGORY, deps.fx.basketUsd, now, deps.rpc);
   });
 
   it("forms a basket of 4–6 tokens", () => {
@@ -54,6 +54,14 @@ describe(`basket build from recorded fixtures (${CATEGORY})`, () => {
     expect(reasons["PONKE"]).toMatch(/mint authority active/);
   });
 
+  it("resolves authorities CoinGecko left null via RPC instead of rejecting them as unknown", () => {
+    const all = [...b.tokens.map((t) => t.checks), ...b.rejected.map((r) => r.checks)].flat().filter((c) => c.id === "authorities");
+    const viaRpc = all.filter((c) => c.value?.includes("(RPC)"));
+    expect(viaRpc.length).toBeGreaterThan(0);
+    for (const c of viaRpc) expect(c.status).toBe("pass");
+    expect(all.some((c) => c.reason?.includes("unknown"))).toBe(false);
+  });
+
   it("reports exit cost, riskometer and heat", () => {
     expect(b.exitCost!.totalUsdIn).toBeCloseTo(deps.fx.basketUsd);
     expect(b.exitCost!.weightedPriceImpact).toBeLessThan(config.exitTest.maxPriceImpact);
@@ -64,7 +72,7 @@ describe(`basket build from recorded fixtures (${CATEGORY})`, () => {
 });
 
 describe("API routes (fixture-backed)", () => {
-  const app = createApp({ src: deps.src, jup: deps.jup });
+  const app = createApp({ src: deps.src, jup: deps.jup, rpc: deps.rpc });
 
   it("GET /health", async () => {
     const res = await app.request("/health");
