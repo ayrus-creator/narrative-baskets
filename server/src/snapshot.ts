@@ -1,0 +1,154 @@
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import { config } from "./config.js";
+import type { Deps } from "./context.js";
+import { AuthorityInspector } from "./engine/authority.js";
+import { type BasketResult, buildBasket } from "./engine/basket.js";
+import { type NarrativeList, type NarrativeSummary, listNarratives, markDuplicates } from "./engine/narratives.js";
+
+export interface Snapshot {
+  /** When the baskets (prices, gates, exit quotes) were last rebuilt. */
+  updatedAt: string;
+  /** When the list of basketable themes was last rediscovered (full category scan). */
+  universeUpdatedAt: string;
+  basketUsd: number;
+  narratives: NarrativeList;
+  /** Full basket for every theme that passed the pre-filter, including those that failed to form. */
+  baskets: Record<string, BasketResult>;
+  /** API calls made by the refresh that produced this snapshot (cache misses). */
+  refreshCost: { coingecko: number; solanaRpc: number; durationMs: number };
+}
+
+export interface SnapshotOptions {
+  /** JSON file the snapshot is persisted to (and loaded from on start). */
+  file: string;
+  basketIntervalMs?: number;
+  universeIntervalMs?: number;
+  basketUsd?: number;
+  log?: (msg: string) => void;
+}
+
+/** Counts are optional: fixture deps do not track them. */
+type Counted = Deps & { cg?: { requestCount: number }; rpc: Deps["rpc"] & { requestCount?: number } };
+
+/**
+ * Keeps a snapshot of full baskets. Every `basketIntervalMs` (15 min) it rebuilds the basket of each
+ * theme that passed the pre-filter, Jupiter exit quotes included; every `universeIntervalMs` (3 h)
+ * it first rediscovers which themes pass the pre-filter (a full category scan, the expensive part).
+ */
+export class SnapshotService {
+  current: Snapshot | null = null;
+  private universe: { list: NarrativeList; at: number } | null = null;
+  private running: Promise<Snapshot> | null = null;
+  private timer: NodeJS.Timeout | null = null;
+  private readonly basketIntervalMs: number;
+  private readonly universeIntervalMs: number;
+  private readonly basketUsd: number;
+  private readonly log: (msg: string) => void;
+
+  constructor(
+    private readonly deps: Counted,
+    private readonly opts: SnapshotOptions,
+  ) {
+    this.basketIntervalMs = opts.basketIntervalMs ?? config.snapshot.basketIntervalMin * 60_000;
+    this.universeIntervalMs = opts.universeIntervalMs ?? config.snapshot.universeIntervalMin * 60_000;
+    this.basketUsd = opts.basketUsd ?? config.exitTest.defaultBasketUsd;
+    this.log = opts.log ?? ((m) => console.log(`[snapshot] ${m}`));
+  }
+
+  /** Load the last snapshot from disk (served until the first refresh finishes). */
+  load(): Snapshot | null {
+    try {
+      this.current = JSON.parse(readFileSync(this.opts.file, "utf8")) as Snapshot;
+      this.log(`loaded ${this.opts.file} (updated ${this.current.updatedAt})`);
+    } catch {
+      this.current = null;
+    }
+    return this.current;
+  }
+
+  /** Load from disk, refresh now, then every basketIntervalMs. */
+  start(): void {
+    this.load();
+    const tick = () => this.refresh().catch((e: Error) => this.log(`refresh failed, keeping the previous snapshot: ${e.message}`));
+    void tick();
+    this.timer = setInterval(tick, this.basketIntervalMs);
+  }
+
+  stop(): void {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+  }
+
+  /** Rebuild the snapshot. Concurrent calls share one run. */
+  refresh(now: number = Date.now()): Promise<Snapshot> {
+    this.running ??= this.build(now).finally(() => (this.running = null));
+    return this.running;
+  }
+
+  private async build(now: number): Promise<Snapshot> {
+    const t0 = Date.now();
+    const cg0 = this.deps.cg?.requestCount ?? 0;
+    const rpc0 = this.deps.rpc.requestCount ?? 0;
+    const inspector = new AuthorityInspector(this.deps.rpc);
+
+    if (!this.universe || now - this.universe.at >= this.universeIntervalMs) {
+      this.log("rediscovering basketable themes (full category scan)");
+      this.universe = { list: await listNarratives(this.deps.src, { chain: inspector, now }), at: now };
+    }
+    const list = this.universe.list;
+    const candidates = list.narratives.map((n) => ({ ...n }));
+
+    const baskets: Record<string, BasketResult> = {};
+    for (const n of candidates) {
+      baskets[n.id] = await buildBasket(this.deps.src, this.deps.jup, n.id, this.basketUsd, now, inspector);
+    }
+
+    const ok: NarrativeSummary[] = [];
+    const failed: NarrativeSummary[] = [];
+    for (const n of candidates) {
+      const b = baskets[n.id]!;
+      n.heat = b.heat;
+      if (b.status === "ok") {
+        n.flag = "basketable";
+        n.basket = { tokens: b.tokens.map((t) => ({ coinId: t.coinId, symbol: t.symbol, weight: t.weight })), unallocatedWeight: b.unallocatedWeight };
+        ok.push(n);
+      } else {
+        n.flag = "no_safe_basket";
+        n.basket = null;
+        const exitFails = b.rejected.filter((r) => r.stage === "exit").map((r) => `${r.symbol}: ${r.reasons.join("; ")}`);
+        n.reason = [b.message ?? b.status, ...(exitFails.length ? [`exit test failed for ${exitFails.join(" | ")}`] : [])].join("; ");
+        failed.push(n);
+      }
+    }
+    markDuplicates(ok);
+    ok.sort((a, b) => b.heat.score - a.heat.score);
+
+    const snapshot: Snapshot = {
+      updatedAt: new Date(now).toISOString(),
+      universeUpdatedAt: new Date(this.universe.at).toISOString(),
+      basketUsd: this.basketUsd,
+      narratives: { ...list, narratives: ok, duplicateCount: ok.filter((n) => n.duplicate_of).length, noSafeBasket: failed },
+      baskets,
+      refreshCost: { coingecko: (this.deps.cg?.requestCount ?? 0) - cg0, solanaRpc: (this.deps.rpc.requestCount ?? 0) - rpc0, durationMs: Date.now() - t0 },
+    };
+    this.current = snapshot;
+    this.save(snapshot);
+    this.log(
+      `updated: ${ok.length} basketable (${snapshot.narratives.duplicateCount} duplicate), ${failed.length} no_safe_basket; ` +
+        `${snapshot.refreshCost.coingecko} CoinGecko + ${snapshot.refreshCost.solanaRpc} RPC calls in ${(snapshot.refreshCost.durationMs / 1000).toFixed(0)}s`,
+    );
+    return snapshot;
+  }
+
+  private save(s: Snapshot): void {
+    try {
+      mkdirSync(dirname(this.opts.file), { recursive: true });
+      const tmp = `${this.opts.file}.tmp`;
+      writeFileSync(tmp, JSON.stringify(s));
+      renameSync(tmp, this.opts.file);
+    } catch (e) {
+      this.log(`could not write ${this.opts.file}: ${(e as Error).message}`);
+    }
+  }
+}

@@ -1,0 +1,20 @@
+# Render Blueprint: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: narrative-baskets-api
+    runtime: node
+    rootDir: server
+    # tsx (dev dependency) runs the TypeScript directly, so dev dependencies are installed.
+    buildCommand: npm ci --include=dev
+    startCommand: npm start
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      # Set the value in the Render dashboard; it is never stored in the repo.
+      - key: COINGECKO_API_KEY
+        sync: false
+      # Comma-separated origins allowed by CORS (e.g. the app's URL). Unset = any origin.
+      - key: CORS_ORIGIN
+        sync: false

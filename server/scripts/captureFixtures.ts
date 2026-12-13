@@ -3,6 +3,9 @@
  * engine reads, into test/fixtures/integration/<categoryId>.json.
  *
  *   npm run capture-fixtures -- <categoryId> [--size=100]
+ *   npm run capture-fixtures -- <categoryId> --add-benchmark
+ *       keep everything recorded; add the Solana-ecosystem markets used as the heat benchmark
+ *       (and their stablecoin/wrapped exclusion rows).
  *   npm run capture-fixtures -- <categoryId> --chain-only
  *       keep the recorded market data and quotes; record only the Solana RPC calls the
  *       current engine makes (use after changing the authority logic).
@@ -154,6 +157,42 @@ const rpcRecorder: ChainSource = {
   },
 };
 
+/** Only the fields the benchmark reads. */
+const trimMarket = (m: CgMarket) => ({
+  id: m.id, symbol: m.symbol, name: m.name, current_price: m.current_price, market_cap: m.market_cap,
+  price_change_percentage_7d_in_currency: m.price_change_percentage_7d_in_currency,
+}) as CgMarket;
+
+async function benchmarkCalls(): Promise<Record<string, unknown>> {
+  const rows = await live.src.categoryMarkets("solana-ecosystem");
+  const ids = new Set(rows.map((r) => r.id));
+  const out: Record<string, unknown> = { "categoryMarkets:solana-ecosystem:1": rows.map(trimMarket) };
+  for (const cat of exclusion) {
+    const ex: CgMarket[] = [];
+    for (let page = 1; page <= 10; page++) {
+      const r = await live.src.categoryMarkets(cat, page);
+      ex.push(...r.filter((x) => ids.has(x.id)).map(trimMarket));
+      if (r.length < config.universe.marketsPerPage) break;
+    }
+    out[`categoryMarkets:${cat}:1`] = ex;
+  }
+  return out;
+}
+
+if (args.includes("--add-benchmark")) {
+  const { fixtureDeps } = await import("../test/fixtureSource.js");
+  const old = fixtureDeps(categoryId);
+  const add = await benchmarkCalls();
+  for (const [k, v] of Object.entries(add)) {
+    const prev = (old.fx.calls[k] as CgMarket[] | undefined) ?? [];
+    old.fx.calls[k] = k.startsWith("categoryMarkets:solana-ecosystem") ? v : [...prev, ...(v as CgMarket[]).filter((x) => !prev.some((p) => p.id === x.id))];
+  }
+  const file = join(import.meta.dirname, "..", "test", "fixtures", "integration", `${categoryId}.json`);
+  writeFileSync(file, JSON.stringify(old.fx));
+  console.log(`added the solana-ecosystem benchmark to ${file}`);
+  process.exit(0);
+}
+
 if (args.includes("--chain-only")) {
   const { fixtureDeps } = await import("../test/fixtureSource.js");
   const old = fixtureDeps(categoryId);
@@ -177,6 +216,11 @@ const ids = new Set(
 calls["coinList"] = (await live.src.coinList()).filter((c) => ids.has(c.id));
 for (const cat of exclusion) {
   calls[`categoryMarkets:${cat}:1`] = exclusionRows.filter((r) => ids.has(r.id));
+}
+// Heat benchmark (solana-ecosystem): its markets plus their exclusion rows, trimmed.
+for (const [k, v] of Object.entries(await benchmarkCalls())) {
+  const prev = (calls[k] as CgMarket[] | undefined) ?? [];
+  calls[k] = k.startsWith("categoryMarkets:solana-ecosystem") ? v : [...prev, ...(v as CgMarket[]).filter((x) => !prev.some((p) => p.id === x.id))];
 }
 
 const fixture: IntegrationFixture = { recordedAt: new Date(now).toISOString(), categoryId, basketUsd: size, calls };

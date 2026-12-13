@@ -8,6 +8,7 @@ import { type RiskResult, riskometer } from "./riskometer.js";
 import { type CheckResult, type SafetyResult, type TokenMetrics, failureReasons, runSafety } from "./safety.js";
 import { loadCategory, loadExclusionIds } from "./universe.js";
 import { type CapBinding, type QualityScore, inverseVolWeights } from "./weights.js";
+import { plainReasons } from "./explain.js";
 import { rankCandidates } from "./selection.js";
 
 export interface BasketToken {
@@ -25,6 +26,8 @@ export interface BasketToken {
   quality: QualityScore;
   metrics: TokenMetrics;
   checks: CheckResult[];
+  /** One plain-English sentence per check, for the factsheet. */
+  plain: string[];
   exit: ExitTestResult;
 }
 
@@ -38,6 +41,11 @@ export interface RejectedToken {
   stage: RejectionStage;
   reasons: string[];
   checks: CheckResult[];
+  metrics: TokenMetrics;
+  /** One plain-English sentence per check (and one for the stage), for the factsheet. */
+  plain: string[];
+  /** Present when the token was rejected at the exit test. */
+  exit?: ExitTestResult;
 }
 
 export interface BasketResult {
@@ -76,9 +84,32 @@ const W = config.weights;
 const maxImpactFor = (s: SafetyResult) =>
   s.metrics.authority?.label === "multisig" ? config.exitTest.maxPriceImpact / config.authority.multisigMargin : config.exitTest.maxPriceImpact;
 
-function rejectedFrom(s: SafetyResult, stage: RejectionStage, reasons: string[]): RejectedToken {
+export function exitCheck(exit: ExitTestResult, maxImpact: number): CheckResult {
+  return {
+    id: "exit_impact",
+    name: `Exit price impact <= ${+(maxImpact * 100).toFixed(2)}%`,
+    status: exit.passed ? "pass" : "fail",
+    value: exit.quote.priceImpact != null ? `${(exit.quote.priceImpact * 100).toFixed(3)}%` : undefined,
+    reason: exit.reason,
+  };
+}
+
+const STAGE_NOTE: Record<RejectionStage, (reasons: string[]) => string | undefined> = {
+  safety: () => undefined,
+  history: (r) => `Not enough price history to size it safely (${r[0]}).`,
+  exit: () => undefined,
+  not_selected: (r) =>
+    r[0]?.startsWith("basket not formed") ? "Passed every check, but too few coins in this theme did to form a basket." : "Passed every check, but other coins in this theme scored higher on quality.",
+};
+
+function rejectedFrom(s: SafetyResult, stage: RejectionStage, reasons: string[], exit?: { result: ExitTestResult; maxImpact: number }): RejectedToken {
   const m = s.token.market;
-  return { coinId: m.id, symbol: m.symbol.toUpperCase(), name: m.name, mint: s.token.mint, stage, reasons, checks: s.checks };
+  const checks = exit ? [...s.checks, exitCheck(exit.result, exit.maxImpact)] : s.checks;
+  return {
+    coinId: m.id, symbol: m.symbol.toUpperCase(), name: m.name, mint: s.token.mint, stage, reasons, checks, metrics: s.metrics,
+    plain: plainReasons(checks, s.metrics, { exit: exit?.result, note: STAGE_NOTE[stage](reasons) }),
+    ...(exit ? { exit: exit.result } : {}),
+  };
 }
 
 export async function buildBasket(
@@ -166,7 +197,7 @@ export async function buildBasket(
     );
     const failed = results.filter((x) => !x.r.passed);
     if (failed.length === 0) break;
-    for (const { c, r } of failed) rejected.push(rejectedFrom(c.safety, "exit", [r.reason ?? "exit test failed"]));
+    for (const { c, r } of failed) rejected.push(rejectedFrom(c.safety, "exit", [r.reason ?? "exit test failed"], { result: r, maxImpact: maxImpactFor(c.safety) }));
     selected = selected.filter((c) => !failed.some((f) => f.c === c));
     selected.push(...queue.splice(0, W.maxTokens - selected.length));
   }
@@ -215,16 +246,8 @@ export async function buildBasket(
         annualVolatility: c.vol,
         quality: c.quality,
         metrics: c.safety.metrics,
-        checks: [
-          ...c.safety.checks,
-          {
-            id: "exit_impact",
-            name: `Exit price impact <= ${+(maxImpact * 100).toFixed(2)}%`,
-            status: exit.passed ? "pass" : "fail",
-            value: exit.quote.priceImpact != null ? `${(exit.quote.priceImpact * 100).toFixed(3)}%` : undefined,
-            reason: exit.reason,
-          },
-        ],
+        checks: [...c.safety.checks, exitCheck(exit, maxImpact)],
+        plain: plainReasons([...c.safety.checks, exitCheck(exit, maxImpact)], c.safety.metrics, { exit }),
         exit,
       };
     }),

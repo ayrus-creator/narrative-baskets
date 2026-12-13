@@ -6,7 +6,12 @@ import { type SafetyResult, excludedAssetReason, runSafety } from "./safety.js";
 import { type ProvisionalBasket, basketOverlap, provisionalBasket } from "./selection.js";
 import { type CategoryUniverse, loadExclusionIds, loadUniverse } from "./universe.js";
 
-export type NarrativeFlag = "basketable" | "hot_no_safe_basket";
+/**
+ * basketable: >= 4 tokens pass every gate (and, in a snapshot, the full basket with exit quotes formed).
+ * no_safe_basket: passed the pre-filter but the full basket did not form (e.g. exit tests failed).
+ * hot_no_safe_basket: HOT, but fewer than 4 tokens pass the pre-filter.
+ */
+export type NarrativeFlag = "basketable" | "no_safe_basket" | "hot_no_safe_basket";
 
 export interface GateSummary {
   /** Solana tokens passing every non-quote gate: market (asset type, volume, FDV) and onchain (authority, honeypot, liquidity, wash, pool age, holders). */
@@ -30,9 +35,10 @@ export interface ExcludedCategory {
   id: string;
   name: string;
   reason: string;
-  solanaTokenCount: number;
-  /** Would have been eligible (enough Solana tokens) had it not been blocklisted. */
-  eligible: boolean;
+  /** null when the category's markets were not fetched (scanExcluded off). */
+  solanaTokenCount: number | null;
+  /** Would have been eligible (enough Solana tokens) had it not been blocklisted; null if not fetched. */
+  eligible: boolean | null;
 }
 
 export interface NarrativeSummary {
@@ -51,6 +57,8 @@ export interface NarrativeSummary {
   duplicate_of?: string;
   /** Shared weight with duplicate_of. */
   sharedWeight?: number;
+  /** Why the full basket did not form (flag no_safe_basket). */
+  reason?: string;
 }
 
 export interface NarrativeList {
@@ -66,6 +74,8 @@ export interface NarrativeList {
   duplicateCount: number;
   /** HOT categories with too few tokens passing every non-quote gate to form a basket. */
   hotNoSafeBasket: NarrativeSummary[];
+  /** Snapshot only: themes that passed the pre-filter but whose full basket (with exit quotes) did not form. */
+  noSafeBasket?: NarrativeSummary[];
   /** Eligible categories omitted: not basketable and not HOT. */
   omittedCount: number;
 }
@@ -131,6 +141,10 @@ export function gateSummary(results: SafetyResult[], topN = 3): GateSummary {
  * least `minShared`; otherwise it is kept. Mutates and returns the summaries.
  */
 export function markDuplicates(summaries: NarrativeSummary[], minShared: number = config.narratives.duplicateMinSharedWeight): NarrativeSummary[] {
+  for (const s of summaries) {
+    delete s.duplicate_of;
+    delete s.sharedWeight;
+  }
   const order = summaries
     .filter((s) => s.basket)
     .sort((a, b) => a.solanaTokenCount - b.solanaTokenCount || b.heat.score - a.heat.score || a.id.localeCompare(b.id));
@@ -178,6 +192,8 @@ export interface ListOptions {
   now?: number;
   /** Heat benchmark; defaults to config.heat.benchmark. */
   benchmark?: HeatBenchmark;
+  /** Also fetch blocklisted categories' markets, to report their token counts (costs ~530 API calls). */
+  scanExcluded?: boolean;
 }
 
 /**
@@ -189,7 +205,10 @@ export interface ListOptions {
  */
 export async function listNarratives(src: MarketDataSource, opts: ListOptions = {}): Promise<NarrativeList> {
   const [universe, marketChange, exclusionIds] = await Promise.all([
-    loadUniverse(src, { onProgress: (d, t) => opts.onProgress?.("categories", d, t) }),
+    loadUniverse(src, {
+      onProgress: (d, t) => opts.onProgress?.("categories", d, t),
+      skip: opts.scanExcluded ? undefined : (id) => categoryExclusion(id) !== null,
+    }),
     benchmark7dChange(src, opts.benchmark),
     loadExclusionIds(src),
   ]);
@@ -199,7 +218,13 @@ export async function listNarratives(src: MarketDataSource, opts: ListOptions = 
   const eligible: CategoryUniverse[] = [];
   for (const u of universe) {
     const ex = categoryExclusion(u.category.id);
-    if (ex) excluded.push({ id: u.category.id, name: u.category.name, reason: ex.reason, solanaTokenCount: u.solanaTokens.length, eligible: u.eligible });
+    if (ex) {
+      excluded.push({
+        id: u.category.id, name: u.category.name, reason: ex.reason,
+        solanaTokenCount: opts.scanExcluded ? u.solanaTokens.length : null,
+        eligible: opts.scanExcluded ? u.eligible : null,
+      });
+    }
     else if (u.eligible) eligible.push(u);
   }
 

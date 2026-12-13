@@ -14,7 +14,7 @@ npm install
 
 | Command | What it does |
 | --- | --- |
-| `npm start` | API on `http://localhost:8787` (`PORT` to change) |
+| `npm start` | API on `http://localhost:8787` (`PORT` to change); builds the first snapshot on start |
 | `npm run scan -- <categoryId> [...] [--size=100] [--all] [--json]` | Included and rejected tokens with reasons |
 | `npm run narratives -- [--top=25]` | Prints the blocklisted categories, then the basketable narratives ranked by heat. The first run gates every token of every eligible category; later runs mostly hit the cache. |
 | `npm run heat -- [categoryId ...]` | Heat diagnostics: raw inputs, component scores and the label under each benchmark (global, solana-ecosystem, sol). Read-only. |
@@ -24,9 +24,37 @@ npm install
 
 ## API
 
-- `GET /health`
-- `GET /narratives`: `narratives` lists the basketable categories, ranked by heat (HOT / WARM / COOLING). A category is basketable when at least 4 Solana tokens pass every gate except the Jupiter quote: market gates and onchain gates, the authority classification included. `gates.passedBy` counts the passing tokens by authority label. `hotNoSafeBasket` lists the HOT categories below that bar, flagged `hot_no_safe_basket`, with passed/failed counts and the top failure reasons. `excluded` lists the blocklisted categories with a reason for each. Each basketable theme carries `basket`, its basket before the Jupiter exit quotes. When two themes' baskets share at least 50% of their weight (summing the smaller weight of each shared token), the theme with more Solana tokens gets `duplicate_of: <id>` and is hidden; `?all=1` shows it. All other categories are omitted.
-- `GET /baskets/:categoryId?size=100`: tokens, weights, every check (pass/fail/skipped), rejected tokens with reasons, exit cost, stress quotes and the riskometer. Returns 404 for an unknown category and 422 for an ineligible one.
+The API serves a snapshot; requests make no upstream calls. On start, and every 15 minutes after, the server rebuilds the full basket of every basketable theme, Jupiter exit quotes included (about 1 RPC call and a few dozen CoinGecko calls). Every 3 hours it first rescans every category to find which themes are basketable (about 265 CoinGecko calls; blocklisted categories are not fetched). The snapshot is kept in memory and written to `server/.cache/snapshot.json` (`SNAPSHOT_FILE`), and is reloaded from there on restart. Until the first snapshot exists, `/narratives` and `/baskets/:id` return 503 with `Retry-After: 60`. CORS is open to every origin unless `CORS_ORIGIN` lists the allowed ones.
+
+At those intervals, background refreshes use about 75k CoinGecko calls a month (25k for the rescans, 50k for the 15-minute rebuilds). Check that against your plan's monthly credits.
+
+- `GET /health`: status and the snapshot's `updatedAt`.
+- `GET /narratives`: `updatedAt` (baskets rebuilt) and `universeUpdatedAt` (themes rediscovered). `narratives` lists the basketable themes, ranked by heat (HOT / WARM / COOLING). A theme is basketable when at least 4 Solana tokens pass every gate except the Jupiter quote (market gates and onchain gates, the authority classification included) and its full basket then forms. Each theme carries `basket`, its full basket (tokens and weights). `gates.passedBy` counts the passing tokens by authority label.
+  - `noSafeBasket`: themes that passed the pre-filter but whose basket failed to form, for instance when exit tests fail. They are flagged `no_safe_basket` with a `reason`.
+  - `hotNoSafeBasket`: HOT themes below the pre-filter bar, flagged `hot_no_safe_basket`, with passed/failed counts and the top failure reasons.
+  - `excluded`: blocklisted categories, each with a reason.
+  - Duplicates: when two baskets share at least 50% of their weight (summing the smaller weight of each shared token), the theme with more Solana tokens gets `duplicate_of: <id>` and is hidden. `?all=1` shows it.
+
+  All other categories are omitted.
+- `GET /baskets/:categoryId`: the snapshot basket with `updatedAt` and `source: "snapshot"`. It holds tokens, weights, every check (pass/fail/skipped), rejected tokens with their stage and reasons, the exit cost, the stress quotes and the riskometer. Every token, included or rejected, carries `plain`, one short sentence per check for the app's factsheet ("Nobody can create new coins or freeze wallets (revoked).", "Top 10 holders own 35% (under 50%).", "Selling your share now costs 0.27%."). The technical `checks` and `metrics` are kept. Status codes:
+  - 404: a category that isn't basketable in the snapshot, or an unknown one.
+  - 400: a `size` other than the snapshot's ($100).
+  - With `ALLOW_LIVE_BASKETS=1`, any theme and size is built on request instead (this costs API calls).
+
+## Deploy (Render)
+
+`render.yaml` at the repo root is a Render Blueprint for one Node web service (root `server/`, `npm ci --include=dev`, `npm start`, health check `/health`).
+
+1. Push the repo to GitHub.
+2. In Render, go to **New → Blueprint** and pick the repo. Render reads `render.yaml`.
+3. When prompted, set `COINGECKO_API_KEY` (it is never stored in the repo). Optionally set `CORS_ORIGIN` to the app's URL.
+4. Deploy. The first snapshot is ready about 2 minutes after start. `GET /health` shows its `updatedAt`.
+
+`server/.env.example` lists every variable the server reads (names only).
+
+Notes:
+- Render's free instances sleep after 15 minutes without traffic, which stops the background refresh. On wake-up the server serves the old snapshot while it rebuilds. A paid instance stays awake.
+- Render's disk is ephemeral. Without a persistent disk, the snapshot and the API cache are rebuilt after each deploy or restart.
 
 ## Pipeline (`server/src/engine/`)
 
@@ -48,7 +76,7 @@ npm install
    Only the Wormhole Token Bridge is listed as a bridge. Wormhole NTT and LayerZero OFT deploy one program per token, and no official source states a fixed mint PDA for Allbridge or deBridge. Tokens on those bridges show as UNKNOWN_PROGRAM, with the owner program recorded.
 3. **exitTest**: Jupiter `lite-api.jup.ag/swap/v1/quote` sells each position to USDC. A token is rejected above 1% price impact. A 10x stress quote is stored. `basketExitCost` is floored at 0; when the quote beats the CoinGecko price, the negative value is kept in `basketExitCostRaw` (likewise `stressBasketExitCostRaw`).
 4. **weights**: inverse 30d volatility, at most 30% per token (20% for bridged or multisig authority) and at most 0.5% of the token's best-pool liquidity per position, 4–6 tokens. Tokens are ranked by a quality score (liquidity, age, holder spread, volatility). Tokens that fail the exit test are replaced and the weights recomputed.
-5. **heat**: the 7d market-cap change of the category's Solana members against a benchmark (`config.heat.benchmark`: `global` = `/global/market_cap_chart`, the default; `solana-ecosystem` and `sol` are also available, see `npm run heat`), breadth, volume trend (last 7d against the prior 23d), and a one-coin flag (>60% of the gross gain).
+5. **heat**: the 7d market-cap change of the category's Solana members against a benchmark (`config.heat.benchmark`: `solana-ecosystem`, the default, is the 7d change of the Solana-ecosystem market cap without stablecoins and wrapped tokens; `global` (`/global/market_cap_chart`) and `sol` are also available, see `npm run heat`), breadth, volume trend (last 7d against the prior 23d), and a one-coin flag (>60% of the gross gain).
 6. **riskometer**: covariance-based basket volatility, raised one level for thin liquidity or high stress impact.
 
 **Narrative blocklist.** `config.categoryFilter` holds regex patterns, each with a reason, plus an allow list. It removes lists that are not narratives: exchange, launchpool and launchpad lists, launch venues (pump.fun and other *.fun platforms), VC portfolios, chain ecosystems, "made in X" lists, stablecoins, wrapped and bridged tokens, and LSTs. It also removes tokenized-securities issuers, receipt and vault tokens, token standards and regulatory lists; these extras are marked `(extra)` in the config. `npm run narratives` prints every exclusion, grouped by reason.

@@ -7,6 +7,7 @@ const showAll = process.argv.includes("--all");
 const deps = liveDeps();
 const r = await listNarratives(deps.src, {
   chain: deps.rpc,
+  scanExcluded: true,
   onProgress: (phase, d, t) => {
     if (process.stderr.isTTY) process.stderr.write(`\r${phase === "categories" ? "scanning categories" : "gating eligible categories"} ${d}/${t}   `);
   },

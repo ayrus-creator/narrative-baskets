@@ -64,6 +64,8 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promis
 export interface UniverseOptions {
   /** Called after each category is fetched (for CLI progress). */
   onProgress?: (done: number, total: number) => void;
+  /** Categories whose markets are not fetched (returned with no tokens, not eligible). */
+  skip?: (categoryId: string) => boolean;
 }
 
 /** Fetch every category and its markets, and tag which are eligible Solana narratives. */
@@ -73,10 +75,12 @@ export async function loadUniverse(src: MarketDataSource, opts: UniverseOptions 
   let done = 0;
   return mapLimit(categories, config.coingecko.maxConcurrency, async (category) => {
     let markets: CgMarket[] = [];
-    try {
-      markets = await src.categoryMarkets(category.id);
-    } catch {
-      markets = [];
+    if (!opts.skip?.(category.id)) {
+      try {
+        markets = await src.categoryMarkets(category.id);
+      } catch {
+        markets = [];
+      }
     }
     opts.onProgress?.(++done, categories.length);
     return buildCategoryUniverse(category, markets, mints);

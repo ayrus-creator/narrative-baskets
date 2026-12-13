@@ -64,6 +64,16 @@ export const config = {
     heatTopTokensForVolume: 5,
   },
 
+  snapshot: {
+    /** Full baskets (with Jupiter exit quotes) are rebuilt this often. */
+    basketIntervalMin: 15,
+    /**
+     * Which themes are basketable is rediscovered this often: a scan of every non-blocklisted
+     * category and its tokens, the main CoinGecko cost. 3 h keeps a 500k-call/month plan comfortable.
+     */
+    universeIntervalMin: 180,
+  },
+
   narratives: {
     /**
      * Two basketable themes are duplicates when their (pre-quote) baskets share at least this
@@ -191,7 +201,7 @@ export const config = {
      *                     (stablecoins, wrapped tokens and LSTs excluded; SOL included)
      *  "sol"              SOL's 7d price change
      */
-    benchmark: "global" as "global" | "solana-ecosystem" | "sol",
+    benchmark: "solana-ecosystem" as "global" | "solana-ecosystem" | "sol",
     /** Relative strength (category 7d − market 7d, in percentage points) that maps to a full score. */
     fullScoreRelStrengthPct: 15,
     /** Volume trend ratio (last 7d avg / prior 23d avg) that maps to a full score. */
