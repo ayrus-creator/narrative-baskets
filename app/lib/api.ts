@@ -142,6 +142,8 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** The error response's body (e.g. `legs` of a 422 no_ready_swaps). */
+    readonly body?: Record<string, unknown> | null,
   ) {
     super(message)
   }
@@ -163,6 +165,7 @@ async function request<T>(path: string, init?: RequestInit, fetcher: typeof fetc
     throw new ApiError(
       res.status,
       res.status === 503 ? 'The server is still preparing baskets. Try again in a minute.' : msg,
+      body as Record<string, unknown> | null,
     )
   }
   return body as T
@@ -173,7 +176,15 @@ export const api = {
   basket: (id: string, fetcher?: typeof fetch) =>
     request<Basket>(`/baskets/${encodeURIComponent(id)}`, undefined, fetcher),
   buildSwap: (
-    body: { userPublicKey: string; inputMint: string; amountUsd: number; categoryId: string },
+    body: {
+      userPublicKey: string
+      inputMint: string
+      /** The whole basket's size; each coin gets its weight's share, with or without coinIds. */
+      amountUsd: number
+      categoryId: string
+      /** Only these coins of the basket. */
+      coinIds?: string[]
+    },
     fetcher?: typeof fetch,
   ) => request<SwapBuild>('/swap/build', { method: 'POST', body: JSON.stringify(body) }, fetcher),
   swapStatus: (signatures: string[], fetcher?: typeof fetch) =>

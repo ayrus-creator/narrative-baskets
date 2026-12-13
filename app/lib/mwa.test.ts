@@ -30,8 +30,9 @@ import {
 } from '@/lib/mwa'
 
 const CHAIN = 'solana:mainnet'
-const IDENTITY = { name: 'Narrative Baskets', uri: 'https://github.com/ayrus-creator/narrative-baskets' }
+const IDENTITY = { name: 'Narrative Baskets', uri: 'https://ayrus-creator.github.io', icon: '/icon.png' }
 const OLD_IDENTITY = { name: 'Narrative Baskets', uri: 'https://narrative-baskets.onrender.com', icon: 'icon.png' }
+const GITHUB_REPO_IDENTITY = { name: 'Narrative Baskets', uri: 'https://github.com/ayrus-creator/narrative-baskets' }
 const KEY_A = new Uint8Array(32).fill(1)
 const KEY_B = new Uint8Array(32).fill(2)
 const b58 = (b: Uint8Array) => getBase58Decoder().decode(b)
@@ -236,6 +237,16 @@ describe('MWA connect', () => {
     expect(JSON.parse(t.store.data.get(STORE_KEY)!).identity).toEqual(IDENTITY)
   })
 
+  it('clears an authorization issued to the unverified github.com identity', async () => {
+    const t = setup()
+    await t.store.setItem(
+      STORE_KEY,
+      JSON.stringify({ address: ADDR_A, label: 'x', authToken: 'gh', chain: CHAIN, identity: GITHUB_REPO_IDENTITY }),
+    )
+    expect(await t.mwa.load()).toBeNull()
+    expect(t.store.data.has(STORE_KEY)).toBe(false)
+  })
+
   it('clears an authorization stored before identities were recorded', async () => {
     const t = setup()
     await t.store.setItem(STORE_KEY, JSON.stringify({ address: ADDR_A, label: 'x', authToken: 'old', chain: CHAIN }))
@@ -417,10 +428,11 @@ describe('MWA helpers', () => {
     expect(sameIdentity(undefined, IDENTITY)).toBe(false)
   })
 
-  it('the app identity is the GitHub repo, without an icon; the API stays on Render', () => {
+  it('the app identity is the verified GitHub Pages site with its icon; the API stays on Render', () => {
     expect(AppConfig.identity).toEqual({
       name: 'Narrative Baskets',
-      uri: 'https://github.com/ayrus-creator/narrative-baskets',
+      uri: 'https://ayrus-creator.github.io',
+      icon: '/icon.png',
     })
     expect(AppConfig.apiUrl).toBe(
       process.env.EXPO_PUBLIC_API_URL?.replace(/\/+$/, '') || 'https://narrative-baskets.onrender.com',

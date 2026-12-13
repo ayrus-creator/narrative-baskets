@@ -109,6 +109,7 @@ describe("POST /swap/build request validation", () => {
     expect(validateSwapRequest(ok)).toEqual(ok);
     expect(validateSwapRequest({ ...ok, inputMint: SOL, amountUsd: 1 }).amountUsd).toBe(1);
     expect(validateSwapRequest({ ...ok, amountUsd: 1000 }).amountUsd).toBe(1000);
+    expect(validateSwapRequest({ ...ok, coinIds: ["wif", "wif", "bonk"] }).coinIds).toEqual(["wif", "bonk"]);
   });
   it.each([
     [{ ...ok, amountUsd: 0.99 }, /between \$1 and \$1000/],
@@ -118,13 +119,16 @@ describe("POST /swap/build request validation", () => {
     [{ ...ok, userPublicKey: "not-a-key" }, /not a valid Solana address/],
     [{ ...ok, categoryId: "" }, /categoryId/],
     [null, /userPublicKey is required/],
+    [{ ...ok, coinIds: [] }, /coinIds must be/],
+    [{ ...ok, coinIds: "wif" }, /coinIds must be/],
+    [{ ...ok, coinIds: [1] }, /coinIds must be/],
   ])("rejects %j", (body, msg) => {
     expect(() => validateSwapRequest(body)).toThrow(msg);
   });
 });
 
 describe("buildSwaps (mocked Jupiter /build and RPC)", () => {
-  const req = (o: Partial<{ inputMint: string; amountUsd: number }> = {}) => ({ userPublicKey: USER, inputMint: USDC, amountUsd: 50, categoryId: CATEGORY, ...o });
+  const req = (o: Partial<{ inputMint: string; amountUsd: number; coinIds: string[] }> = {}) => ({ userPublicKey: USER, inputMint: USDC, amountUsd: 50, categoryId: CATEGORY, ...o });
 
   it("builds one unsigned v0 transaction per basket token, sized by weight, slippage 1%", async () => {
     const m = mockDeps({ units: 120_000 });
@@ -208,6 +212,20 @@ describe("buildSwaps (mocked Jupiter /build and RPC)", () => {
     expect(r.legs[0]!.createsTokenAccount).toBe(false);
     expect(r.legs[1]!.createsTokenAccount).toBe(true);
     expect(r.totals.accountRentSol).toBeCloseTo(((basket.tokens.length - 1) * 2_039_280) / 1e9, 9);
+  });
+
+  it("builds only the requested coins, each at its basket share of amountUsd", async () => {
+    const m = mockDeps();
+    const [, second, third] = basket.tokens;
+    const r = await buildSwaps(m.deps, basket, "t", req({ coinIds: [third!.coinId, second!.coinId] }));
+    expect(r.legs.map((l) => l.coinId)).toEqual([second!.coinId, third!.coinId]);
+    expect(r.transactions).toHaveLength(2);
+    expect(r.legs[0]!.usdIn).toBeCloseTo(50 * second!.weight, 2);
+    expect(m.calls.map((c) => c.outputMint)).toEqual([second!.mint, third!.mint]);
+  });
+
+  it("refuses coinIds that are not in the basket", async () => {
+    await expect(buildSwaps(mockDeps().deps, basket, "t", req({ coinIds: ["not-a-coin"] }))).rejects.toMatchObject({ status: 400 });
   });
 
   it("rejects before calling Jupiter when the wallet lacks the input amount", async () => {

@@ -43,8 +43,11 @@ export const config = {
     baseFeeLamportsPerSignature: 5_000,
     /** Rebuilds when Jupiter references a lookup table missing on-chain. */
     buildAttempts: 3,
-    /** Builds per client IP per minute. */
-    buildsPerIpPerMinute: 6,
+    /**
+     * Builds per client IP per minute. The app's per-coin mode (slow phones) builds each coin separately,
+     * so a 6-coin basket takes 7 builds (preview + one per coin). Jupiter's own limiter still caps the total.
+     */
+    buildsPerIpPerMinute: 20,
   },
   solanaRpc: {
     /** Override with SOLANA_RPC_URL. Used only when CoinGecko's authority value is ambiguous. */

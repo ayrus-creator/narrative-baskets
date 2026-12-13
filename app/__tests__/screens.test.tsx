@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react-native'
 import type { ReactNode } from 'react'
@@ -142,7 +143,8 @@ function swapBuild() {
   }
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  await AsyncStorage.clear()
   push.mockReset()
   wallet.signAndSendSerialized.mockClear()
   wallet.findSent.mockClear()
@@ -388,6 +390,78 @@ describe('Buy', () => {
     expect(wallet.signAndSendSerialized).toHaveBeenCalledTimes(1)
     wallet.findSent.mockReset()
     wallet.blockHeight.mockReset()
+  })
+
+  it('per-coin mode (toggle): one wallet request per coin, each rebuilt fresh, with progress', async () => {
+    const bodies: { coinIds?: string[] }[] = []
+    stubFetch({
+      '/swap/build': (_u, init) => {
+        const body = JSON.parse(String(init?.body))
+        bodies.push(body)
+        const b = swapBuild()
+        if (!body.coinIds) return b
+        const i = b.legs.findIndex((l) => l.coinId === body.coinIds[0])
+        return { ...b, legs: [b.legs[i]], transactions: [Buffer.from([40 + i]).toString('base64')] }
+      },
+      '/swap/status': () => ({ statuses: [] }),
+    })
+    let release: () => void = () => {}
+    wallet.signAndSendSerialized.mockImplementationOnce(
+      (txs) => new Promise((r) => (release = () => r(txs.map(() => ({ signature: 'sigW' }))))),
+    )
+    const s = await render(withQuery(<BuyScreen />))
+    await fireEvent.press(s.getByText('Preview'))
+    await waitFor(() => expect(s.getByText('Confirm and sign 2 swaps')).toBeTruthy())
+    await fireEvent(s.getByLabelText('Approve each coin separately (for slower phones)'), 'valueChange', true)
+    expect(JSON.parse((await AsyncStorage.getItem('narrative-baskets:buy-mode:v1'))!)).toEqual({ perCoin: true })
+    const pressed = fireEvent.press(s.getByText('Buy 2 coins, one approval each'))
+    await waitFor(() => expect(s.getByText(/Buying 1 of 2: WIF…/)).toBeTruthy())
+    await act(async () => release())
+    await pressed
+    await waitFor(() => expect(wallet.signAndSendSerialized).toHaveBeenCalledTimes(2))
+    // One transaction per request: each coin's fresh build.
+    expect(wallet.signAndSendSerialized.mock.calls.map((c) => Array.from(c[0][0]!))).toEqual([[40], [42]])
+    expect(bodies.map((b) => b.coinIds)).toEqual([undefined, ['wif'], ['popcat']])
+    await waitFor(() => expect(s.getAllByText('View on Solscan ›')).toHaveLength(2))
+  })
+
+  it('switches to per-coin mode by itself after the wallet timed out on the whole basket', async () => {
+    wallet.signAndSendSerialized.mockImplementationOnce(async () => {
+      throw new WalletTimeoutError([{}, {}])
+    })
+    stubFetch({ '/swap/build': () => swapBuild(), '/swap/status': () => ({ statuses: [] }) })
+    const s = await render(withQuery(<BuyScreen />))
+    await fireEvent.press(s.getByText('Preview'))
+    await waitFor(() => expect(s.getByText('Confirm and sign 2 swaps')).toBeTruthy())
+    await fireEvent.press(s.getByText('Confirm and sign 2 swaps'))
+    await waitFor(() => expect(s.getByText(/from now on you approve each coin separately/)).toBeTruthy())
+    expect(JSON.parse((await AsyncStorage.getItem('narrative-baskets:buy-mode:v1'))!)).toEqual({
+      perCoin: true,
+      auto: true,
+    })
+  })
+
+  it('offers to retry the missing coins of a partial basket', async () => {
+    wallet.signAndSendSerialized.mockImplementationOnce(async () => [
+      { signature: 'sig1' },
+      { error: 'the network refused it: insufficient funds' },
+    ])
+    const bodies: { coinIds?: string[] }[] = []
+    stubFetch({
+      '/swap/build': (_u, init) => {
+        bodies.push(JSON.parse(String(init?.body)))
+        return swapBuild()
+      },
+      '/swap/status': () => ({ statuses: [{ signature: 'sig1', state: 'confirmed', err: null }] }),
+    })
+    const s = await render(withQuery(<BuyScreen />))
+    await fireEvent.press(s.getByText('Preview'))
+    await waitFor(() => expect(s.getByText('Confirm and sign 2 swaps')).toBeTruthy())
+    await fireEvent.press(s.getByText('Confirm and sign 2 swaps'))
+    // BONK couldn't be prepared and POPCAT wasn't sent.
+    await waitFor(() => expect(s.getByText('Retry 2 missing coins')).toBeTruthy(), { timeout: 5000 })
+    await fireEvent.press(s.getByText('Retry 2 missing coins'))
+    await waitFor(() => expect(bodies.at(-1)!.coinIds).toEqual(['bonk', 'popcat']))
   })
 
   it('needs a connected wallet', async () => {

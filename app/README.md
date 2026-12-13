@@ -7,10 +7,13 @@ The wallet connects through Mobile Wallet Adapter, used directly (`lib/mwa.ts`,
 ordinary Android phones declined its authorization). It works with Phantom, Solflare and Seed Vault on
 Seeker. Android only, **mainnet** (`solana:mainnet`).
 
-The identity the wallet shows (connect and sign) is "Narrative Baskets" at
-`https://github.com/ayrus-creator/narrative-baskets`, without an icon. It is not the Render server:
-Phantom's domain safety check blocks the free onrender.com subdomain ("Request blocked"). The API base URL
-is still the Render server. A stored auth token issued to another identity is cleared at app start.
+The identity the wallet shows (connect and sign) is "Narrative Baskets" at `https://ayrus-creator.github.io`,
+icon `/icon.png`. That's a GitHub Pages site (repo `ayrus-creator/ayrus-creator.github.io`) serving
+`/.well-known/assetlinks.json`, which links the package `com.ayruscreator.narrativebaskets` to the SHA-256
+fingerprint of the EAS signing certificate, so wallets can verify the app. If the EAS keystore ever changes,
+add its fingerprint there. Earlier identities failed: Phantom blocks onrender.com subdomains, and it couldn't
+verify github.com. The API base URL is still the Render server. A stored auth token issued to another
+identity is cleared at app start.
 
 The app holds **no API keys**. It only talks to the basket engine in `../server`, live at
 https://narrative-baskets.onrender.com. That is the default URL, and both EAS profiles set it.
@@ -47,6 +50,17 @@ https://narrative-baskets.onrender.com. That is the default URL, and both EAS pr
        (`lastValidBlockHeight`). Anything not found by then is shown as not sent.
 
      Every step and error is logged to the Metro console as `[MWA] …`.
+  **Per-coin mode** (for slower phones): one wallet approval per coin instead of one for the whole basket.
+  Each coin is rebuilt (fresh quote and blockhash, `POST /swap/build` with `coinIds`) right before its own
+  wallet request, with progress ("Buying 2 of 4: NOS…"). A coin whose minimum dropped more than 1%, that
+  can't be built, or that you decline is marked ✗ and the next coin goes on; a wallet timeout stops the
+  run. Turn it on with "Approve each coin separately (for slower phones)" on the preview. The app turns it
+  on by itself (stored per device) after the wallet times out on a whole basket or a swap expires before
+  landing. One approval for the whole basket stays the default.
+
+  "Retry N missing coins" appears when a basket ended partial (not sent, or failed on-chain). It previews
+  just those coins.
+
   5. The app polls `POST /swap/status` and shows each swap as confirmed, failed or not sent, with a
      Solscan link.
 

@@ -1,6 +1,7 @@
 import { Stack, useLocalSearchParams } from 'expo-router'
+import AsyncStorage from '@react-native-async-storage/async-storage'
 import { useEffect, useRef, useState } from 'react'
-import { Linking, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import { Linking, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native'
 import { useWallet } from '@/components/wallet-provider'
 import { Banner, Button, Card, Muted, SectionTitle, colors, styles } from '@/components/ui'
 import { WalletButton } from '@/components/wallet-button'
@@ -18,6 +19,7 @@ import {
   usd,
 } from '@/lib/format'
 import { describeMwaError, WalletTimeoutError } from '@/lib/mwa'
+import { BuyModePref, buyPerCoin, CoinStep, isExpiry, loadBuyMode, saveBuyMode } from '@/lib/per-coin'
 
 const POLL_MS = 2_500
 const POLL_FOR_MS = 90_000
@@ -31,6 +33,8 @@ type Phase =
   /** Rebuilding right before the wallet opens, for the freshest blockhash and prices. */
   | { kind: 'refreshing'; build: SwapBuild }
   | { kind: 'signing'; build: SwapBuild }
+  /** Per-coin mode: one wallet request per coin. */
+  | { kind: 'buying'; build: SwapBuild; steps: CoinStep[] }
   | {
       kind: 'sent'
       build: SwapBuild
@@ -52,7 +56,28 @@ export default function BuyScreen() {
   const [text, setText] = useState('5')
   const [phase, setPhase] = useState<Phase>({ kind: 'form' })
   const [error, setError] = useState<string | null>(null)
+  const [mode, setMode] = useState<BuyModePref>({ perCoin: false })
+  /** Set when the app turned per-coin mode on by itself, to explain why. */
+  const [autoSwitched, setAutoSwitched] = useState(false)
+  /** The coins being bought: all of the basket, or the missing ones of a retry. */
+  const selection = useRef<string[] | undefined>(undefined)
   const parsed = parseAmount(text)
+
+  useEffect(() => {
+    loadBuyMode(AsyncStorage).then(setMode)
+  }, [])
+
+  function changeMode(next: BuyModePref) {
+    setMode(next)
+    saveBuyMode(AsyncStorage, next).catch(() => undefined)
+  }
+
+  /** This phone's wallet was too slow for one approval of the whole basket: approve each coin from now on. */
+  function slowWallet() {
+    if (mode.perCoin) return
+    changeMode({ perCoin: true, auto: true })
+    setAutoSwitched(true)
+  }
 
   async function build(): Promise<SwapBuild | null> {
     if (!wallet.account || !parsed.ok) return null
@@ -63,6 +88,7 @@ export default function BuyScreen() {
         inputMint: asset === 'USDC' ? USDC_MINT : SOL_MINT,
         amountUsd: parsed.value,
         categoryId: id,
+        ...(selection.current ? { coinIds: selection.current } : {}),
       })
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -70,13 +96,44 @@ export default function BuyScreen() {
     }
   }
 
-  async function preview() {
+  async function preview(coinIds?: string[]) {
+    selection.current = coinIds
     setPhase({ kind: 'building' })
     const b = await build()
     setPhase(b ? { kind: 'preview', build: b } : { kind: 'form' })
   }
 
+  /** Per-coin mode: each coin rebuilt fresh right before its own wallet request. */
+  async function confirmPerCoin(previewed: SwapBuild) {
+    setError(null)
+    setPhase({ kind: 'buying', build: previewed, steps: [] })
+    const r = await buyPerCoin(previewed, {
+      build: (coinIds) =>
+        api.buildSwap({
+          userPublicKey: previewed.userPublicKey,
+          inputMint: previewed.input.mint,
+          amountUsd: previewed.input.amountUsd,
+          categoryId: previewed.categoryId,
+          coinIds,
+        }),
+      signAndSend: wallet.signAndSendSerialized,
+      onStep: (steps) => setPhase({ kind: 'buying', build: previewed, steps }),
+    })
+    setPhase({
+      kind: 'sent',
+      build: r.build,
+      signatures: r.signatures,
+      sendErrors: r.sendErrors,
+      statuses: [],
+      done: false,
+      sentAt: Date.now(),
+      searching: r.timedOut,
+      timedOut: r.timedOut,
+    })
+  }
+
   async function confirm(previewed: SwapBuild) {
+    if (mode.perCoin) return confirmPerCoin(previewed)
     setError(null)
     // Rebuild immediately before opening the wallet: the server compiles every swap with the freshest
     // "confirmed" blockhash, so the wallet gets the longest possible time (slow phones need ~1 min).
@@ -100,6 +157,7 @@ export default function BuyScreen() {
     } catch (e) {
       if (e instanceof WalletTimeoutError) {
         // The wallet may still send them: never ask again, find them on-chain instead.
+        slowWallet()
         setPhase({
           kind: 'sent',
           build: b,
@@ -133,6 +191,12 @@ export default function BuyScreen() {
         </View>
 
         {error ? <Banner kind="danger">{error}</Banner> : null}
+        {autoSwitched ? (
+          <Banner kind="info">
+            Your wallet was too slow to approve the whole basket at once on this phone, so from now on you approve each
+            coin separately. You can turn this off on the preview.
+          </Banner>
+        ) : null}
 
         {phase.kind === 'form' || phase.kind === 'building' ? (
           <AmountForm
@@ -143,7 +207,7 @@ export default function BuyScreen() {
             error={parsed.ok ? null : parsed.error}
             canSubmit={!!wallet.account && parsed.ok}
             busy={phase.kind === 'building'}
-            onSubmit={preview}
+            onSubmit={() => preview()}
             connected={!!wallet.account}
           />
         ) : null}
@@ -154,12 +218,25 @@ export default function BuyScreen() {
             refreshed={phase.kind === 'preview' && phase.refreshed}
             busy={phase.kind === 'preview' ? null : phase.kind}
             walletName={wallet.walletName}
+            perCoin={mode.perCoin}
+            onPerCoin={(perCoin) => changeMode({ perCoin })}
             onConfirm={() => confirm(phase.build)}
             onCancel={() => setPhase({ kind: 'form' })}
           />
         ) : null}
 
-        {phase.kind === 'sent' ? <Results phase={phase} setPhase={setPhase} /> : null}
+        {phase.kind === 'buying' ? (
+          <BuyingProgress build={phase.build} steps={phase.steps} walletName={wallet.walletName} />
+        ) : null}
+
+        {phase.kind === 'sent' ? (
+          <Results
+            phase={phase}
+            setPhase={setPhase}
+            onSlowWallet={slowWallet}
+            onRetry={(coinIds) => preview(coinIds)}
+          />
+        ) : null}
       </ScrollView>
     </>
   )
@@ -222,6 +299,8 @@ function Preview({
   refreshed,
   busy,
   walletName,
+  perCoin,
+  onPerCoin,
   onConfirm,
   onCancel,
 }: {
@@ -229,6 +308,8 @@ function Preview({
   refreshed?: boolean
   busy: 'refreshing' | 'signing' | null
   walletName?: string
+  perCoin: boolean
+  onPerCoin: (perCoin: boolean) => void
   onConfirm: () => void
   onCancel: () => void
 }) {
@@ -256,7 +337,9 @@ function Preview({
             : ''}
         </Muted>
         <Muted>
-          {t.readyLegs} swaps, signed together in one wallet request
+          {perCoin
+            ? `${t.readyLegs} swaps, one wallet approval per coin`
+            : `${t.readyLegs} swaps, signed together in one wallet request`}
           {t.failedLegs ? ` · ${t.failedLegs} coin(s) left out` : ''}
         </Muted>
       </Card>
@@ -281,6 +364,15 @@ function Preview({
           )}
         </Card>
       ))}
+      <View style={styles.between}>
+        <Text style={[styles.body, { flex: 1 }]}>Approve each coin separately (for slower phones)</Text>
+        <Switch
+          value={perCoin}
+          onValueChange={onPerCoin}
+          disabled={!!busy}
+          accessibilityLabel="Approve each coin separately (for slower phones)"
+        />
+      </View>
       {busy === 'signing' ? (
         <Banner kind="info">
           {walletName ?? 'Your wallet'} is checking your swaps. This can take up to a minute on some phones: keep it
@@ -293,7 +385,9 @@ function Preview({
             ? 'Getting a fresh quote…'
             : busy === 'signing'
               ? `Waiting for ${walletName ?? 'your wallet'}…`
-              : `Confirm and sign ${t.readyLegs} swaps`
+              : perCoin
+                ? `Buy ${t.readyLegs} coins, one approval each`
+                : `Confirm and sign ${t.readyLegs} swaps`
         }
         onPress={onConfirm}
         loading={!!busy}
@@ -303,12 +397,76 @@ function Preview({
   )
 }
 
-function Results({ phase, setPhase }: { phase: Extract<Phase, { kind: 'sent' }>; setPhase: (p: Phase) => void }) {
+function BuyingProgress({ build, steps, walletName }: { build: SwapBuild; steps: CoinStep[]; walletName?: string }) {
+  const n = build.legs.filter((l) => l.status === 'ready').length
+  const current = steps.findIndex((s) => s.state === 'building' || s.state === 'signing')
+  const step = steps[current]
+  const icon: Record<CoinStep['state'], string> = {
+    waiting: '○',
+    building: '…',
+    signing: '…',
+    sent: '✓',
+    failed: '✗',
+    timeout: '✗',
+    skipped: '–',
+  }
+  return (
+    <>
+      <Banner kind="info">
+        {step ? `Buying ${current + 1} of ${n}: ${step.symbol}…` : `Buying ${n} coins…`}
+        {step?.state === 'signing'
+          ? ` ${walletName ?? 'Your wallet'} is checking the swap. This can take up to a minute on some phones: keep it open, and approve when it asks.`
+          : ''}
+      </Banner>
+      {steps.map((s) => (
+        <Card key={s.coinId}>
+          <View style={styles.between}>
+            <Text style={styles.h2}>{s.symbol}</Text>
+            <Text
+              style={{
+                fontWeight: '700',
+                color:
+                  s.state === 'sent'
+                    ? colors.success
+                    : s.state === 'failed' || s.state === 'timeout'
+                      ? colors.danger
+                      : colors.muted,
+              }}
+            >
+              {icon[s.state]}{' '}
+              {s.state === 'building' ? 'Getting a fresh quote' : s.state === 'signing' ? 'In your wallet' : ''}
+            </Text>
+          </View>
+          {s.error ? <Muted>{s.error}</Muted> : null}
+        </Card>
+      ))}
+    </>
+  )
+}
+
+function Results({
+  phase,
+  setPhase,
+  onSlowWallet,
+  onRetry,
+}: {
+  phase: Extract<Phase, { kind: 'sent' }>
+  setPhase: (p: Phase) => void
+  onSlowWallet: () => void
+  onRetry: (coinIds: string[]) => void
+}) {
   const wallet = useWallet()
   const { build, signatures, sendErrors, statuses } = phase
   const results = legResults(build.legs, signatures, statuses, sendErrors, phase.searching)
   const allSettled = results.every(settled)
   const lookupCache = useRef(new Map<string, Uint8Array | null>())
+  const missing = results.filter((r) => r.state === 'not_sent' || r.state === 'failed').map((r) => r.leg.coinId)
+  const finished = !phase.searching && (phase.done || allSettled)
+
+  // A swap that expired before landing means the wallet was too slow on this phone.
+  useEffect(() => {
+    if (sendErrors.some(isExpiry)) onSlowWallet()
+  }, [sendErrors, onSlowWallet])
 
   useEffect(() => {
     if (phase.done) return
@@ -413,6 +571,12 @@ function Results({ phase, setPhase }: { phase: Extract<Phase, { kind: 'sent' }>;
           ) : null}
         </Card>
       ))}
+      {finished && missing.length ? (
+        <Button
+          title={`Retry ${missing.length} missing coin${missing.length === 1 ? '' : 's'}`}
+          onPress={() => onRetry(missing)}
+        />
+      ) : null}
       <Pressable onPress={() => Linking.openURL(solscanAccount(build.userPublicKey))} accessibilityRole="link">
         <Text style={{ color: colors.primary }}>Your wallet on Solscan ›</Text>
       </Pressable>

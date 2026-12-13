@@ -23,8 +23,11 @@ export type InputAsset = "USDC" | "SOL";
 export interface SwapBuildRequest {
   userPublicKey: string;
   inputMint: string;
+  /** The whole basket's size; each coin's share is amountUsd x its weight, with or without coinIds. */
   amountUsd: number;
   categoryId: string;
+  /** Build only these coins of the basket (one wallet request per coin on slow phones, or a retry). */
+  coinIds?: string[];
 }
 
 export interface SwapLeg {
@@ -121,7 +124,14 @@ export function validateSwapRequest(body: unknown): SwapBuildRequest {
     throw new SwapRequestError(400, `amountUsd must be between $${C.minAmountUsd} and $${C.maxAmountUsd}`);
   }
   if (typeof b.categoryId !== "string" || !b.categoryId) throw new SwapRequestError(400, "categoryId is required");
-  return { userPublicKey: b.userPublicKey, inputMint: b.inputMint, amountUsd, categoryId: b.categoryId };
+  let coinIds: string[] | undefined;
+  if (b.coinIds !== undefined) {
+    if (!Array.isArray(b.coinIds) || b.coinIds.length === 0 || b.coinIds.length > 20 || !b.coinIds.every((c) => typeof c === "string" && c)) {
+      throw new SwapRequestError(400, "coinIds must be a list of 1 to 20 coin ids");
+    }
+    coinIds = [...new Set(b.coinIds as string[])];
+  }
+  return { userPublicKey: b.userPublicKey, inputMint: b.inputMint, amountUsd, categoryId: b.categoryId, ...(coinIds ? { coinIds } : {}) };
 }
 
 const toIx = (i: JupiterInstruction) =>
@@ -246,7 +256,12 @@ export async function buildSwaps(deps: SwapDeps, basket: BasketResult, snapshotU
   const dec = decimalsOf(asset);
   const priceUsd = asset === "USDC" ? 1 : await deps.prices.solPriceUsd();
 
-  const legsIn = basket.tokens.map((t) => {
+  const tokens = req.coinIds ? basket.tokens.filter((t) => req.coinIds!.includes(t.coinId)) : basket.tokens;
+  if (req.coinIds) {
+    const unknown = req.coinIds.filter((id) => !basket.tokens.some((t) => t.coinId === id));
+    if (unknown.length) throw new SwapRequestError(400, `not in the ${req.categoryId} basket: ${unknown.join(", ")}`);
+  }
+  const legsIn = tokens.map((t) => {
     const usd = req.amountUsd * t.weight;
     const raw = BigInt(Math.floor((usd / priceUsd) * 10 ** dec));
     return { t, usd, raw };
