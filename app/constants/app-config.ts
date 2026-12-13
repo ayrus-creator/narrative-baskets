@@ -6,13 +6,14 @@ export class AppConfig {
   /** Public RPC, no key. The app reads nothing from it directly; the wallet sends the transactions. */
   static cluster: SolanaCluster = createSolanaMainnet({ url: 'https://api.mainnet-beta.solana.com' })
   /**
-   * Shown by the wallet when it asks to authorize. MWA needs an absolute https URI; the icon is relative
-   * to it (the server serves /icon.png). Same chain (cluster.id, solana:mainnet) for connect and signing.
+   * The app identity the wallet shows when it asks to authorize (connect AND sign). Not the Render
+   * server: Phantom's domain safety check blocks the free onrender.com subdomain ("Request blocked -
+   * This dApp could be malicious"). No icon: MWA resolves it relative to `uri`, and github.com only
+   * redirects repository files to raw.githubusercontent.com, another domain.
    */
   static identity: MwaIdentity = {
     name: 'Narrative Baskets',
-    uri: 'https://narrative-baskets.onrender.com',
-    icon: 'icon.png',
+    uri: 'https://github.com/ayrus-creator/narrative-baskets',
   }
   /**
    * The basket engine (server/), live on Render. Override with EXPO_PUBLIC_API_URL (read when Metro

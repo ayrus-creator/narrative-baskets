@@ -7,6 +7,11 @@ The wallet connects through Mobile Wallet Adapter, used directly (`lib/mwa.ts`,
 ordinary Android phones declined its authorization). It works with Phantom, Solflare and Seed Vault on
 Seeker. Android only, **mainnet** (`solana:mainnet`).
 
+The identity the wallet shows (connect and sign) is "Narrative Baskets" at
+`https://github.com/ayrus-creator/narrative-baskets`, without an icon. It is not the Render server:
+Phantom's domain safety check blocks the free onrender.com subdomain ("Request blocked"). The API base URL
+is still the Render server. A stored auth token issued to another identity is cleared at app start.
+
 The app holds **no API keys**. It only talks to the basket engine in `../server`, live at
 https://narrative-baskets.onrender.com. That is the default URL, and both EAS profiles set it.
 `EXPO_PUBLIC_API_URL` overrides it, e.g. `http://localhost:8787` in `.env.local`.

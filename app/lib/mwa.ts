@@ -50,6 +50,8 @@ export interface StoredWallet {
   label: string
   authToken: string
   chain: string
+  /** The identity the token was issued to; a token for another identity is never reused. */
+  identity: MwaIdentity
   walletUriBase?: string
 }
 
@@ -132,6 +134,10 @@ export function describeMwaError(e: unknown): string {
   return `${raw} [${code}]`
 }
 
+/** Same name, uri and icon (an absent icon equals an absent icon). */
+export const sameIdentity = (a: MwaIdentity | undefined, b: MwaIdentity) =>
+  !!a && a.name === b.name && a.uri === b.uri && (a.icon ?? '') === (b.icon ?? '')
+
 function chunk<T>(xs: T[], size: number): T[][] {
   const out: T[][] = []
   for (let i = 0; i < xs.length; i += size) out.push(xs.slice(i, i + size))
@@ -146,13 +152,16 @@ export function createMwa(deps: MwaDeps) {
   async function load(): Promise<StoredWallet | null> {
     const raw = await deps.store.getItem(STORE_KEY)
     if (!raw) return null
+    let w: StoredWallet | null = null
     try {
-      const w = JSON.parse(raw) as StoredWallet
-      // An authorization for another chain can't be reused.
-      return w.chain === deps.chain && w.authToken && w.address ? w : null
-    } catch {
-      return null
-    }
+      w = JSON.parse(raw) as StoredWallet
+    } catch {}
+    // An authorization for another chain or another app identity (e.g. the old, blocked onrender.com
+    // one, or one stored before identities were recorded) must not be reused: forget it.
+    if (w && w.chain === deps.chain && w.authToken && w.address && sameIdentity(w.identity, deps.identity)) return w
+    log(`stored authorization doesn't match chain ${deps.chain} / identity ${deps.identity.uri}: clearing it`)
+    await deps.store.removeItem(STORE_KEY)
+    return null
   }
 
   async function save(result: MwaAuthorizationResult): Promise<StoredWallet> {
@@ -164,6 +173,7 @@ export function createMwa(deps: MwaDeps) {
       label: account.label ?? address,
       authToken: result.auth_token,
       chain: deps.chain,
+      identity: deps.identity,
       walletUriBase: result.wallet_uri_base,
     }
     await deps.store.setItem(STORE_KEY, JSON.stringify(stored))

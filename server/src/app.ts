@@ -51,8 +51,8 @@ export function createApp(deps: Deps, snapshots: SnapshotService, opts: AppOptio
 
   const warmingUp = { error: "warming up: the first snapshot is still being built", status: "warming_up" };
 
-  // The app's icon, named in the identity the app shows wallets when it asks for authorization
-  // (Mobile Wallet Adapter resolves the icon relative to the identity URI, this server).
+  // The app's icon. Not used in the wallet identity: Phantom blocks onrender.com subdomains, so the
+  // identity URI is the GitHub repository (app/constants/app-config.ts).
   app.get("/icon.png", (c) => c.body(APP_ICON, 200, { "content-type": "image/png", "cache-control": "public, max-age=86400" }));
 
   app.get("/health", (c) => c.json({ status: "ok", time: new Date().toISOString(), snapshotUpdatedAt: snapshots.current?.updatedAt ?? null }));

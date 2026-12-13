@@ -11,10 +11,12 @@ import {
 } from '@solana/kit'
 import { fromUint8Array, toUint8Array } from 'js-base64'
 import { describe, expect, it } from 'vitest'
+import { AppConfig } from '@/constants/app-config'
 import {
   createMwa,
   describeMwaError,
   firstSignature,
+  sameIdentity,
   KeyValueStore,
   MwaAuthorizationResult,
   MwaCapabilities,
@@ -23,7 +25,8 @@ import {
 } from '@/lib/mwa'
 
 const CHAIN = 'solana:mainnet'
-const IDENTITY = { name: 'Narrative Baskets', uri: 'https://narrative-baskets.onrender.com', icon: 'icon.png' }
+const IDENTITY = { name: 'Narrative Baskets', uri: 'https://github.com/ayrus-creator/narrative-baskets' }
+const OLD_IDENTITY = { name: 'Narrative Baskets', uri: 'https://narrative-baskets.onrender.com', icon: 'icon.png' }
 const KEY_A = new Uint8Array(32).fill(1)
 const KEY_B = new Uint8Array(32).fill(2)
 const b58 = (b: Uint8Array) => getBase58Decoder().decode(b)
@@ -155,7 +158,10 @@ describe('MWA connect', () => {
 
   it('falls back to a fresh authorize in the same session when reauthorize fails, and logs the error', async () => {
     const t = setup({ reauthorizeFails: true })
-    await t.store.setItem(STORE_KEY, JSON.stringify({ address: ADDR_A, label: 'x', authToken: 'stale', chain: CHAIN }))
+    await t.store.setItem(
+      STORE_KEY,
+      JSON.stringify({ address: ADDR_A, label: 'x', authToken: 'stale', chain: CHAIN, identity: IDENTITY }),
+    )
     await t.mwa.connect()
     expect(t.sessions()).toBe(1)
     expect(t.calls.map((c) => c.method)).toEqual(['reauthorize', 'authorize'])
@@ -168,11 +174,41 @@ describe('MWA connect', () => {
     const t = setup()
     await t.store.setItem(
       STORE_KEY,
-      JSON.stringify({ address: ADDR_A, label: 'x', authToken: 'd', chain: 'solana:devnet' }),
+      JSON.stringify({ address: ADDR_A, label: 'x', authToken: 'd', chain: 'solana:devnet', identity: IDENTITY }),
     )
     expect(await t.mwa.load()).toBeNull()
     await t.mwa.connect()
     expect(t.calls.map((c) => c.method)).toEqual(['authorize'])
+  })
+
+  it('clears an authorization stored for another identity (the blocked onrender.com one) and authorizes fresh', async () => {
+    const t = setup()
+    await t.store.setItem(
+      STORE_KEY,
+      JSON.stringify({ address: ADDR_A, label: 'x', authToken: 'old', chain: CHAIN, identity: OLD_IDENTITY }),
+    )
+    expect(await t.mwa.load()).toBeNull()
+    expect(t.store.data.has(STORE_KEY)).toBe(false)
+    await t.mwa.connect()
+    expect(t.calls).toEqual([{ method: 'authorize', params: { chain: CHAIN, identity: IDENTITY } }])
+    expect(JSON.parse(t.store.data.get(STORE_KEY)!).identity).toEqual(IDENTITY)
+  })
+
+  it('clears an authorization stored before identities were recorded', async () => {
+    const t = setup()
+    await t.store.setItem(STORE_KEY, JSON.stringify({ address: ADDR_A, label: 'x', authToken: 'old', chain: CHAIN }))
+    expect(await t.mwa.load()).toBeNull()
+    expect(t.store.data.has(STORE_KEY)).toBe(false)
+  })
+
+  it('signing never sends a token issued to another identity', async () => {
+    const t = setup()
+    await t.store.setItem(
+      STORE_KEY,
+      JSON.stringify({ address: ADDR_A, label: 'x', authToken: 'old', chain: CHAIN, identity: OLD_IDENTITY }),
+    )
+    await t.mwa.signAndSend([tx()], ADDR_A)
+    expect(t.calls[0]).toEqual({ method: 'authorize', params: { chain: CHAIN, identity: IDENTITY } })
   })
 
   it('disconnect forgets the authorization without opening the wallet', async () => {
@@ -285,6 +321,23 @@ describe('MWA signAndSend', () => {
 })
 
 describe('MWA helpers', () => {
+  it('compares identities by name, uri and icon', () => {
+    expect(sameIdentity(IDENTITY, { ...IDENTITY })).toBe(true)
+    expect(sameIdentity(OLD_IDENTITY, IDENTITY)).toBe(false)
+    expect(sameIdentity({ ...IDENTITY, icon: 'a.png' }, IDENTITY)).toBe(false)
+    expect(sameIdentity(undefined, IDENTITY)).toBe(false)
+  })
+
+  it('the app identity is the GitHub repo, without an icon; the API stays on Render', () => {
+    expect(AppConfig.identity).toEqual({
+      name: 'Narrative Baskets',
+      uri: 'https://github.com/ayrus-creator/narrative-baskets',
+    })
+    expect(AppConfig.apiUrl).toBe(
+      process.env.EXPO_PUBLIC_API_URL?.replace(/\/+$/, '') || 'https://narrative-baskets.onrender.com',
+    )
+  })
+
   it('reads the fee payer signature from a signed wire transaction', () => {
     expect(firstSignature(sign(tx(), 3))).toBe(b58(new Uint8Array(64).fill(3)))
   })
