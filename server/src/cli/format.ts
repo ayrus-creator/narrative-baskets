@@ -61,10 +61,11 @@ export function renderBasket(b: BasketResult, showAllRejected = false): string {
     out.push("\nINCLUDED");
     out.push(
       table(
-        ["Token", "Weight", "Position", "Vol(ann)", "Quality", "Best pool", "Pool age", "Top10", "Impact", "10x impact", "Route"],
+        ["Token", "Weight", "Authority", "Position", "Vol(ann)", "Quality", "Best pool", "Pool age", "Top10", "Impact", "10x impact", "Route"],
         b.tokens.map((t) => [
           t.symbol,
-          pct(t.weight) + (t.capBinding === "max_weight" ? "*" : t.capBinding === "pool_liquidity" ? "+" : ""),
+          pct(t.weight) + (t.capBinding === "max_weight" ? "*" : t.capBinding === "pool_liquidity" ? "+" : t.capBinding === "authority" ? "^" : ""),
+          t.authority.label + (t.authority.via ? ` (${t.authority.via})` : ""),
           usd(t.positionUsd),
           pct(t.annualVolatility, 0),
           t.quality.total.toFixed(2),
@@ -78,7 +79,7 @@ export function renderBasket(b: BasketResult, showAllRejected = false): string {
         40,
       ),
     );
-    if (b.tokens.some((t) => t.capBinding)) out.push("  * capped at max weight   + capped at 0.5% of pool liquidity");
+    if (b.tokens.some((t) => t.capBinding)) out.push("  * capped at max weight   + capped at 0.5% of pool liquidity   ^ capped at 20% (bridged / multisig authority)");
   }
 
   const order = { exit: 0, not_selected: 1, history: 2, safety: 3 } as const;

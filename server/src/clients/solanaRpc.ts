@@ -2,7 +2,7 @@ import { config } from "../config.js";
 import { TtlCache } from "../lib/cache.js";
 import { HttpError } from "../lib/http.js";
 import { RateLimiter, sleep } from "../lib/rateLimiter.js";
-import type { MintAccountSource, MintAuthorities } from "./types.js";
+import type { AccountSummary, ChainSource, MintAuthorities } from "./types.js";
 
 export interface GetAccountInfoResponse {
   result?: {
@@ -34,31 +34,90 @@ export function parseMintAccount(res: GetAccountInfoResponse): MintAuthorities |
   };
 }
 
-export class SolanaRpcClient implements MintAccountSource {
+export class SolanaRpcClient implements ChainSource {
   private readonly limiter = new RateLimiter(config.solanaRpc.requestsPerMinute, config.solanaRpc.maxConcurrency);
+  /** Number of RPC requests sent (cache misses). */
+  requestCount = 0;
 
   constructor(
     private readonly cache: TtlCache,
     private readonly url: string = process.env.SOLANA_RPC_URL ?? config.solanaRpc.url,
   ) {}
 
-  mintAuthorities(mint: string): Promise<MintAuthorities | null> {
-    return this.cache.wrap(`rpc:mint:${mint}`, config.cacheTtlSec.mintAccount, async () => {
-      const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getAccountInfo", params: [mint, { encoding: "jsonParsed" }] });
-      for (let attempt = 0; ; attempt++) {
-        const res = await this.limiter.schedule(() => fetch(this.url, { method: "POST", headers: { "content-type": "application/json" }, body }));
-        if (res.ok) {
-          const json = (await res.json()) as GetAccountInfoResponse;
-          if (json.error) throw new Error(`RPC error ${json.error.code}: ${json.error.message}`);
-          return parseMintAccount(json);
+  private async call<T>(method: string, params: unknown[]): Promise<T> {
+    const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method, params });
+    for (let attempt = 0; ; attempt++) {
+      const res = await this.limiter.schedule(() => {
+        this.requestCount++;
+        return fetch(this.url, { method: "POST", headers: { "content-type": "application/json" }, body });
+      });
+      if (res.ok) {
+        const json = (await res.json()) as { result?: T; error?: { code: number; message: string } };
+        if (json.error) {
+          // -32429 / "Too many requests" is sometimes returned with HTTP 200.
+          if (/too many/i.test(json.error.message) && attempt < config.solanaRpc.maxRetries) {
+            this.limiter.pause(1000 * 2 ** attempt);
+            await sleep(1000 * 2 ** attempt);
+            continue;
+          }
+          throw new Error(`RPC ${method} error ${json.error.code}: ${json.error.message}`);
         }
-        if ((res.status === 429 || res.status >= 500) && attempt < config.solanaRpc.maxRetries) {
-          if (res.status === 429) this.limiter.pause(1000 * 2 ** attempt);
-          await sleep(1000 * 2 ** attempt);
-          continue;
-        }
-        throw new HttpError(res.status, "solana-rpc getAccountInfo", await res.text().catch(() => ""));
+        return json.result as T;
       }
+      if ((res.status === 429 || res.status >= 500) && attempt < config.solanaRpc.maxRetries) {
+        if (res.status === 429) this.limiter.pause(1000 * 2 ** attempt);
+        await sleep(1000 * 2 ** attempt);
+        continue;
+      }
+      throw new HttpError(res.status, `solana-rpc ${method}`, await res.text().catch(() => ""));
+    }
+  }
+
+  mintAuthorities(mint: string): Promise<MintAuthorities | null> {
+    return this.cache.wrap(`rpc:mint:${mint}`, config.cacheTtlSec.mintAccount, async () =>
+      parseMintAccount({ result: await this.call<GetAccountInfoResponse["result"]>("getAccountInfo", [mint, { encoding: "jsonParsed" }]) }),
+    );
+  }
+
+  /** Owner and size of each account (null if it does not exist). Batched, cached per address. */
+  async accounts(addresses: string[]): Promise<(AccountSummary | null)[]> {
+    const key = (a: string) => `rpc:acct:${a}`;
+    const missing = [...new Set(addresses.filter((a) => this.cache.get(key(a)) === undefined))];
+    for (let i = 0; i < missing.length; i += 100) {
+      const batch = missing.slice(i, i + 100);
+      const r = await this.call<{ value: Array<{ owner: string; executable: boolean; space?: number; data: [string, string] } | null> }>(
+        "getMultipleAccounts",
+        [batch, { encoding: "base64", dataSlice: { offset: 0, length: 0 } }],
+      );
+      batch.forEach((a, j) => {
+        const v = r.value[j];
+        // Cache "does not exist" as a sentinel so it is not re-fetched.
+        this.cache.set(key(a), v ? { owner: v.owner, executable: v.executable, space: v.space ?? 0 } : { missing: true }, config.cacheTtlSec.accountOwner);
+      });
+    }
+    return addresses.map((a) => {
+      const v = this.cache.get<AccountSummary | { missing: true }>(key(a));
+      return !v || "missing" in v ? null : v;
+    });
+  }
+
+  signatures(address: string, limit: number): Promise<string[]> {
+    return this.cache.wrap(`rpc:sigs:${address}:${limit}`, config.cacheTtlSec.signatures, async () => {
+      const r = await this.call<Array<{ signature: string; err: unknown }>>("getSignaturesForAddress", [address, { limit }]);
+      return r.filter((s) => s.err == null).map((s) => s.signature);
+    });
+  }
+
+  transactionAccountKeys(signature: string): Promise<string[] | null> {
+    // Finalized transactions never change: cache for a long time.
+    return this.cache.wrap(`rpc:txkeys:${signature}`, config.cacheTtlSec.transaction, async () => {
+      const r = await this.call<{ transaction: { message: { accountKeys: Array<{ pubkey: string } | string> } }; meta?: { loadedAddresses?: { writable: string[]; readonly: string[] } } } | null>(
+        "getTransaction",
+        [signature, { encoding: "jsonParsed", maxSupportedTransactionVersion: 1, commitment: "finalized" }],
+      );
+      if (!r) return null;
+      const keys = r.transaction.message.accountKeys.map((k) => (typeof k === "string" ? k : k.pubkey));
+      return [...new Set([...keys, ...(r.meta?.loadedAddresses?.writable ?? []), ...(r.meta?.loadedAddresses?.readonly ?? [])])];
     });
   }
 }

@@ -76,18 +76,18 @@ export class CoinGeckoClient implements MarketDataSource {
   }
 
   tokenInfo(mint: string) {
-    return this.get<OnchainTokenInfo>(`/onchain/networks/solana/tokens/${mint}/info`, {}, config.cacheTtlSec.onchain);
+    return this.get<OnchainTokenInfo>(`/onchain/networks/solana/tokens/${mint}/info`, {}, config.cacheTtlSec.onchainInfo);
   }
 
   tokenPools(mint: string) {
-    return this.get<OnchainPools>(`/onchain/networks/solana/tokens/${mint}/pools`, {}, config.cacheTtlSec.onchain);
+    return this.get<OnchainPools>(`/onchain/networks/solana/tokens/${mint}/pools`, {}, config.cacheTtlSec.onchainPools);
   }
 
   topHolders(mint: string, count: number) {
     return this.get<OnchainTopHolders>(
       `/onchain/networks/solana/tokens/${mint}/top_holders`,
       { holders: count },
-      config.cacheTtlSec.onchain,
+      config.cacheTtlSec.onchainHolders,
     );
   }
 }

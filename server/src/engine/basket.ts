@@ -1,5 +1,6 @@
 import { config } from "../config.js";
-import type { MarketDataSource, MintAccountSource, QuoteSource } from "../clients/types.js";
+import type { ChainSource, MarketDataSource, QuoteSource } from "../clients/types.js";
+import { type AuthorityLabel, AuthorityInspector } from "./authority.js";
 import { type ExitTestResult, exitTest } from "./exitTest.js";
 import type { HeatResult } from "./heat.js";
 import { categoryHeat, overallMarket7dChange } from "./narratives.js";
@@ -7,7 +8,7 @@ import { type RiskResult, riskometer } from "./riskometer.js";
 import { type CheckResult, type SafetyResult, type TokenMetrics, failureReasons, runSafety } from "./safety.js";
 import { annualizedVol, dailySeries, logReturns } from "./stats.js";
 import { loadCategory, loadExclusionIds } from "./universe.js";
-import { type QualityScore, inverseVolWeights, qualityScore } from "./weights.js";
+import { type CapBinding, type QualityScore, inverseVolWeights, qualityScore } from "./weights.js";
 
 export interface BasketToken {
   coinId: string;
@@ -17,7 +18,9 @@ export interface BasketToken {
   priceUsd: number;
   weight: number;
   positionUsd: number;
-  capBinding: "max_weight" | "pool_liquidity" | null;
+  capBinding: CapBinding;
+  /** revoked / bridged / multisig, with the bridge or multisig program when there is one. */
+  authority: { label: AuthorityLabel; via?: string; maxWeight?: number };
   annualVolatility: number;
   quality: QualityScore;
   metrics: TokenMetrics;
@@ -58,7 +61,7 @@ export interface BasketResult {
   } | null;
   riskometer: RiskResult | null;
   heat: HeatResult;
-  thresholds: Pick<typeof config, "universe" | "safety" | "exitTest" | "weights" | "heat" | "riskometer">;
+  thresholds: Pick<typeof config, "universe" | "safety" | "authority" | "exitTest" | "weights" | "heat" | "riskometer">;
   generatedAt: string;
 }
 
@@ -71,6 +74,10 @@ interface Candidate {
 
 const W = config.weights;
 
+/** Multisig-controlled tokens need the exit test to pass with margin too. */
+const maxImpactFor = (s: SafetyResult) =>
+  s.metrics.authority?.label === "multisig" ? config.exitTest.maxPriceImpact / config.authority.multisigMargin : config.exitTest.maxPriceImpact;
+
 function rejectedFrom(s: SafetyResult, stage: RejectionStage, reasons: string[]): RejectedToken {
   const m = s.token.market;
   return { coinId: m.id, symbol: m.symbol.toUpperCase(), name: m.name, mint: s.token.mint, stage, reasons, checks: s.checks };
@@ -82,8 +89,9 @@ export async function buildBasket(
   categoryId: string,
   basketUsd: number = config.exitTest.defaultBasketUsd,
   now: number = Date.now(),
-  rpc?: MintAccountSource,
+  chain?: ChainSource | AuthorityInspector,
 ): Promise<BasketResult> {
+  const authority = chain instanceof AuthorityInspector ? chain : chain ? new AuthorityInspector(chain) : undefined;
   const [universe, exclusionIds, marketChange] = await Promise.all([
     loadCategory(src, categoryId),
     loadExclusionIds(src),
@@ -98,6 +106,7 @@ export async function buildBasket(
     thresholds: {
       universe: config.universe,
       safety: config.safety,
+      authority: config.authority,
       exitTest: config.exitTest,
       weights: config.weights,
       heat: config.heat,
@@ -119,7 +128,7 @@ export async function buildBasket(
   }
 
   // 1. Safety gates
-  const safety = await runSafety(src, universe.solanaTokens, { exclusionIds, now, rpc });
+  const safety = await runSafety(src, universe.solanaTokens, { exclusionIds, now, authority });
   const rejected: RejectedToken[] = safety.filter((s) => !s.passed).map((s) => rejectedFrom(s, "safety", failureReasons(s)));
 
   // 2. Price history → volatility → quality
@@ -148,7 +157,12 @@ export async function buildBasket(
   const exits = new Map<string, ExitTestResult>();
   for (let round = 0; round < 25 && selected.length > 0; round++) {
     weighting = inverseVolWeights(
-      selected.map((c) => ({ id: c.safety.token.coinId, annualVol: c.vol, liquidityUsd: c.safety.metrics.bestPoolLiquidityUsd ?? 0 })),
+      selected.map((c) => ({
+        id: c.safety.token.coinId,
+        annualVol: c.vol,
+        liquidityUsd: c.safety.metrics.bestPoolLiquidityUsd ?? 0,
+        maxWeight: c.safety.metrics.authority?.maxWeight,
+      })),
       basketUsd,
     );
     const results = await Promise.all(
@@ -161,6 +175,7 @@ export async function buildBasket(
           t.market.current_price ?? 0,
           c.safety.metrics.decimals ?? 0,
           false,
+          maxImpactFor(c.safety),
         );
         exits.set(t.coinId, r);
         return { c, r };
@@ -200,7 +215,10 @@ export async function buildBasket(
       const t = c.safety.token;
       const weight = weighting.weights.get(t.coinId)!;
       const positionUsd = weight * basketUsd;
-      const exit = await exitTest(jup, t.mint, positionUsd, t.market.current_price ?? 0, c.safety.metrics.decimals ?? 0, true);
+      const maxImpact = maxImpactFor(c.safety);
+      const exit = await exitTest(jup, t.mint, positionUsd, t.market.current_price ?? 0, c.safety.metrics.decimals ?? 0, true, maxImpact);
+      const auth = c.safety.metrics.authority;
+      const via = [auth?.mint, auth?.freeze].find((x) => x?.class === "MULTISIG" || x?.class === "BRIDGED")?.label;
       return {
         coinId: t.coinId,
         symbol: t.market.symbol.toUpperCase(),
@@ -210,6 +228,7 @@ export async function buildBasket(
         weight,
         positionUsd,
         capBinding: weighting.caps.get(t.coinId)!.binding,
+        authority: { label: auth?.label ?? "revoked", ...(via ? { via } : {}), ...(auth?.maxWeight != null ? { maxWeight: auth.maxWeight } : {}) },
         annualVolatility: c.vol,
         quality: c.quality,
         metrics: c.safety.metrics,
@@ -217,7 +236,7 @@ export async function buildBasket(
           ...c.safety.checks,
           {
             id: "exit_impact",
-            name: `Exit price impact <= ${(config.exitTest.maxPriceImpact * 100).toFixed(0)}%`,
+            name: `Exit price impact <= ${+(maxImpact * 100).toFixed(2)}%`,
             status: exit.passed ? "pass" : "fail",
             value: exit.quote.priceImpact != null ? `${(exit.quote.priceImpact * 100).toFixed(3)}%` : undefined,
             reason: exit.reason,

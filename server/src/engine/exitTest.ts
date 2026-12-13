@@ -58,9 +58,10 @@ export async function exitTest(
   priceUsd: number,
   decimals: number,
   withStress: boolean,
+  /** Override the impact limit (tighter for multisig-controlled tokens). */
+  max: number = config.exitTest.maxPriceImpact,
 ): Promise<ExitTestResult> {
   const quote = await quoteSell(jup, mint, positionUsd, priceUsd, decimals);
-  const max = config.exitTest.maxPriceImpact;
   let passed = true;
   let reason: string | undefined;
   if (quote.error) {
@@ -68,7 +69,7 @@ export async function exitTest(
     reason = `no Jupiter route to USDC (${quote.error})`;
   } else if (quote.priceImpact! > max) {
     passed = false;
-    reason = `exit price impact ${(quote.priceImpact! * 100).toFixed(2)}% > ${(max * 100).toFixed(0)}%`;
+    reason = `exit price impact ${(quote.priceImpact! * 100).toFixed(2)}% > ${+(max * 100).toFixed(2)}%`;
   }
   const result: ExitTestResult = { passed, reason, quote };
   if (withStress) {

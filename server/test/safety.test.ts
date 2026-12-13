@@ -59,7 +59,7 @@ describe("onchain gates", () => {
 
   it("fails every onchain gate with a reason for a bad token", () => {
     const { checks } = onchainChecks(badInfo, badPools, badHolders, NOW);
-    expect(byId(checks, "authorities").reason).toBe("mint authority active (CoinGecko)");
+    expect(byId(checks, "authorities").reason).toBe("UNRESOLVED: mint holder unknown (CoinGecko: yes; RPC not available)");
     expect(byId(checks, "honeypot").status).toBe("fail");
     expect(byId(checks, "liquidity").reason).toMatch(/\$200\.0k below \$250\.0k/);
     expect(byId(checks, "wash_trading").reason).toMatch(/25\.00 > 20/);

@@ -3,6 +3,9 @@
  * engine reads, into test/fixtures/integration/<categoryId>.json.
  *
  *   npm run capture-fixtures -- <categoryId> [--size=100]
+ *   npm run capture-fixtures -- <categoryId> --chain-only
+ *       keep the recorded market data and quotes; record only the Solana RPC calls the
+ *       current engine makes (use after changing the authority logic).
  *
  * The file holds market data only (no API key, no request headers).
  */
@@ -11,8 +14,8 @@ import { join } from "node:path";
 import type {
   CgMarket,
   JupiterQuote,
+  ChainSource,
   MarketDataSource,
-  MintAccountSource,
   OnchainPools,
   OnchainTopHolders,
   QuoteSource,
@@ -125,19 +128,35 @@ const quoteRecorder: QuoteSource = {
   },
 };
 
-const rpcRecorder: MintAccountSource = {
-  mintAuthorities: async (mint) => {
-    const key = `mintAuthorities:${mint}`;
-    try {
-      const r = await live.rpc.mintAuthorities(mint);
-      calls[key] = r;
-      return r;
-    } catch (e) {
-      calls[key] = { __error: (e as Error).message };
-      throw e;
-    }
-  },
+async function record<T>(key: string, load: () => Promise<T>): Promise<T> {
+  try {
+    const r = await load();
+    calls[key] = r;
+    return r;
+  } catch (e) {
+    calls[key] = { __error: (e as Error).message };
+    throw e;
+  }
+}
+
+const rpcRecorder: ChainSource = {
+  mintAuthorities: (mint) => record(`mintAuthorities:${mint}`, () => live.rpc.mintAuthorities(mint)),
+  // Recorded one address at a time so replays work whatever the batching.
+  accounts: (addrs) => Promise.all(addrs.map((a) => record(`account:${a}`, async () => (await live.rpc.accounts([a]))[0] ?? null))),
+  signatures: (addr, limit) => record(`signatures:${addr}:${limit}`, () => live.rpc.signatures(addr, limit)),
+  transactionAccountKeys: (sig) => record(`txKeys:${sig}`, () => live.rpc.transactionAccountKeys(sig)),
 };
+
+if (args.includes("--chain-only")) {
+  const { fixtureDeps } = await import("../test/fixtureSource.js");
+  const old = fixtureDeps(categoryId);
+  for (const k of Object.keys(old.fx.calls)) if (!/^(mintAuthorities|account|signatures|txKeys):/.test(k)) calls[k] = old.fx.calls[k];
+  const b = await buildBasket(old.src, old.jup, categoryId, old.fx.basketUsd, Date.parse(old.fx.recordedAt), rpcRecorder);
+  const file = join(import.meta.dirname, "..", "test", "fixtures", "integration", `${categoryId}.json`);
+  writeFileSync(file, JSON.stringify({ ...old.fx, calls }));
+  console.log(`updated chain calls in ${file}; basket status ${b.status}, tokens ${b.tokens.map((t) => `${t.symbol}(${t.authority.label})`).join(",")}`);
+  process.exit(0);
+}
 
 const now = Date.now();
 const basket = await buildBasket(recorder, quoteRecorder, categoryId, size, now, rpcRecorder);

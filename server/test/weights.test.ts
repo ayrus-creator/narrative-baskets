@@ -32,6 +32,20 @@ describe("inverse-volatility weights", () => {
     expect(weights.get("b")!).toBeGreaterThan(weights.get("d")!);
   });
 
+  it("applies a per-token authority cap (20% for bridged / multisig) and labels it", () => {
+    const items = [
+      { id: "bridged", annualVol: 0.2, liquidityUsd: 1e9, maxWeight: 0.2 },
+      { id: "b", annualVol: 1, liquidityUsd: 1e9 },
+      { id: "c", annualVol: 1, liquidityUsd: 1e9 },
+      { id: "d", annualVol: 1, liquidityUsd: 1e9 },
+    ];
+    const { weights, caps, unallocated } = inverseVolWeights(items, 100);
+    expect(weights.get("bridged")).toBeCloseTo(0.2);
+    expect(caps.get("bridged")!.binding).toBe("authority");
+    expect(sum(weights) + unallocated).toBeCloseTo(1);
+    for (const id of ["b", "c", "d"]) expect(weights.get(id)).toBeCloseTo(0.8 / 3);
+  });
+
   it("caps at 30% and redistributes the excess", () => {
     const items = [
       { id: "calm", annualVol: 0.1, liquidityUsd: 1e9 },

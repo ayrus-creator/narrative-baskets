@@ -32,14 +32,20 @@ export const config = {
 
   cacheTtlSec: {
     default: 300,
-    categories: 600,
-    markets: 600,
+    categories: 3_600,
+    markets: 1_800,
     coinList: 86_400,
-    onchain: 600,
-    marketChart: 600,
-    globalChart: 600,
+    /** Token info (authorities, honeypot) and top holders change slowly. */
+    onchainInfo: 21_600,
+    onchainHolders: 21_600,
+    onchainPools: 3_600,
+    marketChart: 3_600,
+    globalChart: 1_800,
     jupiterQuote: 60,
-    mintAccount: 3_600,
+    mintAccount: 21_600,
+    accountOwner: 86_400,
+    signatures: 86_400,
+    transaction: 30 * 86_400,
   },
 
   universe: {
@@ -47,10 +53,63 @@ export const config = {
     priceChangeWindows: "1h,24h,7d,30d",
     /** A category needs at least this many Solana tokens (with a market cap above 0) to be eligible. */
     minSolanaTokens: 4,
-    /** Categories used to exclude stablecoins and wrapped tokens (fetched with pagination). */
-    exclusionCategories: ["stablecoins", "wrapped-tokens", "bridged-tokens", "tokenized-gold"],
+    /**
+     * Token-level exclusions: stablecoins, wrapped tokens, LSTs (fetched with pagination).
+     * "bridged-tokens" is deliberately absent: CoinGecko puts real project tokens there (e.g. SPX6900,
+     * bridged from Ethereum over Wormhole). Those go through the authority gate as BRIDGED (pass, 20% cap);
+     * bridged duplicates are still caught by "wrapped-tokens" and the "Wrapped/Bridged" name rule.
+     */
+    exclusionCategories: ["stablecoins", "wrapped-tokens", "tokenized-gold", "liquid-staking-tokens", "liquid-staked-sol"],
     /** Heat is computed for these many top Solana tokens of a category (volume trend uses charts). */
     heatTopTokensForVolume: 5,
+  },
+
+  /**
+   * Categories that are lists, not narratives. Reviewed by hand against the 785 CoinGecko
+   * categories (2026-12-13). Each `pattern` is a regex matched against the category id; the
+   * first match wins. `allow` overrides a pattern for ids that are real narratives.
+   * Entries marked (extra) go beyond the original request; drop them to re-include.
+   */
+  categoryFilter: {
+    allow: [
+      { id: "x402-ecosystem", reason: "x402 payments: a protocol theme, not a chain" },
+      { id: "virtuals-protocol-ecosystem", reason: "AI-agent tokens on Virtuals: a theme" },
+      { id: "venice-ecosystem", reason: "AI protocol theme" },
+      { id: "morpho-ecosystem", reason: "DeFi protocol theme" },
+      { id: "curve-ecosystem", reason: "DeFi protocol theme" },
+      { id: "ether-fi-ecosystem", reason: "DeFi protocol theme" },
+      { id: "fluid-ecosystem", reason: "DeFi protocol theme" },
+      { id: "venus-ecosystem", reason: "DeFi protocol theme" },
+      { id: "reserve-ecosystem", reason: "DeFi protocol theme" },
+      { id: "liquid-staking-governance-tokens", reason: "governance tokens of LST protocols (JTO, LDO), not LSTs" },
+      { id: "liquid-restaking-governance-token", reason: "governance tokens of restaking protocols, not LRTs" },
+    ],
+    block: [
+      // Exchange / launchpool / launchpad lists
+      { pattern: "^binance-", reason: "exchange list (Binance launchpool/launchpad/alpha/HODLer/megadrop/peg)" },
+      { pattern: "^(exchange-based-tokens|centralized-exchange-token-cex|coinbase-ecosystem|cefi)$", reason: "exchange tokens / exchange list" },
+      { pattern: "launchpad|launchpool|-ido$|-tge$", reason: "launchpad / launchpool list" },
+      { pattern: "^(pump-fun|pump-fun-creator|letsbonk-fun-ecosystem|believe-app-ecosystem|bagsapp-ecosystem|moonshot-ecosystem|clanker-ecosystem|four-meme-ecosystem|sun-pump-ecosystem|zora-creator-coins|creatorbid-ecosystem|flaunch-ecosystem|clawpump-ecosystem|printr-launchpad)$", reason: "launchpad venue list (where a token launched, not what it is)" },
+      { pattern: "-fun-ecosystem$", reason: "launchpad venue list (*.fun)" },
+      // VC / portfolio / picks
+      { pattern: "-portfolio$", reason: "VC / fund portfolio" },
+      { pattern: "^(murad-picks|yearn-yfi-partnerships-mergers)$", reason: "portfolio / picks list (extra)" },
+      // "Made in X"
+      { pattern: "^made-in-", reason: "country-of-origin list" },
+      // Stablecoins, wrapped, bridged, LSTs
+      { pattern: "stablecoin|^synthetic-dollar$", reason: "stablecoins" },
+      { pattern: "^(wrapped-tokens|wormhole-assets|tokenized-btc)$|^bridged-", reason: "wrapped / bridged tokens" },
+      { pattern: "^liquid-(re)?stak(ing|ed)", reason: "liquid staking / restaking tokens" },
+      { pattern: "^(lp-tokens|yearn-vault-tokens|aave-tokens|compound-tokens|aarna-vault-tokens|midas-liquid-yield-tokens)$", reason: "receipt / vault tokens, wrappers of other assets (extra)" },
+      { pattern: "^(securitize|bstocks|xstocks|superstate|tradable|robinhood-chain-stocks|backpack-securities|stonk|prestocks|metals-io|aktionariat|dinari|etherfuse|st0x|openstock|nest)-ecosystem$", reason: "tokenized-securities issuer list (extra)" },
+      { pattern: "^(daomaker|bankr|baseline|ansem-io|orynth|topblastdotlol|pump-science|stx-city|nftstrategy|token-select)-ecosystem$", reason: "launchpad venue list (where a token launched, not what it is)" },
+      // Chain ecosystems and single-platform ecosystems (anything not in `allow`)
+      { pattern: "-ecosy?s?tem$", reason: "chain / platform ecosystem" },
+      { pattern: "^(binance-smart-chain|shibarium|avalanche-subnet|superchain-ecosystem|base-native)$", reason: "chain ecosystem" },
+      // Token standards and regulatory lists (extra)
+      { pattern: "^(token-2022|spl22|brc-20|src-20|drc-20|asc-20|erc-404|dn-404|erc20i|runes|atomicals-arc-20|hybrid-token-standards)$", reason: "token standard list, not a theme (extra)" },
+      { pattern: "^alleged-sec-securities$", reason: "regulatory list (extra)" },
+    ],
   },
 
   safety: {
@@ -72,6 +131,21 @@ export const config = {
     maxFdvToMarketCap: 3,
     /** Treat a token as a stablecoin if its price is within this band of $1 and its name/symbol says USD. */
     stablePriceBand: 0.03,
+  },
+
+  authority: {
+    /** BRIDGED and MULTISIG tokens may hold at most this weight in a basket. */
+    maxWeightBridged: 0.2,
+    maxWeightMultisig: 0.2,
+    /**
+     * A MULTISIG token passes only if every other gate clears its threshold by this factor:
+     * ">= min" gates need >= min * margin, "<= max" gates need <= max / margin
+     * (volume, FDV/mcap, liquidity, wash ratio, pool age, top-10 holders, exit impact).
+     */
+    multisigMargin: 1.5,
+    /** To match a vault PDA to a Squads multisig: signatures to list and transactions to read. */
+    historySignatures: 20,
+    historyTransactions: 6,
   },
 
   exitTest: {

@@ -169,6 +169,23 @@ export interface MintAccountSource {
   mintAuthorities(mint: string): Promise<MintAuthorities | null>;
 }
 
+export interface AccountSummary {
+  /** Owning program. */
+  owner: string;
+  executable: boolean;
+  space: number;
+}
+
+/** Chain reads used to classify who holds a mint / freeze authority. */
+export interface ChainSource extends MintAccountSource {
+  /** Owner of each account, or null where the account does not exist. Same order as the input. */
+  accounts(addresses: string[]): Promise<(AccountSummary | null)[]>;
+  /** Recent successful transaction signatures that touch `address`, newest first. */
+  signatures(address: string, limit: number): Promise<string[]>;
+  /** Every account key of a transaction (including lookup-table addresses), or null if not found. */
+  transactionAccountKeys(signature: string): Promise<string[] | null>;
+}
+
 export interface QuoteSource {
   /** Quote selling `amountRaw` base units of `inputMint` for `outputMint`. */
   quote(inputMint: string, outputMint: string, amountRaw: bigint): Promise<JupiterQuote>;

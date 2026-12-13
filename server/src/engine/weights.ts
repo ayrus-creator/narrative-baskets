@@ -28,11 +28,15 @@ export interface WeightInput {
   annualVol: number;
   /** Best-pool liquidity, used for the per-position liquidity cap. */
   liquidityUsd: number;
+  /** Extra per-token cap (e.g. 20% for bridged / multisig authority). */
+  maxWeight?: number;
 }
+
+export type CapBinding = "max_weight" | "pool_liquidity" | "authority" | null;
 
 export interface WeightResult {
   weights: Map<string, number>;
-  caps: Map<string, { cap: number; binding: "max_weight" | "pool_liquidity" | null }>;
+  caps: Map<string, { cap: number; binding: CapBinding; kind: Exclude<CapBinding, null> }>;
   /** Share of the basket left in cash because every token hit its cap. */
   unallocated: number;
 }
@@ -40,15 +44,18 @@ export interface WeightResult {
 /**
  * Inverse-volatility weights with per-token caps:
  *  - at most `maxWeight` (30%)
- *  - position USD at most `maxShareOfPoolLiquidity` (0.5%) of the token's best pool.
+ *  - position USD at most `maxShareOfPoolLiquidity` (0.5%) of the token's best pool
+ *  - at most the item's own `maxWeight` (bridged / multisig authority).
  * Excess above a cap is redistributed to the uncapped tokens (water-filling).
  */
 export function inverseVolWeights(items: WeightInput[], basketUsd: number): WeightResult {
-  const caps = new Map<string, { cap: number; binding: "max_weight" | "pool_liquidity" | null }>();
+  const caps: WeightResult["caps"] = new Map();
   for (const it of items) {
     const liqCap = basketUsd > 0 ? (it.liquidityUsd * W.maxShareOfPoolLiquidity) / basketUsd : Infinity;
-    const cap = Math.min(W.maxWeight, liqCap);
-    caps.set(it.id, { cap, binding: null });
+    const authCap = it.maxWeight ?? Infinity;
+    const cap = Math.min(W.maxWeight, liqCap, authCap);
+    const kind = cap === liqCap && liqCap < W.maxWeight ? "pool_liquidity" : cap === authCap && authCap < W.maxWeight ? "authority" : "max_weight";
+    caps.set(it.id, { cap, binding: null, kind });
   }
   const raw = new Map(items.map((it) => [it.id, 1 / Math.max(it.annualVol, W.minAnnualVol)]));
   const weights = new Map<string, number>();
@@ -66,7 +73,7 @@ export function inverseVolWeights(items: WeightInput[], basketUsd: number): Weig
       const c = caps.get(id)!;
       weights.set(id, c.cap);
       remaining -= c.cap;
-      c.binding = c.cap < W.maxWeight ? "pool_liquidity" : "max_weight";
+      c.binding = c.kind;
     }
     free = free.filter((id) => !over.includes(id));
   }

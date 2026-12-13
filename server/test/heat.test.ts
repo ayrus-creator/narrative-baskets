@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import type { OnchainPools, OnchainTokenInfo, OnchainTopHolders } from "../src/clients/types.js";
 import { aggregate7dChange, breadth, computeHeat, market7dChange, oneCoinCheck, volumeTrend } from "../src/engine/heat.js";
-import { market } from "./helpers.js";
+import { NOW, fixture, market } from "./helpers.js";
 
 const D = 86_400_000;
 const flatChart = (first: number, last: number) => ({ market_cap_chart: { market_cap: [[0, first], [D, last]] as [number, number][], volume: [] } });
@@ -73,36 +74,67 @@ describe("narrative heat", () => {
 });
 
 describe("narrative classification", async () => {
-  const { classifyNarrative, marketGateSummary } = await import("../src/engine/narratives.js");
+  const { classifyNarrative, gateSummary, categoryExclusion } = await import("../src/engine/narratives.js");
+  const { runSafety } = await import("../src/engine/safety.js");
   const { computeHeat } = await import("../src/engine/heat.js");
-  const cat = { id: "c", name: "C", market_cap: 1, market_cap_change_24h: 0, content: null, top_3_coins_id: [], top_3_coins: [], volume_24h: 1, updated_at: "" };
-  const uni = (ms: ReturnType<typeof market>[]) => ({ category: cat, markets: ms, eligible: true, solanaTokens: ms.map((m) => ({ coinId: m.id, mint: `${m.id}Mint`, market: m })) });
   const hot = computeHeat(["a", "b", "c", "d"].map((id) => market({ id, market_cap: 100, price_change_percentage_7d_in_currency: 20 })), 0, 1.6);
   const cool = computeHeat(["a", "b", "c", "d"].map((id) => market({ id, market_cap: 100, price_change_percentage_7d_in_currency: -5 })), 0.02, 0.8);
+  const passedBy = { revoked: 0, bridged: 0, multisig: 0 };
 
-  it("counts market-gate passes and ranks failure reasons", () => {
-    const u = uni([
+  it("counts tokens passing every non-quote gate (onchain included) and ranks failure reasons", async () => {
+    const goodInfo = fixture<OnchainTokenInfo>("unit/token-info-good.json");
+    const badInfo = fixture<OnchainTokenInfo>("unit/token-info-bad.json"); // mint authority active + honeypot
+    const src = {
+      tokenInfo: async (mint: string) => (mint.startsWith("bad") ? badInfo : goodInfo),
+      tokenPools: async () => fixture<OnchainPools>("unit/pools-good.json"),
+      topHolders: async () => fixture<OnchainTopHolders>("unit/holders-good.json"),
+    } as unknown as Parameters<typeof runSafety>[0];
+    const tokens = [
       market({ id: "ok1" }),
       market({ id: "ok2" }),
+      market({ id: "bad1" }),
       market({ id: "thin1", total_volume: 10 }),
       market({ id: "thin2", total_volume: 10, fully_diluted_valuation: 500_000_000 }),
-      market({ id: "thin3", total_volume: 10 }),
       market({ id: "stable", name: "USD Coin", symbol: "usdc", current_price: 1 }),
-    ]);
-    const g = marketGateSummary(u, new Set());
+    ].map((m) => ({ coinId: m.id, mint: `${m.id}Mint`, market: m }));
+    const g = gateSummary(await runSafety(src, tokens, { exclusionIds: new Set(), now: NOW }), 10);
     expect(g.passed).toBe(2);
     expect(g.failed).toBe(4);
-    expect(g.topFailureReasons.map((r) => [r.check, r.count])).toEqual([["volume_24h", 3], ["fdv_mcap", 1], ["asset_type", 1]]);
+    expect(g.passedBy).toEqual({ revoked: 2, bridged: 0, multisig: 0 });
+    expect(g.topFailureReasons[0]).toMatchObject({ check: "volume_24h", count: 2 });
+    expect(Object.fromEntries(g.topFailureReasons.map((r) => [r.check, r.count]))).toEqual({
+      volume_24h: 2, fdv_mcap: 1, asset_type: 1, authorities: 1, honeypot: 1,
+    });
   });
 
   it("basketable at 4+ passing tokens regardless of heat", () => {
-    expect(classifyNarrative({ passed: 4, failed: 0, topFailureReasons: [] }, cool)).toBe("basketable");
+    expect(classifyNarrative({ passed: 4, failed: 0, passedBy, topFailureReasons: [] }, cool)).toBe("basketable");
   });
   it("flags HOT categories with fewer than 4 passing tokens", () => {
     expect(hot.label).toBe("HOT");
-    expect(classifyNarrative({ passed: 3, failed: 9, topFailureReasons: [] }, hot)).toBe("hot_no_safe_basket");
+    expect(classifyNarrative({ passed: 3, failed: 9, passedBy, topFailureReasons: [] }, hot)).toBe("hot_no_safe_basket");
   });
   it("omits non-HOT categories with fewer than 4 passing tokens", () => {
-    expect(classifyNarrative({ passed: 1, failed: 9, topFailureReasons: [] }, cool)).toBeNull();
+    expect(classifyNarrative({ passed: 1, failed: 9, passedBy, topFailureReasons: [] }, cool)).toBeNull();
+  });
+
+  it("blocklists non-narrative categories with a reason, and keeps real narratives", () => {
+    const reason = (id: string) => categoryExclusion(id)?.reason ?? null;
+    expect(reason("binance-launchpool")).toMatch(/exchange list/);
+    expect(reason("metadao-launchpad")).toMatch(/launchpad/);
+    expect(reason("pump-fun")).toMatch(/launchpad venue/);
+    expect(reason("letsbonk-fun-ecosystem")).toMatch(/launchpad venue/);
+    expect(reason("yzi-labs-portfolio")).toMatch(/VC/);
+    expect(reason("solana-ecosystem")).toMatch(/ecosystem/);
+    expect(reason("osmosis-ecosytem")).toMatch(/ecosystem/); // CoinGecko's typo
+    expect(reason("made-in-usa")).toMatch(/country/);
+    expect(reason("usd-stablecoin")).toMatch(/stablecoin/);
+    expect(reason("bridged-weth")).toMatch(/wrapped/);
+    expect(reason("wormhole-assets")).toMatch(/wrapped/);
+    expect(reason("liquid-staked-sol")).toMatch(/liquid staking/);
+    expect(reason("xstocks-ecosystem")).toMatch(/tokenized-securities/);
+    for (const keep of ["solana-meme-coins", "artificial-intelligence", "ai-agents", "depin", "x402-ecosystem", "virtuals-protocol-ecosystem", "liquid-staking-governance-tokens", "decentralized-perpetuals", "cat-themed-coins"]) {
+      expect(reason(keep)).toBeNull();
+    }
   });
 });

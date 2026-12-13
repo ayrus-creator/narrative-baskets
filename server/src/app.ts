@@ -11,7 +11,7 @@ export function createApp(deps: Deps) {
 
   app.get("/health", (c) => c.json({ status: "ok", time: new Date().toISOString() }));
 
-  app.get("/narratives", async (c) => c.json(await listNarratives(deps.src)));
+  app.get("/narratives", async (c) => c.json(await listNarratives(deps.src, { chain: deps.rpc })));
 
   app.get("/baskets/:categoryId", async (c) => {
     const sizeParam = c.req.query("size");

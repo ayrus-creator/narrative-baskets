@@ -37,6 +37,7 @@ describe(`basket build from recorded fixtures (${CATEGORY})`, () => {
   it("includes only tokens that passed every check, exit test and stress quote included", () => {
     for (const t of b.tokens) {
       expect(t.checks.filter((c) => c.status !== "pass")).toEqual([]);
+      expect(t.authority.label).toBe("revoked");
       expect(t.exit.passed).toBe(true);
       expect(t.exit.quote.priceImpact!).toBeLessThanOrEqual(config.exitTest.maxPriceImpact);
       expect(t.exit.stress?.usdIn).toBeCloseTo(t.positionUsd * config.exitTest.stressMultiplier);
@@ -51,15 +52,21 @@ describe(`basket build from recorded fixtures (${CATEGORY})`, () => {
     const reasons = Object.fromEntries(b.rejected.map((r) => [r.symbol, r.reasons.join("; ")]));
     expect(reasons["BONK"]).toMatch(/best pool liquidity/);
     expect(reasons["TRUMP"]).toMatch(/FDV is .*x market cap/);
-    expect(reasons["PONKE"]).toMatch(/mint authority active/);
   });
 
-  it("resolves authorities CoinGecko left null via RPC instead of rejecting them as unknown", () => {
+  it("checks the chain when CoinGecko reports an active authority (PONKE: CoinGecko 'yes', chain revoked)", () => {
+    const ponke = b.rejected.find((r) => r.symbol === "PONKE")!;
+    const auth = ponke.checks.find((c) => c.id === "authorities")!;
+    expect(auth.status).toBe("pass");
+    expect(auth.value).toBe("REVOKED: mint revoked (RPC); freeze revoked (RPC)");
+  });
+
+  it("resolves authorities CoinGecko left null via RPC instead of rejecting them as unresolved", () => {
     const all = [...b.tokens.map((t) => t.checks), ...b.rejected.map((r) => r.checks)].flat().filter((c) => c.id === "authorities");
     const viaRpc = all.filter((c) => c.value?.includes("(RPC)"));
     expect(viaRpc.length).toBeGreaterThan(0);
     for (const c of viaRpc) expect(c.status).toBe("pass");
-    expect(all.some((c) => c.reason?.includes("unknown"))).toBe(false);
+    expect(all.some((c) => c.reason?.includes("UNRESOLVED"))).toBe(false);
   });
 
   it("reports exit cost, riskometer and heat", () => {

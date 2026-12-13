@@ -1,11 +1,11 @@
-import type { MarketDataSource, MintAccountSource, QuoteSource } from "../src/clients/types.js";
+import type { ChainSource, MarketDataSource, QuoteSource } from "../src/clients/types.js";
 import type { IntegrationFixture } from "../scripts/captureFixtures.js";
 import { fixture } from "./helpers.js";
 
 export class MissingFixtureError extends Error {}
 
 /** Replays recorded API responses. Any call that was not recorded throws (so tests never touch the network). */
-export function fixtureDeps(categoryId: string): { src: MarketDataSource; jup: QuoteSource; rpc: MintAccountSource; fx: IntegrationFixture } {
+export function fixtureDeps(categoryId: string): { src: MarketDataSource; jup: QuoteSource; rpc: ChainSource; fx: IntegrationFixture } {
   const fx = fixture<IntegrationFixture>(`integration/${categoryId}.json`);
   const get = async <T>(key: string): Promise<T> => {
     if (!(key in fx.calls)) throw new MissingFixtureError(`no fixture for ${key}`);
@@ -24,6 +24,11 @@ export function fixtureDeps(categoryId: string): { src: MarketDataSource; jup: Q
     topHolders: (mint, n) => get(`topHolders:${mint}:${n}`),
   };
   const jup: QuoteSource = { quote: (i, o, amount) => get(`quote:${i}:${o}:${amount}`) };
-  const rpc: MintAccountSource = { mintAuthorities: (mint) => get(`mintAuthorities:${mint}`) };
+  const rpc: ChainSource = {
+    mintAuthorities: (mint) => get(`mintAuthorities:${mint}`),
+    accounts: (addrs) => Promise.all(addrs.map((a) => get<null>(`account:${a}`))),
+    signatures: (addr, limit) => get(`signatures:${addr}:${limit}`),
+    transactionAccountKeys: (sig) => get(`txKeys:${sig}`),
+  };
   return { src, jup, rpc, fx };
 }

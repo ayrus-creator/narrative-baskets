@@ -1,6 +1,8 @@
 import { config } from "../config.js";
 import { liveDeps } from "../context.js";
+import { AuthorityInspector } from "../engine/authority.js";
 import { buildBasket } from "../engine/basket.js";
+import { categoryExclusion } from "../engine/narratives.js";
 import { renderBasket } from "./format.js";
 
 const args = process.argv.slice(2);
@@ -16,13 +18,16 @@ if (!ids.length) {
 }
 
 const deps = liveDeps();
+const authority = new AuthorityInspector(deps.rpc);
 for (const id of ids) {
   try {
-    const b = await buildBasket(deps.src, deps.jup, id, size, Date.now(), deps.rpc);
+    const ex = categoryExclusion(id);
+    if (ex && !json) console.log(`\nnote: ${id} is blocklisted as a narrative (${ex.reason}); scanning anyway`);
+    const b = await buildBasket(deps.src, deps.jup, id, size, Date.now(), authority);
     console.log(json ? JSON.stringify(b, null, 2) : renderBasket(b, all));
   } catch (e) {
     console.error(`${id}: ${(e as Error).message}`);
     process.exitCode = 1;
   }
 }
-console.error(`\n(${deps.cg.requestCount} CoinGecko requests; the rest came from cache)`);
+console.error(`\n(${deps.cg.requestCount} CoinGecko requests, ${deps.rpc.requestCount} Solana RPC requests; the rest came from cache)`);
