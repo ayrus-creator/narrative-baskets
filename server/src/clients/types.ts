@@ -1,0 +1,161 @@
+/** Response shapes confirmed against the CoinGecko Pro OpenAPI spec (coingecko-docs MCP). */
+
+/** GET /coins/categories */
+export interface CgCategory {
+  id: string;
+  name: string;
+  market_cap: number | null;
+  market_cap_change_24h: number | null;
+  content: string | null;
+  top_3_coins_id: string[];
+  top_3_coins: string[];
+  volume_24h: number | null;
+  updated_at: string;
+}
+
+/** GET /coins/list?include_platform=true */
+export interface CgCoinListEntry {
+  id: string;
+  symbol: string;
+  name: string;
+  platforms: Record<string, string | null>;
+}
+
+/** GET /coins/markets (with price_change_percentage=1h,24h,7d,30d) */
+export interface CgMarket {
+  id: string;
+  symbol: string;
+  name: string;
+  current_price: number | null;
+  market_cap: number | null;
+  market_cap_rank: number | null;
+  fully_diluted_valuation: number | null;
+  total_volume: number | null;
+  price_change_percentage_24h: number | null;
+  circulating_supply: number | null;
+  total_supply: number | null;
+  max_supply: number | null;
+  last_updated: string | null;
+  price_change_percentage_1h_in_currency?: number | null;
+  price_change_percentage_24h_in_currency?: number | null;
+  price_change_percentage_7d_in_currency?: number | null;
+  price_change_percentage_30d_in_currency?: number | null;
+}
+
+/** GET /coins/{id}/market_chart — [unix ms, value] pairs. */
+export interface CgMarketChart {
+  prices: [number, number][];
+  market_caps: [number, number][];
+  total_volumes: [number, number][];
+}
+
+/** GET /global/market_cap_chart */
+export interface CgGlobalMarketCapChart {
+  market_cap_chart: {
+    market_cap: [number, number][];
+    volume: [number, number][];
+  };
+}
+
+/** GET /onchain/networks/solana/tokens/{address}/info */
+export interface OnchainTokenInfo {
+  data: {
+    id: string;
+    type: string;
+    attributes: {
+      address: string;
+      name: string;
+      symbol: string;
+      decimals: number | null;
+      coingecko_coin_id: string | null;
+      gt_score: number | null;
+      holders: {
+        count: number | null;
+        distribution_percentage: {
+          top_10: string | null;
+          "11_20": string | null;
+          "21_40": string | null;
+          rest: string | null;
+        } | null;
+        last_updated: string | null;
+      } | null;
+      /** "yes" | "no" (anything other than "no" is treated as not revoked). */
+      mint_authority: string | null;
+      freeze_authority: string | null;
+      is_honeypot: string | boolean | null;
+    };
+  };
+}
+
+/** GET /onchain/networks/solana/tokens/{address}/pools */
+export interface OnchainPool {
+  id: string;
+  type: "pool";
+  attributes: {
+    address: string;
+    name: string;
+    pool_created_at: string | null;
+    base_token_price_usd: string | null;
+    fdv_usd: string | null;
+    market_cap_usd: string | null;
+    volume_usd: { h24?: string | null; h6?: string | null; h1?: string | null };
+    reserve_in_usd: string | null;
+  };
+  relationships?: {
+    base_token?: { data: { id: string } };
+    quote_token?: { data: { id: string } };
+    dex?: { data: { id: string } };
+  };
+}
+export interface OnchainPools {
+  data: OnchainPool[];
+}
+
+/** GET /onchain/networks/solana/tokens/{address}/top_holders */
+export interface OnchainTopHolder {
+  rank: number;
+  address: string;
+  label: string | null;
+  amount: string;
+  /** Percent of total supply, e.g. "31.0041". */
+  percentage: string;
+  value: string;
+}
+export interface OnchainTopHolders {
+  data: {
+    id: string;
+    type: string;
+    attributes: { last_updated_at: string; holders: OnchainTopHolder[] };
+  };
+}
+
+/** Jupiter GET /swap/v1/quote (priceImpactPct is a fraction: "0.01" = 1%). */
+export interface JupiterQuote {
+  inputMint: string;
+  inAmount: string;
+  outputMint: string;
+  outAmount: string;
+  otherAmountThreshold: string;
+  swapMode: string;
+  slippageBps: number;
+  priceImpactPct: string;
+  routePlan: Array<{ swapInfo: { ammKey: string; label: string }; percent: number | null }>;
+}
+
+/** Everything the engine reads from the outside world. Tests implement this with fixtures. */
+export interface MarketDataSource {
+  categories(): Promise<CgCategory[]>;
+  /** One page of markets for a category (per_page 250). */
+  categoryMarkets(categoryId: string, page?: number): Promise<CgMarket[]>;
+  coinList(): Promise<CgCoinListEntry[]>;
+  marketChart(coinId: string, days: number): Promise<CgMarketChart>;
+  globalMarketCapChart(days: number): Promise<CgGlobalMarketCapChart>;
+  tokenInfo(mint: string): Promise<OnchainTokenInfo>;
+  tokenPools(mint: string): Promise<OnchainPools>;
+  topHolders(mint: string, count: number): Promise<OnchainTopHolders>;
+}
+
+export interface QuoteSource {
+  /** Quote selling `amountRaw` base units of `inputMint` for `outputMint`. */
+  quote(inputMint: string, outputMint: string, amountRaw: bigint): Promise<JupiterQuote>;
+}
