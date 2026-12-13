@@ -1,0 +1,16 @@
+{"data":{"id":"solana_AlphaMint","type":"top_holder","attributes":{"last_updated_at":"2026-12-12T00:00:00Z","holders":[
+ {"rank":1,"address":"PoolA111111111111111111111111111111111111111","label":null,"amount":"1","percentage":"30.0","value":"1"},
+ {"rank":2,"address":"9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM","label":"Wallet 3","amount":"1","percentage":"12.0","value":"1"},
+ {"rank":3,"address":"1nc1nerator11111111111111111111111111111111","label":null,"amount":"1","percentage":"10.0","value":"1"},
+ {"rank":4,"address":"W4","label":null,"amount":"1","percentage":"5.0","value":"1"},
+ {"rank":5,"address":"W5","label":null,"amount":"1","percentage":"4.0","value":"1"},
+ {"rank":6,"address":"W6","label":"Raydium Vault","amount":"1","percentage":"4.0","value":"1"},
+ {"rank":7,"address":"W7","label":null,"amount":"1","percentage":"3.0","value":"1"},
+ {"rank":8,"address":"W8","label":null,"amount":"1","percentage":"3.0","value":"1"},
+ {"rank":9,"address":"W9","label":null,"amount":"1","percentage":"2.0","value":"1"},
+ {"rank":10,"address":"W10","label":null,"amount":"1","percentage":"2.0","value":"1"},
+ {"rank":11,"address":"W11","label":null,"amount":"1","percentage":"2.0","value":"1"},
+ {"rank":12,"address":"W12","label":null,"amount":"1","percentage":"1.5","value":"1"},
+ {"rank":13,"address":"W13","label":null,"amount":"1","percentage":"1.0","value":"1"},
+ {"rank":14,"address":"W14","label":null,"amount":"1","percentage":"1.0","value":"1"}
+]}}}

@@ -1,0 +1,9 @@
+[
+  { "id": "alpha", "symbol": "alp", "name": "Alpha", "platforms": { "solana": "AlphaMint111111111111111111111111111111111" } },
+  { "id": "beta", "symbol": "bet", "name": "Beta", "platforms": { "solana": "BetaMint1111111111111111111111111111111111", "ethereum": "0xabc" } },
+  { "id": "gamma", "symbol": "gam", "name": "Gamma", "platforms": { "ethereum": "0xdef" } },
+  { "id": "delta", "symbol": "del", "name": "Delta", "platforms": { "solana": "" } },
+  { "id": "epsilon", "symbol": "eps", "name": "Epsilon", "platforms": { "solana": "EpsMint11111111111111111111111111111111111" } },
+  { "id": "zeta", "symbol": "zet", "name": "Zeta", "platforms": { "solana": "ZetaMint1111111111111111111111111111111111" } },
+  { "id": "usd-thing", "symbol": "usdt2", "name": "USD Thing", "platforms": { "solana": "UsdMint11111111111111111111111111111111111" } }
+]

@@ -1,0 +1,4 @@
+{"data":{"id":"solana_BetaMint","type":"top_holder","attributes":{"last_updated_at":"2026-12-12T00:00:00Z","holders":[
+ {"rank":1,"address":"Dev1","label":null,"amount":"1","percentage":"40.0","value":"1"},
+ {"rank":2,"address":"Dev2","label":null,"amount":"1","percentage":"15.0","value":"1"}
+]}}}
