@@ -76,8 +76,37 @@ export interface MwaDeps {
    * The latest blockhash ("confirmed"). If given, it is written into the unsigned transactions inside the
    * session right before each signing request: mainnet's ~213 ms slots leave a blockhash only ~31 s.
    */
-  latestBlockhash?: () => Promise<{ blockhash: string; lastValidBlockHeight: number }>
+  latestBlockhash?: () => Promise<{ blockhash: string; lastValidBlockHeight: number; slot?: number }>
+  /** Wallet experiments switched on in the Wallet test screen, read at the start of each signing. */
+  experiments?: () => Promise<MwaExperiments>
   log?: (...args: unknown[]) => void
+}
+
+/** Debug switches for the signing session (Wallet test screen). All off is the normal path. */
+export interface MwaExperiments {
+  /** Skip the stored token: a fresh, visible authorize in the signing session. */
+  visibleAuthorize?: boolean
+  /** Don't ask get_capabilities: send the signing request right after authorize. */
+  skipCapabilities?: boolean
+  /** Ask sign_transactions first (we send through RPC) instead of sign_and_send_transactions. */
+  signFirst?: boolean
+  /** Leave min_context_slot out of sign_and_send_transactions (Phantom then never answers: MWA issue #1146). */
+  omitMinContextSlot?: boolean
+}
+export const EXPERIMENTS_KEY = 'narrative-baskets:mwa-experiments:v1'
+
+export async function loadExperiments(store: KeyValueStore): Promise<MwaExperiments> {
+  try {
+    const raw = await store.getItem(EXPERIMENTS_KEY)
+    const v = raw ? (JSON.parse(raw) as unknown) : null
+    return v && typeof v === 'object' ? (v as MwaExperiments) : {}
+  } catch {
+    return {}
+  }
+}
+
+export async function saveExperiments(store: KeyValueStore, x: MwaExperiments): Promise<void> {
+  await store.setItem(EXPERIMENTS_KEY, JSON.stringify(x))
 }
 
 /** What signAndSend gives back. */
@@ -178,6 +207,8 @@ export function normalizeNativeError(e: unknown): unknown {
   } else if (/^Timed out waiting for response/i.test(code)) next = 'ERROR_REQUEST_TIMEOUT'
   else if (/^Timed out waiting for local association/i.test(code)) next = 'ERROR_SESSION_TIMEOUT'
   else if (/cancelled by user/i.test(code)) next = 'ERROR_ASSOCIATION_CANCELLED'
+  // The wallet closed the websocket with our request still pending: the client library cancels it.
+  else if (/CancellationException/.test(`${code} ${err.message}`)) next = 'ERROR_SESSION_CLOSED'
   if (next === undefined) return e
   return Object.assign(new Error(err.message), { code: next, data: err.userInfo ?? undefined })
 }
@@ -284,8 +315,9 @@ export function createMwa(deps: MwaDeps) {
    * `authorize` (the connect prompt) in the same session. If `expected` is given, the authorized
    * account must be that one.
    */
-  async function authorizeIn(session: MwaSession, expected?: string): Promise<StoredWallet> {
-    const prior = await load()
+  async function authorizeIn(session: MwaSession, expected?: string, fresh = false): Promise<StoredWallet> {
+    const prior = fresh ? null : await load()
+    if (fresh) log('experiment: visible authorize (stored token skipped)')
     const redacted = (p: Record<string, unknown>) => ({ ...p, ...(p.auth_token ? { auth_token: '<stored>' } : {}) })
     let result: MwaAuthorizationResult | undefined
     if (prior) {
@@ -372,6 +404,13 @@ export function createMwa(deps: MwaDeps) {
       const wires: Uint8Array[] = transactions.map((t) => t.slice())
       const payloads = wires.map((t) => fromUint8Array(t))
       let lastValidBlockHeight: number | undefined
+      /** The slot of the freshest blockhash: sent as min_context_slot (Phantom requires it, MWA issue #1146). */
+      let minContextSlot: number | undefined
+      const x: MwaExperiments = (await deps.experiments?.().catch(() => ({}))) ?? {}
+      const on = Object.entries(x)
+        .filter(([, v]) => v)
+        .map(([k]) => k)
+      if (on.length) log(`experiments on: ${on.join(', ')}`)
 
       /** Write a fresh blockhash into this batch right before it goes to the wallet. */
       async function refresh(batch: number[]) {
@@ -384,6 +423,7 @@ export function createMwa(deps: MwaDeps) {
             payloads[i] = fromUint8Array(wires[i]!)
           }
           lastValidBlockHeight = Math.max(lastValidBlockHeight ?? 0, fresh.lastValidBlockHeight)
+          if (fresh.slot !== undefined) minContextSlot = fresh.slot
           log(
             `fresh blockhash ${fresh.blockhash} (valid to block ${fresh.lastValidBlockHeight}, ~31 s) ` +
               `written into ${batch.length} tx in ${Date.now() - t0} ms`,
@@ -398,26 +438,32 @@ export function createMwa(deps: MwaDeps) {
 
       let timeout: WalletTimeoutError | undefined
       const wallet = await session('signAndSend', async (w) => {
-        const stored = await authorizeIn(w, expectedAddress)
-        const caps = await capabilities(w)
+        const stored = await authorizeIn(w, expectedAddress, x.visibleAuthorize)
+        const caps: MwaCapabilities = x.skipCapabilities
+          ? (log('experiment: get_capabilities skipped'), { supports_sign_and_send_transactions: true })
+          : await capabilities(w)
         const max =
           caps.max_transactions_per_request && caps.max_transactions_per_request > 0
             ? caps.max_transactions_per_request
             : payloads.length
-        let signAndSendOk = caps.supports_sign_and_send_transactions !== false
-        if (!signAndSendOk) log('wallet does not offer signAndSendTransactions: using signTransactions + RPC')
+        let signAndSendOk = caps.supports_sign_and_send_transactions !== false && !x.signFirst
+        if (x.signFirst) log('experiment: signTransactions first, then our own RPC send')
+        else if (!signAndSendOk) log('wallet does not offer signAndSendTransactions: using signTransactions + RPC')
 
         const indices = payloads.map((_, i) => i)
         for (const batch of chunk(indices, max)) {
           await refresh(batch)
           if (signAndSendOk) {
             log(`batch: indices ${batch.join(',')}`)
+            const options =
+              minContextSlot !== undefined && !x.omitMinContextSlot ? { min_context_slot: minContextSlot } : undefined
+            if (!options) log('WARNING: sending without min_context_slot: Phantom may never show the approval')
             try {
               const { signatures } = await call<{ signatures: string[] }>(
                 w,
                 'sign_and_send_transactions',
-                { payloads: batch.map((i) => payloads[i]!) },
-                { payloads: `${batch.length} transaction(s)` },
+                { payloads: batch.map((i) => payloads[i]!), ...(options ? { options } : {}) },
+                { payloads: `${batch.length} transaction(s)`, ...(options ? { options } : {}) },
               )
               if (signatures.length !== batch.length) {
                 throw new Error(`wallet returned ${signatures.length} signatures for ${batch.length} transactions`)

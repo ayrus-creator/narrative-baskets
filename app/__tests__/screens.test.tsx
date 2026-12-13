@@ -554,6 +554,16 @@ describe('Wallet test (debug)', () => {
     expect(bodies[0]!.simpleRoutes).toBe(true)
   })
 
+  it('the wallet experiment switches are saved on the phone', async () => {
+    const s = await render(<DebugScreen />)
+    await fireEvent(s.getByLabelText(/^Visible authorize/), 'valueChange', true)
+    await fireEvent(s.getByLabelText(/^Sign only/), 'valueChange', true)
+    expect(JSON.parse((await AsyncStorage.getItem('narrative-baskets:mwa-experiments:v1'))!)).toEqual({
+      visibleAuthorize: true,
+      signFirst: true,
+    })
+  })
+
   it("shows the wallet's error and how long it took", async () => {
     wallet.signAndSendSerialized.mockImplementationOnce(async () => {
       throw new WalletTimeoutError([{}])

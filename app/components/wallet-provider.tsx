@@ -5,7 +5,7 @@ import { createDefaultClient, SolanaCluster } from '@wallet-ui/react-native-kit'
 import { toUint8Array } from 'js-base64'
 import { createContext, PropsWithChildren, useContext, useMemo } from 'react'
 import { ChainLookup, findSent } from '@/lib/find-sent'
-import { createMwa, MwaIdentity, SendOutcome, StoredWallet, walletName } from '@/lib/mwa'
+import { createMwa, loadExperiments, MwaIdentity, SendOutcome, StoredWallet, walletName } from '@/lib/mwa'
 
 import { nativeOpenSession } from '@/lib/mwa-native'
 import { mwaLog } from '@/lib/smoke-test'
@@ -88,8 +88,12 @@ export function WalletProvider({
 
   const latestBlockhash = useMemo(
     () => async () => {
-      const { value } = await rpc.getLatestBlockhash({ commitment: 'confirmed' }).send()
-      return { blockhash: value.blockhash as string, lastValidBlockHeight: Number(value.lastValidBlockHeight) }
+      const { context, value } = await rpc.getLatestBlockhash({ commitment: 'confirmed' }).send()
+      return {
+        blockhash: value.blockhash as string,
+        lastValidBlockHeight: Number(value.lastValidBlockHeight),
+        slot: Number(context.slot),
+      }
     },
     [rpc],
   )
@@ -97,6 +101,7 @@ export function WalletProvider({
   const mwa = useMemo(() => {
     return createMwa({
       log: mwaLog,
+      experiments: () => loadExperiments(AsyncStorage),
       openSession: nativeOpenSession,
       store: AsyncStorage,
       chain,

@@ -23,6 +23,7 @@ import {
   KeyValueStore,
   MwaAuthorizationResult,
   MwaCapabilities,
+  MwaExperiments,
   MwaSession,
   ProtocolVersion,
   WalletTimeoutError,
@@ -84,6 +85,8 @@ interface FakeOptions {
   caps?: MwaCapabilities
   signAndSend?: (payloads: string[]) => Promise<{ signatures: string[] }>
   signTransactions?: (payloads: string[]) => Promise<{ signed_payloads: string[] }>
+  /** The wallet closes the session (CancellationException in the client library) on this request. */
+  closesOn?: string
 }
 
 /** A scripted wallet session; `calls` records every raw MWA request in order (sign payloads as a count). */
@@ -91,6 +94,8 @@ function fakeWallet(o: FakeOptions = {}) {
   const calls: { method: string; params?: unknown }[] = []
   /** The payloads (base64) of every signing request. */
   const payloadsSeen: string[][] = []
+  /** The `options` of every sign_and_send_transactions request. */
+  const optionsSeen: unknown[] = []
   let sessions = 0
   const result = (token: string): MwaAuthorizationResult => ({
     accounts: [{ address: fromUint8Array(o.account ?? KEY_A), label: 'Phantom' }],
@@ -103,6 +108,12 @@ function fakeWallet(o: FakeOptions = {}) {
       const payloads = params.payloads as string[] | undefined
       calls.push({ method, params: payloads ? payloads.length : params })
       if (payloads) payloadsSeen.push(payloads)
+      if (method === 'sign_and_send_transactions') optionsSeen.push(params.options)
+      if (o.closesOn === method)
+        // As mwa-native hands it over: the raw native error, normalized.
+        throw normalizeNativeError(
+          Object.assign(new Error('java.util.concurrent.CancellationException'), { code: 'EUNSPECIFIED' }),
+        )
       switch (method) {
         case 'authorize':
           if (params.auth_token && o.tokenRefused) throw protocolError(-1, 'auth token not valid')
@@ -128,6 +139,7 @@ function fakeWallet(o: FakeOptions = {}) {
   return {
     calls,
     payloadsSeen,
+    optionsSeen,
     sessions: () => sessions,
     openSession: async <T>(run: (s: MwaSession) => Promise<T>) => {
       sessions++
@@ -139,7 +151,8 @@ function fakeWallet(o: FakeOptions = {}) {
 function setup(
   o: FakeOptions = {},
   sendRaw?: (b64: string) => Promise<string>,
-  latestBlockhash?: () => Promise<{ blockhash: string; lastValidBlockHeight: number }>,
+  latestBlockhash?: () => Promise<{ blockhash: string; lastValidBlockHeight: number; slot?: number }>,
+  experiments?: MwaExperiments,
 ) {
   const w = fakeWallet(o)
   const store = new MemoryStore()
@@ -158,6 +171,7 @@ function setup(
       }),
     log: (...a) => logs.push(a.map(String).join(' ')),
     latestBlockhash,
+    ...(experiments ? { experiments: async () => experiments } : {}),
   })
   return { ...w, store, logs, sent, mwa }
 }
@@ -564,5 +578,62 @@ describe('native error mapping', () => {
   it('leaves other errors alone', () => {
     const e = native('ERROR_WALLET_NOT_FOUND', 'none')
     expect(normalizeNativeError(e)).toBe(e)
+  })
+})
+
+describe('Phantom: min_context_slot, closed sessions and the Wallet test experiments', () => {
+  const fresh = async () => ({ blockhash: b58(new Uint8Array(32).fill(9)), lastValidBlockHeight: 500, slot: 4242 })
+
+  it("sends min_context_slot (the fresh blockhash's slot): Phantom never answers without it (MWA #1146)", async () => {
+    const t = setup({}, undefined, fresh)
+    await t.mwa.signAndSend([tx()])
+    expect(t.optionsSeen).toEqual([{ min_context_slot: 4242 }])
+  })
+
+  it('logs a warning when there is no slot to send', async () => {
+    const t = setup()
+    await t.mwa.signAndSend([tx()])
+    expect(t.optionsSeen).toEqual([undefined])
+    expect(t.logs.some((l) => l.includes('WARNING: sending without min_context_slot'))).toBe(true)
+  })
+
+  it('a CancellationException means the wallet closed the session: no sign_transactions fallback', async () => {
+    const t = setup({ closesOn: 'sign_and_send_transactions' }, undefined, fresh)
+    await expect(t.mwa.signAndSend([tx()])).rejects.toMatchObject({ code: 'ERROR_SESSION_CLOSED' })
+    expect(t.calls.map((c) => c.method)).not.toContain('sign_transactions')
+  })
+
+  it('normalizeNativeError maps the native CancellationException to ERROR_SESSION_CLOSED', () => {
+    const e = Object.assign(new Error('java.util.concurrent.CancellationException'), { code: 'EUNSPECIFIED' })
+    expect(errorCode(normalizeNativeError(e))).toBe('ERROR_SESSION_CLOSED')
+  })
+
+  it('visibleAuthorize: a fresh authorize without the stored token, even when one is stored', async () => {
+    const t = setup({}, undefined, fresh, { visibleAuthorize: true })
+    await t.mwa.connect()
+    t.calls.length = 0
+    await t.mwa.signAndSend([tx()])
+    expect(t.calls[0]).toEqual({ method: 'authorize', params: { identity: IDENTITY, chain: CHAIN } })
+    expect(t.logs.some((l) => l.includes('experiment: visible authorize'))).toBe(true)
+  })
+
+  it('skipCapabilities: the signing request comes right after authorize', async () => {
+    const t = setup({}, undefined, fresh, { skipCapabilities: true })
+    await t.mwa.signAndSend([tx(), tx()])
+    expect(t.calls.map((c) => c.method)).toEqual(['authorize', 'sign_and_send_transactions'])
+  })
+
+  it('signFirst: sign_transactions, then our own RPC send', async () => {
+    const t = setup({}, undefined, fresh, { signFirst: true })
+    const r = await t.mwa.signAndSend([tx()])
+    expect(t.calls.map((c) => c.method)).toEqual(['authorize', 'get_capabilities', 'sign_transactions'])
+    expect(t.sent).toHaveLength(1)
+    expect(r.outcomes[0]!.signature).toBeTruthy()
+  })
+
+  it('omitMinContextSlot: the old request, for comparison', async () => {
+    const t = setup({}, undefined, fresh, { omitMinContextSlot: true })
+    await t.mwa.signAndSend([tx()])
+    expect(t.optionsSeen).toEqual([undefined])
   })
 })

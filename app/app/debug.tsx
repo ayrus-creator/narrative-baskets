@@ -6,9 +6,16 @@ import { Banner, Button, Card, Muted, colors, styles } from '@/components/ui'
 import { WalletButton } from '@/components/wallet-button'
 import { useWallet } from '@/components/wallet-provider'
 import { solscanTx } from '@/lib/format'
-import { describeMwaError } from '@/lib/mwa'
+import { describeMwaError, loadExperiments, MwaExperiments, saveExperiments } from '@/lib/mwa'
 import { BuyModePref, loadBuyMode, saveBuyMode } from '@/lib/per-coin'
 import { memoTransaction, onMwaLog, SMOKE_TEST_MEMO } from '@/lib/smoke-test'
+
+const EXPERIMENTS: [keyof MwaExperiments, string][] = [
+  ['visibleAuthorize', 'Visible authorize: skip the stored token, so the wallet shows its connect screen'],
+  ['skipCapabilities', 'Skip get_capabilities: sign right after authorize'],
+  ['signFirst', 'Sign only (sign_transactions), then the app sends it'],
+  ['omitMinContextSlot', 'Leave out min_context_slot (the old behaviour; Phantom hangs without it)'],
+]
 
 type Result = { ok: true; signature: string; ms: number } | { ok: false; error: string; ms: number }
 
@@ -24,9 +31,18 @@ export default function DebugScreen() {
   const started = useRef(0)
   const [mode, setMode] = useState<BuyModePref>({ perCoin: false })
 
+  const [x, setX] = useState<MwaExperiments>({})
+
   useEffect(() => {
     loadBuyMode(AsyncStorage).then(setMode)
+    loadExperiments(AsyncStorage).then(setX)
   }, [])
+
+  function setExperiment(key: keyof MwaExperiments, value: boolean) {
+    const next = { ...x, [key]: value }
+    setX(next)
+    saveExperiments(AsyncStorage, next).catch(() => undefined)
+  }
 
   function setSimpleRoutes(simpleRoutes: boolean) {
     const next = { ...mode, simpleRoutes }
@@ -93,6 +109,18 @@ export default function DebugScreen() {
             disabled={!wallet.account}
           />
           {!wallet.account ? <Muted>Connect a wallet first.</Muted> : null}
+        </Card>
+        <Card>
+          <Text style={styles.h2}>Wallet experiments</Text>
+          <Muted>
+            Saved on this phone. They apply to the Test wallet button AND to buying. All off is the normal path.
+          </Muted>
+          {EXPERIMENTS.map(([key, label]) => (
+            <View key={key} style={styles.between}>
+              <Text style={[styles.body, { flex: 1 }]}>{label}</Text>
+              <Switch value={!!x[key]} onValueChange={(v) => setExperiment(key, v)} accessibilityLabel={label} />
+            </View>
+          ))}
         </Card>
         <Card>
           <Text style={styles.h2}>Swap routes</Text>

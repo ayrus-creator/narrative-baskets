@@ -26,6 +26,11 @@ https://narrative-baskets.onrender.com. That is the default URL, and both EAS pr
 - **Basket factsheet** (`app/basket/[id].tsx`): each coin's weight, its plain-English check results and
   its selling cost now. Also the basket's exit cost and riskometer, a collapsible list of rejected coins
   with their reasons, and when the snapshot was updated.
+- **Wallet test** (`app/debug.tsx`, "Wallet test (debug)" at the bottom of Home): sends one memo
+  transaction (legacy, no lookup tables) through the same signing path, showing each `[MWA]` step with
+  timings. Its switches, saved on the phone, also apply to buying: visible authorize (skip the stored
+  token), skip `get_capabilities`, sign-only then RPC send, leave out `min_context_slot`, and simple swap
+  routes (legacy transactions without lookup tables).
 - **Buy** (`app/buy/[id].tsx`):
   1. Pick USDC or SOL and enter an amount ($1–$1,000).
   2. The server's `POST /swap/build` returns one unsigned transaction per coin. The app shows the summary:
@@ -40,9 +45,11 @@ https://narrative-baskets.onrender.com. That is the default URL, and both EAS pr
      - `authorize` **with** the stored auth token (MWA 2 style, silent: no second connect prompt);
        only for an MWA 1 wallet that refuses it, legacy `reauthorize`; and only if those fail, a fresh
        `authorize` in the same session.
-     - `sign_and_send_transactions`, in batches of the wallet's `max_transactions_per_request`. If the
-       wallet can't or won't sign-and-send, the rest are signed with `sign_transactions` in the same
-       session and sent through RPC by the app.
+     - `sign_and_send_transactions`, in batches of the wallet's `max_transactions_per_request`, always with
+       `options.min_context_slot` (the slot of the fresh blockhash). Phantom rejects the request internally
+       without it, never shows the approval, and closes the session (MWA issue #1146); the app then gets a
+       `CancellationException`, treated as a closed session. If the wallet can't or won't sign-and-send,
+       the rest are signed with `sign_transactions` in the same session and sent through RPC by the app.
      - Right before each signing request, inside the session, the app writes a fresh `confirmed`
        blockhash into the unsigned transactions (`lib/blockhash.ts`). Mainnet runs ~213 ms slots (Dec 2026),
        so a blockhash lasts only 150 blocks, **about 31 s**; the server's blockhash would already be several
