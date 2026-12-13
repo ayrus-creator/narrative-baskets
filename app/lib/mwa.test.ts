@@ -15,12 +15,17 @@ import { AppConfig } from '@/constants/app-config'
 import {
   createMwa,
   describeMwaError,
+  errorCode,
   firstSignature,
+  normalizeNativeError,
   sameIdentity,
   KeyValueStore,
   MwaAuthorizationResult,
   MwaCapabilities,
-  MwaWallet,
+  MwaSession,
+  ProtocolVersion,
+  WalletTimeoutError,
+  walletName,
   STORE_KEY,
 } from '@/lib/mwa'
 
@@ -68,13 +73,18 @@ const protocolError = (code: number, message: string) => Object.assign(new Error
 const sessionError = (code: string, message: string) => Object.assign(new Error(message), { code })
 
 interface FakeOptions {
+  protocol?: ProtocolVersion
+  /** `authorize` with an auth_token is refused. */
+  tokenRefused?: boolean
+  /** Legacy `reauthorize` is refused. */
   reauthorizeFails?: boolean
   account?: Uint8Array
   caps?: MwaCapabilities
   signAndSend?: (payloads: string[]) => Promise<{ signatures: string[] }>
+  signTransactions?: (payloads: string[]) => Promise<{ signed_payloads: string[] }>
 }
 
-/** A scripted wallet; `calls` records every request in order. */
+/** A scripted wallet session; `calls` records every raw MWA request in order (sign payloads as a count). */
 function fakeWallet(o: FakeOptions = {}) {
   const calls: { method: string; params?: unknown }[] = []
   let sessions = 0
@@ -83,32 +93,39 @@ function fakeWallet(o: FakeOptions = {}) {
     auth_token: token,
     wallet_uri_base: 'https://phantom.app/ul/v1',
   })
-  const wallet: MwaWallet = {
-    async authorize(params) {
-      calls.push({ method: params.auth_token ? 'reauthorize' : 'authorize', params })
-      if (params.auth_token && o.reauthorizeFails) throw protocolError(-1, 'auth token not valid')
-      return result(params.auth_token ? 'token-2' : 'token-1')
-    },
-    async getCapabilities() {
-      calls.push({ method: 'getCapabilities' })
-      return o.caps ?? { max_transactions_per_request: 10, supports_sign_and_send_transactions: true }
-    },
-    async signAndSendTransactions({ payloads }) {
-      calls.push({ method: 'signAndSendTransactions', params: payloads.length })
-      if (o.signAndSend) return o.signAndSend(payloads)
-      return { signatures: payloads.map((p) => fromUint8Array(new Uint8Array(64).fill(toUint8Array(p)[0]! + 100))) }
-    },
-    async signTransactions({ payloads }) {
-      calls.push({ method: 'signTransactions', params: payloads.length })
-      return { signed_payloads: payloads.map((p, i) => fromUint8Array(sign(toUint8Array(p), 50 + i))) }
+  const session: MwaSession = {
+    protocolVersion: o.protocol ?? 'v1',
+    async invoke(method, params) {
+      const payloads = params.payloads as string[] | undefined
+      calls.push({ method, params: payloads ? payloads.length : params })
+      switch (method) {
+        case 'authorize':
+          if (params.auth_token && o.tokenRefused) throw protocolError(-1, 'auth token not valid')
+          return result(params.auth_token ? 'token-2' : 'token-1')
+        case 'reauthorize':
+          if (o.reauthorizeFails) throw protocolError(-1, 'reauthorize refused')
+          return result('token-3')
+        case 'get_capabilities':
+          return o.caps ?? { max_transactions_per_request: 10 }
+        case 'sign_and_send_transactions':
+          if (o.signAndSend) return o.signAndSend(payloads!)
+          return {
+            signatures: payloads!.map((p) => fromUint8Array(new Uint8Array(64).fill(toUint8Array(p)[0]! + 100))),
+          }
+        case 'sign_transactions':
+          if (o.signTransactions) return o.signTransactions(payloads!)
+          return { signed_payloads: payloads!.map((p, i) => fromUint8Array(sign(toUint8Array(p), 50 + i))) }
+        default:
+          throw protocolError(-32601, `no ${method}`)
+      }
     },
   }
   return {
     calls,
     sessions: () => sessions,
-    transact: async <T>(cb: (w: MwaWallet) => Promise<T>) => {
+    openSession: async <T>(run: (s: MwaSession) => Promise<T>) => {
       sessions++
-      return cb(wallet)
+      return run(session)
     },
   }
 }
@@ -119,7 +136,7 @@ function setup(o: FakeOptions = {}, sendRaw?: (b64: string) => Promise<string>) 
   const logs: string[] = []
   const sent: string[] = []
   const mwa = createMwa({
-    transact: w.transact,
+    openSession: w.openSession,
     store,
     chain: CHAIN,
     identity: IDENTITY,
@@ -139,34 +156,59 @@ describe('MWA connect', () => {
     const t = setup()
     const w = await t.mwa.connect()
     expect(w).toMatchObject({ address: ADDR_A, authToken: 'token-1', chain: CHAIN, label: 'Phantom' })
-    expect(t.calls).toEqual([{ method: 'authorize', params: { chain: CHAIN, identity: IDENTITY } }])
+    expect(t.calls).toEqual([{ method: 'authorize', params: { identity: IDENTITY, chain: CHAIN } }])
     expect(JSON.parse(t.store.data.get(STORE_KEY)!)).toMatchObject({ address: ADDR_A, authToken: 'token-1' })
     expect(await t.mwa.load()).toMatchObject({ address: ADDR_A })
-    expect(t.logs.some((l) => l.includes('authorize OK'))).toBe(true)
+    expect(t.logs.some((l) => l.includes('<- authorize OK'))).toBe(true)
   })
 
-  it('reauthorizes with the stored token next time', async () => {
+  it('next time, authorizes silently WITH the stored token (MWA 2 style), never `reauthorize`', async () => {
     const t = setup()
     await t.mwa.connect()
     await t.mwa.connect()
     expect(t.calls[1]).toEqual({
-      method: 'reauthorize',
-      params: { chain: CHAIN, identity: IDENTITY, auth_token: 'token-1' },
+      method: 'authorize',
+      params: { identity: IDENTITY, chain: CHAIN, auth_token: 'token-1' },
     })
+    expect(t.calls.map((c) => c.method)).not.toContain('reauthorize')
     expect((await t.mwa.load())!.authToken).toBe('token-2')
+    // The token never reaches the logs.
+    expect(t.logs.join('\n')).not.toContain('token-1')
   })
 
-  it('falls back to a fresh authorize in the same session when reauthorize fails, and logs the error', async () => {
-    const t = setup({ reauthorizeFails: true })
+  it('on an MWA 1 wallet: authorize with the token (cluster), then legacy reauthorize, then fresh', async () => {
+    const t = setup({ protocol: 'legacy', tokenRefused: true, reauthorizeFails: true })
+    await t.mwa.connect()
+    await t.mwa.connect()
+    expect(t.calls.slice(1)).toEqual([
+      { method: 'authorize', params: { identity: IDENTITY, cluster: 'mainnet-beta', auth_token: 'token-1' } },
+      { method: 'reauthorize', params: { identity: IDENTITY, auth_token: 'token-1' } },
+      { method: 'authorize', params: { identity: IDENTITY, cluster: 'mainnet-beta' } },
+    ])
+  })
+
+  it('on an MWA 1 wallet, a working legacy reauthorize avoids the connect prompt', async () => {
+    const t = setup({ protocol: 'legacy', tokenRefused: true })
+    await t.mwa.connect()
+    await t.mwa.connect()
+    expect(t.calls.slice(1).map((c) => c.method)).toEqual(['authorize', 'reauthorize'])
+    expect((await t.mwa.load())!.authToken).toBe('token-3')
+  })
+
+  it('falls back to a fresh authorize in the same session when the token is refused, and logs the error', async () => {
+    const t = setup({ tokenRefused: true })
     await t.store.setItem(
       STORE_KEY,
       JSON.stringify({ address: ADDR_A, label: 'x', authToken: 'stale', chain: CHAIN, identity: IDENTITY }),
     )
     await t.mwa.connect()
     expect(t.sessions()).toBe(1)
-    expect(t.calls.map((c) => c.method)).toEqual(['reauthorize', 'authorize'])
+    expect(t.calls).toEqual([
+      { method: 'authorize', params: { identity: IDENTITY, chain: CHAIN, auth_token: 'stale' } },
+      { method: 'authorize', params: { identity: IDENTITY, chain: CHAIN } },
+    ])
     expect(
-      t.logs.some((l) => l.includes('reauthorize FAILED: ERROR_AUTHORIZATION_FAILED (-1): auth token not valid')),
+      t.logs.some((l) => l.includes('authorize FAILED: ERROR_AUTHORIZATION_FAILED (-1): auth token not valid')),
     ).toBe(true)
   })
 
@@ -190,7 +232,7 @@ describe('MWA connect', () => {
     expect(await t.mwa.load()).toBeNull()
     expect(t.store.data.has(STORE_KEY)).toBe(false)
     await t.mwa.connect()
-    expect(t.calls).toEqual([{ method: 'authorize', params: { chain: CHAIN, identity: IDENTITY } }])
+    expect(t.calls).toEqual([{ method: 'authorize', params: { identity: IDENTITY, chain: CHAIN } }])
     expect(JSON.parse(t.store.data.get(STORE_KEY)!).identity).toEqual(IDENTITY)
   })
 
@@ -208,7 +250,7 @@ describe('MWA connect', () => {
       JSON.stringify({ address: ADDR_A, label: 'x', authToken: 'old', chain: CHAIN, identity: OLD_IDENTITY }),
     )
     await t.mwa.signAndSend([tx()], ADDR_A)
-    expect(t.calls[0]).toEqual({ method: 'authorize', params: { chain: CHAIN, identity: IDENTITY } })
+    expect(t.calls[0]).toEqual({ method: 'authorize', params: { identity: IDENTITY, chain: CHAIN } })
   })
 
   it('disconnect forgets the authorization without opening the wallet', async () => {
@@ -228,7 +270,12 @@ describe('MWA signAndSend', () => {
     await t.mwa.connect()
     const { outcomes } = await t.mwa.signAndSend(txs(), ADDR_A)
     expect(t.sessions()).toBe(2)
-    expect(t.calls.slice(1).map((c) => c.method)).toEqual(['reauthorize', 'getCapabilities', 'signAndSendTransactions'])
+    expect(t.calls.slice(1).map((c) => c.method)).toEqual([
+      'authorize',
+      'get_capabilities',
+      'sign_and_send_transactions',
+    ])
+    expect(t.calls[1]!.params).toMatchObject({ auth_token: 'token-1' })
     expect(t.calls.at(-1)!.params).toBe(3)
     expect(outcomes).toHaveLength(3)
     // base64 signatures come back base58.
@@ -240,14 +287,14 @@ describe('MWA signAndSend', () => {
     const t = setup()
     await t.mwa.signAndSend(txs())
     expect(t.sessions()).toBe(1)
-    expect(t.calls.map((c) => c.method)).toEqual(['authorize', 'getCapabilities', 'signAndSendTransactions'])
+    expect(t.calls.map((c) => c.method)).toEqual(['authorize', 'get_capabilities', 'sign_and_send_transactions'])
   })
 
   it("batches to the wallet's max_transactions_per_request inside the same session", async () => {
     const t = setup({ caps: { max_transactions_per_request: 2, supports_sign_and_send_transactions: true } })
     const { outcomes } = await t.mwa.signAndSend(txs())
     expect(t.sessions()).toBe(1)
-    expect(t.calls.filter((c) => c.method === 'signAndSendTransactions').map((c) => c.params)).toEqual([2, 1])
+    expect(t.calls.filter((c) => c.method === 'sign_and_send_transactions').map((c) => c.params)).toEqual([2, 1])
     expect(outcomes.every((o) => o.signature)).toBe(true)
   })
 
@@ -258,19 +305,22 @@ describe('MWA signAndSend', () => {
     expect(t.sessions()).toBe(1)
     expect(t.calls.map((c) => c.method)).toEqual([
       'authorize',
-      'getCapabilities',
-      'signAndSendTransactions',
-      'signTransactions',
+      'get_capabilities',
+      'sign_and_send_transactions',
+      'sign_transactions',
     ])
     expect(t.sent).toHaveLength(3)
     expect(outcomes.map((o) => o.signature)).toEqual([0, 1, 2].map((i) => b58(new Uint8Array(64).fill(50 + i))))
-    expect(t.logs.some((l) => l.includes('signAndSendTransactions FAILED: ERROR_NOT_SUBMITTED (-4)'))).toBe(true)
+    expect(t.logs.some((l) => l.includes('sign_and_send_transactions FAILED: ERROR_NOT_SUBMITTED (-4)'))).toBe(true)
   })
 
-  it('uses signTransactions + RPC straight away when the wallet says it cannot sign-and-send', async () => {
-    const t = setup({ caps: { max_transactions_per_request: 10, supports_sign_and_send_transactions: false } })
+  it('uses signTransactions + RPC straight away when an MWA 1 wallet says it cannot sign-and-send', async () => {
+    const t = setup({
+      protocol: 'legacy',
+      caps: { max_transactions_per_request: 10, supports_sign_and_send_transactions: false },
+    })
     await t.mwa.signAndSend(txs())
-    expect(t.calls.map((c) => c.method)).not.toContain('signAndSendTransactions')
+    expect(t.calls.map((c) => c.method)).not.toContain('sign_and_send_transactions')
     expect(t.sent).toHaveLength(3)
   })
 
@@ -291,7 +341,7 @@ describe('MWA signAndSend', () => {
 
   it('reports a transaction the RPC refused, and still sends the others', async () => {
     let i = 0
-    const t = setup({ caps: { supports_sign_and_send_transactions: false } }, async (b64) => {
+    const t = setup({ protocol: 'legacy', caps: { supports_sign_and_send_transactions: false } }, async (b64) => {
       if (i++ === 1) throw new Error('Blockhash not found')
       return firstSignature(toUint8Array(b64))
     })
@@ -304,13 +354,52 @@ describe('MWA signAndSend', () => {
   it('does not re-prompt when the user declines a single transaction', async () => {
     const t = setup({ signAndSend: async () => Promise.reject(protocolError(-3, 'User declined')) })
     await expect(t.mwa.signAndSend([tx()])).rejects.toThrow('User declined')
-    expect(t.calls.map((c) => c.method)).not.toContain('signTransactions')
+    expect(t.calls.map((c) => c.method)).not.toContain('sign_transactions')
   })
 
   it('does not fall back when the wallet session closed', async () => {
     const t = setup({ signAndSend: async () => Promise.reject(sessionError('ERROR_SESSION_CLOSED', 'closed')) })
     await expect(t.mwa.signAndSend(txs())).rejects.toThrow('closed')
-    expect(t.calls.map((c) => c.method)).not.toContain('signTransactions')
+    expect(t.calls.map((c) => c.method)).not.toContain('sign_transactions')
+  })
+
+  it('on a request timeout: no fallback, no second prompt; signals the app to look on-chain', async () => {
+    const timeout = () => Promise.reject(sessionError('ERROR_REQUEST_TIMEOUT', 'Timed out waiting for response'))
+    const t = setup({ signAndSend: timeout })
+    const err = await t.mwa.signAndSend(txs()).catch((e) => e)
+    expect(err).toBeInstanceOf(WalletTimeoutError)
+    expect((err as WalletTimeoutError).outcomes).toEqual([{}, {}, {}])
+    expect(t.calls.map((c) => c.method)).toEqual(['authorize', 'get_capabilities', 'sign_and_send_transactions'])
+    expect(describeMwaError(err)).toMatch(/longer than 90 seconds/)
+  })
+
+  it('on a timeout in a later batch, keeps what earlier batches sent', async () => {
+    let n = 0
+    const t = setup({
+      caps: { max_transactions_per_request: 2 },
+      signAndSend: async (p) => {
+        if (n++ === 0) return { signatures: p.map(() => fromUint8Array(new Uint8Array(64).fill(7))) }
+        throw sessionError('ERROR_REQUEST_TIMEOUT', 'Timed out waiting for response')
+      },
+    })
+    const err = (await t.mwa.signAndSend(txs()).catch((e) => e)) as WalletTimeoutError
+    expect(err.outcomes.map((o) => !!o.signature)).toEqual([true, true, false])
+  })
+
+  it('on a timeout while signing for RPC, still sends what was already signed', async () => {
+    let n = 0
+    const t = setup({
+      caps: { max_transactions_per_request: 2, supports_sign_and_send_transactions: false },
+      protocol: 'legacy',
+      signTransactions: async (p) => {
+        if (n++ === 0) return { signed_payloads: p.map((x) => fromUint8Array(sign(toUint8Array(x), 60))) }
+        throw sessionError('ERROR_REQUEST_TIMEOUT', 'Timed out waiting for response')
+      },
+    })
+    const err = (await t.mwa.signAndSend(txs()).catch((e) => e)) as WalletTimeoutError
+    expect(err).toBeInstanceOf(WalletTimeoutError)
+    expect(t.sent).toHaveLength(2)
+    expect(err.outcomes.map((o) => !!o.signature)).toEqual([true, true, false])
   })
 
   it('refuses when the wallet authorizes a different account than the swaps were built for', async () => {
@@ -338,6 +427,13 @@ describe('MWA helpers', () => {
     )
   })
 
+  it('names the wallet from the wallet_uri_base it reported', () => {
+    expect(walletName('https://phantom.app/ul/v1')).toBe('Phantom')
+    expect(walletName('https://solflare.com/ul/v1')).toBe('Solflare')
+    expect(walletName(undefined)).toBeUndefined()
+    expect(walletName('https://example.com')).toBeUndefined()
+  })
+
   it('reads the fee payer signature from a signed wire transaction', () => {
     expect(firstSignature(sign(tx(), 3))).toBe(b58(new Uint8Array(64).fill(3)))
   })
@@ -346,5 +442,30 @@ describe('MWA helpers', () => {
     expect(describeMwaError(protocolError(-1, 'declined'))).toMatch(/didn't authorize the app \(declined\)/)
     expect(describeMwaError(sessionError('ERROR_WALLET_NOT_FOUND', 'x'))).toMatch(/No Solana wallet/)
     expect(describeMwaError(protocolError(-32601, 'nope'))).toBe('nope [METHOD_NOT_FOUND (-32601)]')
+  })
+})
+
+describe('native error mapping', () => {
+  const native = (code: string, message: string, userInfo?: unknown) =>
+    Object.assign(new Error(message), { code, userInfo })
+
+  it("gives JSON-RPC errors the wallet's numeric code", () => {
+    const e = normalizeNativeError(native('JSON_RPC_ERROR', 'declined', { jsonRpcErrorCode: -3 }))
+    expect(errorCode(e)).toBe('ERROR_NOT_SIGNED (-3)')
+  })
+
+  it('names the 90 s request timeout, the association timeout and a cancelled association', () => {
+    expect(errorCode(normalizeNativeError(native('Timed out waiting for response', 'x')))).toBe('ERROR_REQUEST_TIMEOUT')
+    expect(errorCode(normalizeNativeError(native('Timed out waiting for local association to be ready', 'x')))).toBe(
+      'ERROR_SESSION_TIMEOUT',
+    )
+    expect(
+      errorCode(normalizeNativeError(native('Session not established: Local association cancelled by user', 'x'))),
+    ).toBe('ERROR_ASSOCIATION_CANCELLED')
+  })
+
+  it('leaves other errors alone', () => {
+    const e = native('ERROR_WALLET_NOT_FOUND', 'none')
+    expect(normalizeNativeError(e)).toBe(e)
   })
 })

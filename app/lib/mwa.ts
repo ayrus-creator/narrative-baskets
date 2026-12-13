@@ -1,11 +1,15 @@
 /**
  * Mobile Wallet Adapter, used directly (no Seeker Connect wrapper): every wallet request runs in ONE
- * `transact()` session that first authorizes (reusing the stored auth token when there is one) and then
+ * session that first authorizes (silently, with the stored auth token, when there is one) and then
  * does the work. Works with any MWA wallet: Phantom, Solflare, Seed Vault on Seeker.
+ *
+ * The session is the native module's raw JSON-RPC (lib/mwa-native.ts), not the library's `transact()`
+ * proxy: the proxy turns `authorize` + auth_token into a legacy `reauthorize` for wallets that report the
+ * legacy protocol, and here we decide exactly which method is sent.
  *
  * Every step and every error is logged to the Metro console with the `[MWA]` prefix.
  *
- * The logic takes its native pieces (transact, storage, RPC send) as arguments so it can be tested.
+ * The logic takes its native pieces (session, storage, RPC send) as arguments so it can be tested.
  */
 import { getBase58Decoder, getTransactionDecoder } from '@solana/kit'
 import { fromUint8Array, toUint8Array } from 'js-base64'
@@ -27,16 +31,15 @@ export interface MwaCapabilities {
   features?: readonly string[]
   supports_sign_and_send_transactions?: boolean
 }
-export interface MwaWallet {
-  authorize(params: { chain: string; identity: MwaIdentity; auth_token?: string }): Promise<MwaAuthorizationResult>
-  getCapabilities(): Promise<MwaCapabilities>
-  signAndSendTransactions(params: {
-    payloads: string[]
-    options?: { commitment?: string; wait_for_commitment_to_send_next_transaction?: boolean }
-  }): Promise<{ signatures: readonly string[] }>
-  signTransactions(params: { payloads: string[] }): Promise<{ signed_payloads: readonly string[] }>
+/** 'v1' = MWA 2.x; 'legacy' = MWA 1.x (authorize takes `cluster`, re-authorization is `reauthorize`). */
+export type ProtocolVersion = 'v1' | 'legacy'
+/** One open wallet session: raw MWA JSON-RPC calls (snake_case method names). */
+export interface MwaSession {
+  protocolVersion: ProtocolVersion
+  invoke(method: string, params: Record<string, unknown>): Promise<unknown>
 }
-export type MwaTransact = <T>(callback: (wallet: MwaWallet) => Promise<T>) => Promise<T>
+/** Open a session, run `run` in it, close it. */
+export type MwaOpenSession = <T>(run: (session: MwaSession) => Promise<T>) => Promise<T>
 export interface MwaIdentity {
   name: string
   uri: string
@@ -62,7 +65,7 @@ export interface KeyValueStore {
 }
 
 export interface MwaDeps {
-  transact: MwaTransact
+  openSession: MwaOpenSession
   store: KeyValueStore
   chain: string
   identity: MwaIdentity
@@ -77,6 +80,19 @@ export interface SendOutcome {
   error?: string
 }
 
+/**
+ * The wallet didn't answer a signing request within the native module's 90 s limit (Phantom simulating
+ * several swaps on a slow phone can take most of that). The wallet may still sign and send them, so
+ * nothing is retried; `outcomes` holds what is known (earlier batches), the rest must be looked up on-chain.
+ */
+export class WalletTimeoutError extends Error {
+  readonly code = 'ERROR_REQUEST_TIMEOUT'
+  constructor(readonly outcomes: SendOutcome[]) {
+    super('The wallet took longer than 90 seconds to answer')
+    this.name = 'WalletTimeoutError'
+  }
+}
+
 export const STORE_KEY = 'narrative-baskets:mwa-wallet:v1'
 
 const PROTOCOL_ERRORS: Record<number, string> = {
@@ -88,13 +104,21 @@ const PROTOCOL_ERRORS: Record<number, string> = {
   [-100]: 'ERROR_ATTEST_ORIGIN_ANDROID',
   [-32601]: 'METHOD_NOT_FOUND',
 }
-/** Errors after which the session is gone: no fallback can run in it. */
+/** Errors after which the session is gone, or the wallet may still be working: nothing else is tried. */
 const SESSION_GONE = new Set([
   'ERROR_SESSION_CLOSED',
   'ERROR_SESSION_TIMEOUT',
+  'ERROR_REQUEST_TIMEOUT',
   'ERROR_ASSOCIATION_CANCELLED',
   'ERROR_WALLET_NOT_FOUND',
 ])
+
+/** MWA 2 chain id -> MWA 1 cluster name. */
+const LEGACY_CLUSTER: Record<string, string> = {
+  'solana:mainnet': 'mainnet-beta',
+  'solana:devnet': 'devnet',
+  'solana:testnet': 'testnet',
+}
 
 const b58 = getBase58Decoder()
 const txDecoder = getTransactionDecoder()
@@ -118,6 +142,24 @@ export function errorCode(e: unknown): string {
   return e instanceof Error ? e.name : typeof e
 }
 
+/**
+ * Give native rejections the codes lib/mwa.ts understands: JSON-RPC errors get the wallet's numeric
+ * code (-1 authorization failed, -3 not signed, ...); the module's message-like codes get names.
+ */
+export function normalizeNativeError(e: unknown): unknown {
+  if (!(e instanceof Error)) return e
+  const err = e as Error & { code?: unknown; userInfo?: { jsonRpcErrorCode?: number } | null }
+  const code = typeof err.code === 'string' ? err.code : ''
+  let next: string | number | undefined
+  if (code === 'JSON_RPC_ERROR' && typeof err.userInfo?.jsonRpcErrorCode === 'number') {
+    next = err.userInfo.jsonRpcErrorCode
+  } else if (/^Timed out waiting for response/i.test(code)) next = 'ERROR_REQUEST_TIMEOUT'
+  else if (/^Timed out waiting for local association/i.test(code)) next = 'ERROR_SESSION_TIMEOUT'
+  else if (/cancelled by user/i.test(code)) next = 'ERROR_ASSOCIATION_CANCELLED'
+  if (next === undefined) return e
+  return Object.assign(new Error(err.message), { code: next, data: err.userInfo ?? undefined })
+}
+
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 /** A sentence for the user, keeping the wallet's own words. */
@@ -130,8 +172,19 @@ export function describeMwaError(e: unknown): string {
   if (code === 'ERROR_WALLET_NOT_FOUND') return 'No Solana wallet app that supports Mobile Wallet Adapter is installed.'
   if (code === 'ERROR_SESSION_CLOSED' || code === 'ERROR_ASSOCIATION_CANCELLED')
     return `The wallet closed before finishing (${raw}).`
-  if (code === 'ERROR_SESSION_TIMEOUT') return 'The wallet took too long to answer. Try again.'
+  if (code === 'ERROR_SESSION_TIMEOUT') return 'The wallet took too long to open. Try again.'
+  if (code === 'ERROR_REQUEST_TIMEOUT') return 'The wallet took longer than 90 seconds to answer.'
   return `${raw} [${code}]`
+}
+
+/** A display name for the wallet, from the wallet_uri_base it reported ("https://phantom.app/ul/v1"). */
+export function walletName(walletUriBase?: string): string | undefined {
+  const host = walletUriBase?.match(/^[a-z]+:\/\/([^/]+)/i)?.[1]?.toLowerCase() ?? ''
+  if (host.includes('phantom')) return 'Phantom'
+  if (host.includes('solflare')) return 'Solflare'
+  if (host.includes('backpack')) return 'Backpack'
+  if (host.includes('solanamobile') || host.includes('seedvault')) return 'Seed Vault'
+  return undefined
 }
 
 /** Same name, uri and icon (an absent icon equals an absent icon). */
@@ -180,36 +233,58 @@ export function createMwa(deps: MwaDeps) {
     return stored
   }
 
+  /** Log and send one raw MWA request. */
+  async function call<T>(session: MwaSession, method: string, params: Record<string, unknown>, shown?: unknown) {
+    log(`-> ${method} ${JSON.stringify(shown ?? params)}`)
+    try {
+      const r = (await session.invoke(method, params)) as T
+      log(`<- ${method} OK`)
+      return r
+    } catch (e) {
+      fail(method, e)
+      throw e
+    }
+  }
+
+  /** `authorize` params for this session's protocol: MWA 2 takes `chain`, MWA 1 takes `cluster`. */
+  function authorizeParams(session: MwaSession, authToken?: string) {
+    const where =
+      session.protocolVersion === 'legacy'
+        ? { cluster: LEGACY_CLUSTER[deps.chain] ?? deps.chain }
+        : { chain: deps.chain }
+    return { identity: deps.identity, ...where, ...(authToken ? { auth_token: authToken } : {}) }
+  }
+
   /**
-   * Inside a session: reauthorize with the stored token (MWA 2: authorize with auth_token; the library
-   * sends `reauthorize` to legacy wallets), and if the wallet refuses it, authorize fresh in the same
-   * session. If `expected` is given, the authorized account must be that one.
+   * Inside a session, with a stored token: 1. `authorize` WITH the auth_token (MWA 2 style: silent, no
+   * connect prompt); 2. only for an MWA 1 wallet that refuses that, legacy `reauthorize`; 3. a fresh
+   * `authorize` (the connect prompt) in the same session. If `expected` is given, the authorized
+   * account must be that one.
    */
-  async function authorizeIn(wallet: MwaWallet, expected?: string): Promise<StoredWallet> {
+  async function authorizeIn(session: MwaSession, expected?: string): Promise<StoredWallet> {
     const prior = await load()
-    const base = { chain: deps.chain, identity: deps.identity }
+    const redacted = (p: Record<string, unknown>) => ({ ...p, ...(p.auth_token ? { auth_token: '<stored>' } : {}) })
     let result: MwaAuthorizationResult | undefined
     if (prior) {
-      log(`reauthorize: chain=${deps.chain} account=${prior.address}`)
+      log(`silent re-authorization with the stored token (account ${prior.address})`)
+      const p = authorizeParams(session, prior.authToken)
       try {
-        result = await wallet.authorize({ ...base, auth_token: prior.authToken })
-        log('reauthorize OK')
+        result = await call<MwaAuthorizationResult>(session, 'authorize', p, redacted(p))
       } catch (e) {
-        fail('reauthorize', e)
         if (SESSION_GONE.has(errorCode(e))) throw e
-        log('falling back to a fresh authorize in the same session')
       }
-    }
-    if (!result) {
-      log(`authorize: chain=${deps.chain} identity=${JSON.stringify(deps.identity)}`)
-      try {
-        result = await wallet.authorize(base)
-      } catch (e) {
-        fail('authorize', e)
-        throw e
+      if (!result && session.protocolVersion === 'legacy') {
+        const p = { identity: deps.identity, auth_token: prior.authToken }
+        try {
+          result = await call<MwaAuthorizationResult>(session, 'reauthorize', p, redacted(p))
+        } catch (e) {
+          if (SESSION_GONE.has(errorCode(e))) throw e
+        }
       }
-      log(`authorize OK: ${result.accounts.length} account(s)`)
+      if (!result) log('the wallet refused the stored token: asking it to authorize fresh, in the same session')
     }
+    if (!result) result = await call<MwaAuthorizationResult>(session, 'authorize', authorizeParams(session))
+    log(`authorized: ${result.accounts.length} account(s), wallet ${result.wallet_uri_base ?? '?'}`)
     const stored = await save(result)
     if (expected && stored.address !== expected) {
       throw new Error(
@@ -219,10 +294,13 @@ export function createMwa(deps: MwaDeps) {
     return stored
   }
 
-  async function session<T>(name: string, run: (wallet: MwaWallet) => Promise<T>): Promise<T> {
+  async function session<T>(name: string, run: (s: MwaSession) => Promise<T>): Promise<T> {
     log(`${name}: opening wallet session`)
     try {
-      const r = await deps.transact(run)
+      const r = await deps.openSession(async (s) => {
+        log(`${name}: session open, protocol ${s.protocolVersion}`)
+        return run(s)
+      })
       log(`${name}: session closed OK`)
       return r
     } catch (e) {
@@ -231,9 +309,11 @@ export function createMwa(deps: MwaDeps) {
     }
   }
 
-  async function capabilities(wallet: MwaWallet): Promise<MwaCapabilities> {
+  async function capabilities(session: MwaSession): Promise<MwaCapabilities> {
     try {
-      const caps = await wallet.getCapabilities()
+      const raw = await call<MwaCapabilities>(session, 'get_capabilities', {})
+      // MWA 2 wallets always offer sign-and-send; MWA 1 wallets say whether they do.
+      const caps = session.protocolVersion === 'v1' ? { ...raw, supports_sign_and_send_transactions: true } : raw
       log(
         `getCapabilities: max_tx=${caps.max_transactions_per_request ?? '?'} ` +
           `signAndSend=${caps.supports_sign_and_send_transactions ?? '?'} features=${JSON.stringify(caps.features ?? [])}`,
@@ -249,7 +329,7 @@ export function createMwa(deps: MwaDeps) {
     load,
 
     /** Authorize (or reauthorize) in one session and remember the account. */
-    connect: () => session('connect', (wallet) => authorizeIn(wallet)),
+    connect: () => session('connect', (s) => authorizeIn(s)),
 
     /** Forget the authorization locally (no wallet launch). */
     async disconnect() {
@@ -272,6 +352,7 @@ export function createMwa(deps: MwaDeps) {
       const signedForRpc: { index: number; wire: Uint8Array }[] = []
       const outcomes: SendOutcome[] = payloads.map(() => ({}))
 
+      let timeout: WalletTimeoutError | undefined
       const wallet = await session('signAndSend', async (w) => {
         const stored = await authorizeIn(w, expectedAddress)
         const caps = await capabilities(w)
@@ -279,18 +360,20 @@ export function createMwa(deps: MwaDeps) {
           caps.max_transactions_per_request && caps.max_transactions_per_request > 0
             ? caps.max_transactions_per_request
             : payloads.length
-        // MWA 2 wallets always offer it (the library reports true); legacy wallets say so themselves.
         let signAndSendOk = caps.supports_sign_and_send_transactions !== false
         if (!signAndSendOk) log('wallet does not offer signAndSendTransactions: using signTransactions + RPC')
 
         const indices = payloads.map((_, i) => i)
         for (const batch of chunk(indices, max)) {
           if (signAndSendOk) {
-            log(`signAndSendTransactions: ${batch.length} tx (indices ${batch.join(',')})`)
+            log(`batch: indices ${batch.join(',')}`)
             try {
-              const { signatures } = await w.signAndSendTransactions({
-                payloads: batch.map((i) => payloads[i]!),
-              })
+              const { signatures } = await call<{ signatures: string[] }>(
+                w,
+                'sign_and_send_transactions',
+                { payloads: batch.map((i) => payloads[i]!) },
+                { payloads: `${batch.length} transaction(s)` },
+              )
               if (signatures.length !== batch.length) {
                 throw new Error(`wallet returned ${signatures.length} signatures for ${batch.length} transactions`)
               }
@@ -298,8 +381,12 @@ export function createMwa(deps: MwaDeps) {
               log(`signAndSendTransactions OK: ${batch.map((i) => outcomes[i]!.signature).join(', ')}`)
               continue
             } catch (e) {
-              fail('signAndSendTransactions', e)
               const code = errorCode(e)
+              // The wallet may still be checking, signing and sending them: never ask again.
+              if (code === 'ERROR_REQUEST_TIMEOUT') {
+                timeout = new WalletTimeoutError(outcomes)
+                return stored
+              }
               // The session is gone, or the user plainly declined a single transaction: stop here.
               if (SESSION_GONE.has(code) || (code.startsWith('ERROR_NOT_SIGNED') && batch.length === 1)) throw e
               log('falling back to signTransactions + RPC send for this and later batches')
@@ -309,9 +396,19 @@ export function createMwa(deps: MwaDeps) {
           log(`signTransactions: ${batch.length} tx (indices ${batch.join(',')})`)
           let signed: readonly string[]
           try {
-            signed = (await w.signTransactions({ payloads: batch.map((i) => payloads[i]!) })).signed_payloads
+            signed = (
+              await call<{ signed_payloads: string[] }>(
+                w,
+                'sign_transactions',
+                { payloads: batch.map((i) => payloads[i]!) },
+                { payloads: `${batch.length} transaction(s)` },
+              )
+            ).signed_payloads
           } catch (e) {
-            fail('signTransactions', e)
+            if (errorCode(e) === 'ERROR_REQUEST_TIMEOUT') {
+              timeout = new WalletTimeoutError(outcomes)
+              return stored
+            }
             throw e
           }
           if (signed.length !== batch.length) {
@@ -334,6 +431,10 @@ export function createMwa(deps: MwaDeps) {
           fail(`RPC sendTransaction #${index}`, e)
           outcomes[index] = { error: `the network refused it: ${message(e).slice(0, 160)}` }
         }
+      }
+      if (timeout) {
+        log('the wallet timed out: not asking again; the app looks for these transactions on-chain')
+        throw timeout
       }
       return { outcomes, wallet }
     },

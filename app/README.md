@@ -28,16 +28,28 @@ https://narrative-baskets.onrender.com. That is the default URL, and both EAS pr
   2. The server's `POST /swap/build` returns one unsigned transaction per coin. The app shows the summary:
      what you pay, the estimated tokens out with the 1% slippage floor, the price impact, fees and rent,
      and any coin that couldn't be prepared.
-  3. On confirm, **all** transactions go to the wallet in **one** Mobile Wallet Adapter session:
-     `authorize` (reusing the stored auth token; a fresh `authorize` in the same session if the wallet
-     refuses it), then `signAndSendTransactions`, in batches of the wallet's `max_transactions_per_request`.
-     If the wallet can't or won't sign-and-send, the rest are signed with `signTransactions` in the same
-     session and sent through RPC by the app. Every step and error is logged to the Metro console as `[MWA] …`.
-  4. The app polls `POST /swap/status` and shows each swap as confirmed, failed or not sent, with a
+  3. On confirm, the app rebuilds the swaps first. The server compiles them all with one fresh
+     `confirmed` blockhash, fetched after every leg is built, which gives the wallet the most time. If a
+     coin's guaranteed minimum dropped by more than 1% (or the coins changed), the new preview is shown
+     instead.
+  4. **All** transactions go to the wallet in **one** Mobile Wallet Adapter session (raw native session,
+     `lib/mwa-native.ts`):
+     - `authorize` **with** the stored auth token (MWA 2 style, silent: no second connect prompt);
+       only for an MWA 1 wallet that refuses it, legacy `reauthorize`; and only if those fail, a fresh
+       `authorize` in the same session.
+     - `sign_and_send_transactions`, in batches of the wallet's `max_transactions_per_request`. If the
+       wallet can't or won't sign-and-send, the rest are signed with `sign_transactions` in the same
+       session and sent through RPC by the app.
+     - While the wallet checks the swaps, the app says that this can take up to a minute on some phones.
+     - The native module gives each request **90 s** (fixed in the APK). If the wallet hasn't answered
+       by then, the app does **not** ask again. It looks for the swaps on-chain by matching each
+       transaction's message against the wallet's recent transactions, until the blockhash expires
+       (`lastValidBlockHeight`). Anything not found by then is shown as not sent.
+
+     Every step and error is logged to the Metro console as `[MWA] …`.
+  5. The app polls `POST /swap/status` and shows each swap as confirmed, failed or not sent, with a
      Solscan link.
 
-  A quote older than 40 s is rebuilt before signing (transactions expire about 60–90 s after they're
-  built).
 
   Swaps use Jupiter's shared accounts (`shared_accounts_route_v2`, which `/swap/v2/build` picks itself), so
   multi-hop routes open no intermediate token accounts. The rent shown is only for the token account of

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, waitFor } from '@testing-library/react-native'
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react-native'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -19,11 +19,17 @@ const wallet = {
   signAndSendSerialized: vi.fn(async (txs: Uint8Array[]): Promise<{ signature?: string; error?: string }[]> =>
     txs.map((_, i) => ({ signature: `sig${i + 1}` })),
   ),
+  walletName: 'Phantom' as string | undefined,
+  findSent: vi.fn(async (txs: Uint8Array[], _cache: Map<string, Uint8Array | null>) =>
+    txs.map((): string | undefined => undefined),
+  ),
+  blockHeight: vi.fn(async () => 0),
 }
 vi.mock('@/components/wallet-provider', () => ({ useWallet: () => wallet }))
 
 import HomeScreen from '@/app/index'
 import BuyScreen from '@/app/buy/[id]'
+import { WalletTimeoutError } from '@/lib/mwa'
 import BasketScreen from '@/app/basket/[id]'
 
 function withQuery(ui: ReactNode) {
@@ -139,8 +145,13 @@ function swapBuild() {
 beforeEach(() => {
   push.mockReset()
   wallet.signAndSendSerialized.mockClear()
+  wallet.findSent.mockClear()
+  wallet.blockHeight.mockClear()
 })
-afterEach(() => vi.unstubAllGlobals())
+afterEach(async () => {
+  await cleanup()
+  vi.unstubAllGlobals()
+})
 
 describe('Home', () => {
   it('lists buyable themes and the watchlist with reasons', async () => {
@@ -300,24 +311,83 @@ describe('Buy', () => {
     expect(s.getByText('Confirm and sign 2 swaps')).toBeTruthy()
   })
 
-  it('rebuilds a stale quote before signing', async () => {
+  it('rebuilds right before opening the wallet and signs the fresh transactions', async () => {
     let builds = 0
     stubFetch({
       '/swap/build': () => {
         builds++
-        return {
-          ...swapBuild(),
-          builtAt: builds === 1 ? new Date(Date.now() - 60_000).toISOString() : new Date().toISOString(),
-        }
+        const b = swapBuild()
+        return builds === 1 ? b : { ...b, transactions: [Buffer.from([7, 7]).toString('base64'), b.transactions[1]] }
       },
     })
     const s = await render(withQuery(<BuyScreen />))
     await fireEvent.press(s.getByText('Preview'))
     await waitFor(() => expect(s.getByText('Confirm and sign 2 swaps')).toBeTruthy())
     await fireEvent.press(s.getByText('Confirm and sign 2 swaps'))
-    await waitFor(() => expect(s.getByText(/Prices were refreshed/)).toBeTruthy())
+    await waitFor(() => expect(wallet.signAndSendSerialized).toHaveBeenCalledTimes(1))
     expect(builds).toBe(2)
+    expect(Array.from(wallet.signAndSendSerialized.mock.calls[0]![0][0]!)).toEqual([7, 7])
+  })
+
+  it('shows the fresh quote again instead of signing when prices moved', async () => {
+    let builds = 0
+    stubFetch({
+      '/swap/build': () => {
+        builds++
+        const b = swapBuild()
+        return builds === 1 ? b : { ...b, legs: b.legs.map((l) => ({ ...l, minimumOut: 90 })) }
+      },
+    })
+    const s = await render(withQuery(<BuyScreen />))
+    await fireEvent.press(s.getByText('Preview'))
+    await waitFor(() => expect(s.getByText('Confirm and sign 2 swaps')).toBeTruthy())
+    await fireEvent.press(s.getByText('Confirm and sign 2 swaps'))
+    await waitFor(() => expect(s.getByText(/Prices moved since your preview/)).toBeTruthy())
     expect(wallet.signAndSendSerialized).not.toHaveBeenCalled()
+  })
+
+  it('tells the user the wallet is checking the swaps while it waits', async () => {
+    let finish: (v: { signature?: string }[]) => void = () => {}
+    wallet.signAndSendSerialized.mockImplementationOnce(() => new Promise((r) => (finish = r)))
+    stubFetch({ '/swap/build': () => swapBuild(), '/swap/status': () => ({ statuses: [] }) })
+    const s = await render(withQuery(<BuyScreen />))
+    await fireEvent.press(s.getByText('Preview'))
+    await waitFor(() => expect(s.getByText('Confirm and sign 2 swaps')).toBeTruthy())
+    // The press resolves only when the wallet answers, so don't await it yet.
+    const pressed = fireEvent.press(s.getByText('Confirm and sign 2 swaps'))
+    await waitFor(() =>
+      expect(s.getByText(/Phantom is checking your swaps. This can take up to a minute on some phones/)).toBeTruthy(),
+    )
+    await act(async () => finish([{ signature: 'sig1' }, { signature: 'sig2' }]))
+    await pressed
+    await waitFor(() => expect(s.queryByText(/is checking your swaps/)).toBeNull())
+  })
+
+  it('after a wallet timeout, never asks again: finds the sent swaps on-chain, the rest expire', async () => {
+    wallet.signAndSendSerialized.mockImplementationOnce(async () => {
+      throw new WalletTimeoutError([{}, {}])
+    })
+    wallet.findSent.mockImplementation(async (txs) => txs.map((_, i) => (i === 0 ? 'sigA' : undefined)))
+    wallet.blockHeight.mockImplementation(async () => 1_000)
+    const polled: string[][] = []
+    stubFetch({
+      '/swap/build': () => ({ ...swapBuild(), lastValidBlockHeight: 999 }),
+      '/swap/status': (_u, init) => {
+        polled.push(JSON.parse(String(init?.body)).signatures)
+        return { statuses: [{ signature: 'sigA', state: 'confirmed', err: null }] }
+      },
+    })
+    const s = await render(withQuery(<BuyScreen />))
+    await fireEvent.press(s.getByText('Preview'))
+    await waitFor(() => expect(s.getByText('Confirm and sign 2 swaps')).toBeTruthy())
+    await fireEvent.press(s.getByText('Confirm and sign 2 swaps'))
+    await waitFor(() => expect(s.getByText(/looking for them on-chain/)).toBeTruthy())
+    await waitFor(() => expect(s.getByText(/didn't send it before it expired/)).toBeTruthy(), { timeout: 5000 })
+    expect(s.getByText('✓ Confirmed')).toBeTruthy()
+    expect(polled[0]).toEqual(['sigA'])
+    expect(wallet.signAndSendSerialized).toHaveBeenCalledTimes(1)
+    wallet.findSent.mockReset()
+    wallet.blockHeight.mockReset()
   })
 
   it('needs a connected wallet', async () => {

@@ -260,6 +260,8 @@ export interface WalletChain {
   /** Whether each account exists, same order. */
   exists(addresses: string[]): Promise<boolean[]>;
   signatureStatuses(signatures: string[]): Promise<SignatureStatus[]>;
+  /** The latest blockhash at "confirmed" commitment and the last block height it is valid for. */
+  latestBlockhash(): Promise<{ blockhash: string; lastValidBlockHeight: number }>;
 }
 
 export interface PriceSource {

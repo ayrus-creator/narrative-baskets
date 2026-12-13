@@ -20,6 +20,7 @@ const FIXTURE_TAKER = "CuHtFmN4WvZBRu4dAMoBNZ4i3uASwxMun85nUyy2Ka9Q";
 const USDC = config.usdcMint;
 const SOL = config.swap.solMint;
 const ATA_PROGRAM = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL";
+const FRESH_BLOCKHASH = new PublicKey(createHash("sha256").update("fresh-blockhash").digest()).toBase58();
 
 const d = fixtureDeps("solana-meme-coins");
 const CATEGORY = "solana-meme-coins";
@@ -29,6 +30,7 @@ beforeAll(async () => {
 });
 
 interface MockOpts {
+  blockhashFails?: boolean;
   usdcRaw?: bigint;
   lamports?: bigint;
   /** Mints whose Jupiter build throws. */
@@ -84,6 +86,10 @@ function mockDeps(o: MockOpts = {}) {
         existsCalls++;
         const tables = Object.keys(FIXTURE.addressesByLookupTableAddress)
         return addrs.map((a) => (tables.includes(a) ? !(o.missingTables?.(a, existsCalls) ?? false) : (o.existing?.(a) ?? false)));
+      },
+      async latestBlockhash() {
+        if (o.blockhashFails) throw new Error("rpc down");
+        return { blockhash: FRESH_BLOCKHASH, lastValidBlockHeight: 400_000_150 };
       },
       async signatureStatuses(sigs): Promise<SignatureStatus[]> {
         return sigs.map((signature, i) => ({ signature, confirmationStatus: i === 0 ? "confirmed" : i === 1 ? null : "processed", err: i === 2 ? { InstructionError: [3, { Custom: 1 }] } : null }));
@@ -146,7 +152,8 @@ describe("buildSwaps (mocked Jupiter /build and RPC)", () => {
     expect(tx.message.staticAccountKeys[0]!.toBase58()).toBe(USER);
     expect(tx.signatures).toHaveLength(1);
     expect(tx.signatures[0]!.every((b) => b === 0)).toBe(true);
-    expect(tx.message.recentBlockhash).toBe(new PublicKey(Uint8Array.from(FIXTURE.blockhashWithMetadata.blockhash)).toBase58());
+    // The freshest "confirmed" blockhash, fetched after every leg was built, not Jupiter's.
+    expect(tx.message.recentBlockhash).toBe(FRESH_BLOCKHASH);
     expect(tx.message).toBeInstanceOf(MessageV0);
     expect((tx.message as MessageV0).addressTableLookups.length).toBeGreaterThan(0);
     expect(tx.serialize().length).toBeLessThanOrEqual(1232);
@@ -160,7 +167,7 @@ describe("buildSwaps (mocked Jupiter /build and RPC)", () => {
     expect(leg.priorityFeeLamports).toBe(144);
     // Simulation ran with the 1.4M ceiling.
     expect(Buffer.from(m.simulated[0]!.message.compiledInstructions[0]!.data)).toEqual(Buffer.from(ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }).data));
-    expect(r.lastValidBlockHeight).toBe(FIXTURE.blockhashWithMetadata.lastValidBlockHeight);
+    expect(r.lastValidBlockHeight).toBe(400_000_150);
   });
 
   it("uses Jupiter's shared accounts: the only account created is the output token's", async () => {
@@ -173,6 +180,13 @@ describe("buildSwaps (mocked Jupiter /build and RPC)", () => {
     // A plain `route` instruction (sha256("global:route")[0..8]) is flagged.
     const plain = { ...FIXTURE, swapInstruction: { ...FIXTURE.swapInstruction, data: Buffer.from("e517cb977ae3ad2a", "hex").toString("base64") } };
     expect(usesSharedAccounts(plain)).toBe(false);
+  });
+
+  it("keeps Jupiter's blockhash if the fresh one can't be fetched", async () => {
+    const r = await buildSwaps(mockDeps({ blockhashFails: true }).deps, basket, "t", req());
+    const tx = VersionedTransaction.deserialize(Buffer.from(r.transactions[0]!, "base64"));
+    expect(tx.message.recentBlockhash).toBe(new PublicKey(Uint8Array.from(FIXTURE.blockhashWithMetadata.blockhash)).toBase58());
+    expect(r.lastValidBlockHeight).toBe(FIXTURE.blockhashWithMetadata.lastValidBlockHeight);
   });
 
   it("parses the compute-unit price from Jupiter's compute-budget instruction", () => {

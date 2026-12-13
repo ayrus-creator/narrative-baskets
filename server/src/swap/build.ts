@@ -146,7 +146,7 @@ export function computeUnitPrice(ixs: JupiterInstruction[]): number {
  * limit (Jupiter's /build returns the price but not the limit). The tip instruction is left out:
  * it is only for Jupiter's /submit.
  */
-export function compileSwap(b: JupiterBuild, payer: string, computeUnitLimit: number): VersionedTransaction {
+export function compileSwap(b: JupiterBuild, payer: string, computeUnitLimit: number, blockhash?: string): VersionedTransaction {
   const instructions = [
     ComputeBudgetProgram.setComputeUnitLimit({ units: computeUnitLimit }),
     ...b.computeBudgetInstructions.map(toIx),
@@ -163,7 +163,7 @@ export function compileSwap(b: JupiterBuild, payer: string, computeUnitLimit: nu
       }),
   );
   // The blockhash comes as 32 raw bytes; base58 them (PublicKey does the same encoding).
-  const recentBlockhash = new PublicKey(Uint8Array.from(b.blockhashWithMetadata.blockhash)).toBase58() as string as Blockhash;
+  const recentBlockhash = (blockhash ?? new PublicKey(Uint8Array.from(b.blockhashWithMetadata.blockhash)).toBase58()) as string as Blockhash;
   const message = new TransactionMessage({ payerKey: new PublicKey(payer), recentBlockhash, instructions }).compileToV0Message(lookupTables);
   return new VersionedTransaction(message);
 }
@@ -266,6 +266,7 @@ export async function buildSwaps(deps: SwapDeps, basket: BasketResult, snapshotU
   }
 
   const legs: SwapLeg[] = [];
+  const builds: (JupiterBuild | null)[] = [];
   const newAccounts: { address: string; mint: string }[][] = [];
   for (const { t, usd, raw } of legsIn) {
     const leg: SwapLeg = {
@@ -283,6 +284,7 @@ export async function buildSwaps(deps: SwapDeps, basket: BasketResult, snapshotU
       status: "failed",
     };
     legs.push(leg);
+    builds.push(null);
     newAccounts.push([]);
     if (raw <= 0n) {
       leg.error = "amount too small for this coin's share";
@@ -303,6 +305,7 @@ export async function buildSwaps(deps: SwapDeps, basket: BasketResult, snapshotU
     leg.sharedAccounts = usesSharedAccounts(b);
     leg.lastValidBlockHeight = b.blockhashWithMetadata.lastValidBlockHeight;
     newAccounts[newAccounts.length - 1] = createdTokenAccounts(b);
+    builds[builds.length - 1] = b;
 
     try {
       const sim = await deps.chain.simulate(b64(compileSwap(b, req.userPublicKey, C.maxComputeUnits)));
@@ -323,6 +326,22 @@ export async function buildSwaps(deps: SwapDeps, basket: BasketResult, snapshotU
       leg.status = "ready";
     } catch (e) {
       leg.error = `could not prepare the transaction: ${errText(e).slice(0, 200)}`;
+    }
+  }
+
+  // The freshest blockhash, fetched once after every leg is built and simulated (Jupiter's own blockhash is
+  // as old as the leg's /build call, and the legs are built one after another under Jupiter's rate limit).
+  // Every transaction then expires at the same block height, as late as possible.
+  if (legs.some((l) => l.status === "ready")) {
+    try {
+      const fresh = await deps.chain.latestBlockhash();
+      legs.forEach((l, i) => {
+        if (l.status !== "ready") return;
+        l.transaction = b64(compileSwap(builds[i]!, req.userPublicKey, l.computeUnitLimit!, fresh.blockhash));
+        l.lastValidBlockHeight = fresh.lastValidBlockHeight;
+      });
+    } catch {
+      // Keep Jupiter's blockhashes: still valid, just older.
     }
   }
 

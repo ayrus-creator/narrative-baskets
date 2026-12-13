@@ -1,10 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
-import { transact } from '@solana-mobile/mobile-wallet-adapter-protocol'
-import { Address, Base64EncodedWireTransaction } from '@solana/kit'
+import { Address, Base64EncodedWireTransaction, Signature } from '@solana/kit'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createDefaultClient, SolanaCluster } from '@wallet-ui/react-native-kit'
+import { toUint8Array } from 'js-base64'
 import { createContext, PropsWithChildren, useContext, useMemo } from 'react'
-import { createMwa, MwaIdentity, MwaTransact, SendOutcome, StoredWallet } from '@/lib/mwa'
+import { ChainLookup, findSent } from '@/lib/find-sent'
+import { createMwa, MwaIdentity, SendOutcome, StoredWallet, walletName } from '@/lib/mwa'
+import { nativeOpenSession } from '@/lib/mwa-native'
 
 export interface WalletAccount {
   address: Address
@@ -21,6 +23,15 @@ export interface WalletContextValue {
    * (signAndSendTransactions, or signTransactions + RPC as a fallback). One outcome per transaction, in order.
    */
   signAndSendSerialized: (transactions: Uint8Array[]) => Promise<SendOutcome[]>
+  /** The connected wallet's name ("Phantom"), when it can be told from what it reported. */
+  walletName?: string
+  /**
+   * For each unsigned transaction, the signature it landed with, if it's on-chain (used after the
+   * wallet timed out). Pass the same `cache` across polls.
+   */
+  findSent: (transactions: Uint8Array[], cache: Map<string, Uint8Array | null>) => Promise<(string | undefined)[]>
+  /** Current block height ("confirmed"). */
+  blockHeight: () => Promise<number>
 }
 
 const WalletContext = createContext<WalletContextValue>({} as WalletContextValue)
@@ -39,10 +50,33 @@ export function WalletProvider({
   const queryClient = useQueryClient()
   const queryKey = useMemo(() => ['mwa-wallet', chain], [chain])
 
+  const rpc = useMemo(() => createDefaultClient(cluster).rpc, [cluster])
+  const chainLookup = useMemo<ChainLookup>(
+    () => ({
+      async recentSignatures(owner) {
+        const r = await rpc.getSignaturesForAddress(owner as Address, { limit: 20, commitment: 'confirmed' }).send()
+        return r.map((x) => x.signature)
+      },
+      async transactionWire(signature) {
+        const tx = await rpc
+          .getTransaction(signature as Signature, {
+            encoding: 'base64',
+            maxSupportedTransactionVersion: 0,
+            commitment: 'confirmed',
+          })
+          .send()
+        return tx ? toUint8Array(tx.transaction[0]) : null
+      },
+      async blockHeight() {
+        return Number(await rpc.getBlockHeight({ commitment: 'confirmed' }).send())
+      },
+    }),
+    [rpc],
+  )
+
   const mwa = useMemo(() => {
-    const rpc = createDefaultClient(cluster).rpc
     return createMwa({
-      transact: transact as unknown as MwaTransact,
+      openSession: nativeOpenSession,
       store: AsyncStorage,
       chain,
       identity,
@@ -55,7 +89,7 @@ export function WalletProvider({
           })
           .send(),
     })
-  }, [chain, cluster, identity])
+  }, [chain, identity, rpc])
 
   const { data: stored } = useQuery({ queryKey, queryFn: () => mwa.load() })
 
@@ -79,6 +113,10 @@ export function WalletProvider({
         await mwa.disconnect()
         await remember(null)
       },
+      walletName: walletName(stored?.walletUriBase),
+      findSent: (transactions, cache) =>
+        account ? findSent(chainLookup, account.address, transactions, cache) : Promise.resolve([]),
+      blockHeight: () => chainLookup.blockHeight(),
       async signAndSendSerialized(transactions) {
         if (!account) throw new Error('Connect a wallet first')
         try {
@@ -89,7 +127,7 @@ export function WalletProvider({
         }
       },
     }
-  }, [stored, chain, mwa, queryClient, queryKey])
+  }, [stored, chain, mwa, chainLookup, queryClient, queryKey])
 
   return <WalletContext.Provider value={value}>{children}</WalletContext.Provider>
 }

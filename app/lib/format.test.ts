@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { SwapLeg } from '@/lib/api'
+import type { SwapBuild, SwapLeg } from '@/lib/api'
 import {
   base64ToBytes,
   costPct,
@@ -7,6 +7,7 @@ import {
   legResults,
   parseAmount,
   rejectionReasons,
+  sameDeal,
   settled,
   solscanTx,
   timeAgo,
@@ -110,5 +111,38 @@ describe('legResults', () => {
       state: 'not_sent',
       reason: 'the wallet did not return a signature',
     })
+  })
+})
+
+describe('legResults while searching on-chain', () => {
+  it('shows unfound swaps as searching (not settled), and send errors as not sent', () => {
+    const legs = [leg('WIF', 'ready'), leg('BONK', 'ready'), leg('POPCAT', 'ready')]
+    const r = legResults(legs, ['s1', '', ''], [], [undefined, undefined, 'expired'], true)
+    expect(r.map((x) => x.state)).toEqual(['pending', 'searching', 'not_sent'])
+    expect(r.map(settled)).toEqual([false, false, true])
+  })
+})
+
+describe('sameDeal', () => {
+  const build = (legs: SwapLeg[], amountUsd = 5) =>
+    ({ legs, input: { asset: 'USDC', mint: 'm', amountUsd, amount: amountUsd, priceUsd: 1 } }) as unknown as SwapBuild
+  const a = build([leg('WIF', 'ready'), leg('BONK', 'failed'), leg('POPCAT', 'ready')])
+
+  it('goes straight to the wallet when the same coins are ready and minimums held within 1%', () => {
+    const fresh = build([
+      { ...leg('WIF', 'ready'), minimumOut: 9.81 },
+      leg('BONK', 'failed'),
+      { ...leg('POPCAT', 'ready'), minimumOut: 12 },
+    ])
+    expect(sameDeal(a, fresh)).toBe(true)
+  })
+
+  it('asks again when a minimum dropped more than 1%, the coins changed, or the amount changed', () => {
+    expect(
+      sameDeal(a, build([{ ...leg('WIF', 'ready'), minimumOut: 9.7 }, leg('BONK', 'failed'), leg('POPCAT', 'ready')])),
+    ).toBe(false)
+    expect(sameDeal(a, build([leg('WIF', 'ready'), leg('BONK', 'ready'), leg('POPCAT', 'ready')]))).toBe(false)
+    expect(sameDeal(a, build([leg('WIF', 'ready'), leg('POPCAT', 'failed')]))).toBe(false)
+    expect(sameDeal(a, build(a.legs, 6))).toBe(false)
   })
 })

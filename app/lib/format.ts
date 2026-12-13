@@ -1,5 +1,5 @@
 import { toUint8Array } from 'js-base64'
-import type { BasketToken, CheckResult, RejectedToken, RiskLevel, SwapLeg, SwapStatus } from '@/lib/api'
+import type { BasketToken, CheckResult, RejectedToken, RiskLevel, SwapBuild, SwapLeg, SwapStatus } from '@/lib/api'
 
 export const pct = (f: number | null | undefined, digits = 1) => (f == null ? '–' : `${(f * 100).toFixed(digits)}%`)
 
@@ -59,6 +59,8 @@ export const stageLabel: Record<RejectedToken['stage'], string> = {
 
 export type LegResult =
   | { leg: SwapLeg; state: 'not_sent'; reason: string }
+  /** The wallet timed out; the app is looking for this transaction on-chain. */
+  | { leg: SwapLeg; state: 'searching' }
   | { leg: SwapLeg; state: SwapStatus['state']; signature: string; error?: string }
 
 /**
@@ -70,13 +72,17 @@ export function legResults(
   signatures: string[],
   statuses: SwapStatus[],
   sendErrors: (string | undefined)[] = [],
+  searching = false,
 ): LegResult[] {
   let i = 0
   return legs.map((leg) => {
     if (leg.status !== 'ready') return { leg, state: 'not_sent', reason: leg.error ?? 'could not be prepared' }
     const k = i++
     const signature = signatures[k]
-    if (!signature) return { leg, state: 'not_sent', reason: sendErrors[k] ?? 'the wallet did not return a signature' }
+    if (!signature) {
+      if (searching && !sendErrors[k]) return { leg, state: 'searching' }
+      return { leg, state: 'not_sent', reason: sendErrors[k] ?? 'the wallet did not return a signature' }
+    }
     const st = statuses.find((s) => s.signature === signature)
     return { leg, signature, state: st?.state ?? 'pending', ...(st?.err ? { error: errorText(st.err) } : {}) }
   })
@@ -93,6 +99,23 @@ export function errorText(err: unknown): string {
   if (/"Custom":6001\b/.test(s))
     return 'Price moved more than 1% (slippage), so nothing was bought; only the network fee was paid.'
   return `Failed on-chain: ${s.slice(0, 120)}`
+}
+
+/**
+ * Whether a rebuilt quote can go straight to the wallet without showing the preview again: the same
+ * coins are ready, in the same order, and no coin's guaranteed minimum dropped by more than 1%.
+ */
+export function sameDeal(previewed: SwapBuild, fresh: SwapBuild): boolean {
+  const ready = (b: SwapBuild) => b.legs.filter((l) => l.status === 'ready')
+  const a = ready(previewed)
+  const b = ready(fresh)
+  if (a.length !== b.length || a.some((l, i) => l.coinId !== b[i]!.coinId)) return false
+  if (fresh.input.asset !== previewed.input.asset || fresh.input.amountUsd !== previewed.input.amountUsd) return false
+  return a.every((l, i) => {
+    const before = l.minimumOut
+    const after = b[i]!.minimumOut
+    return before == null || after == null || after >= before * 0.99
+  })
 }
 
 /** Validate the amount typed on the buy screen. */

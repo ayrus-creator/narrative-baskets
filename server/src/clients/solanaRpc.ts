@@ -131,6 +131,11 @@ export class SolanaRpcClient implements ChainSource, WalletChain {
 
   // --- Wallet reads (uncached: balances and statuses must be current) ---
 
+  async latestBlockhash(): Promise<{ blockhash: string; lastValidBlockHeight: number }> {
+    const r = await this.call<{ value: { blockhash: string; lastValidBlockHeight: number } }>("getLatestBlockhash", [{ commitment: "confirmed" }]);
+    return r.value;
+  }
+
   async simulate(txBase64: string): Promise<SimulationResult> {
     const r = await this.call<{ value: { err: unknown; logs: string[] | null; unitsConsumed?: number } }>("simulateTransaction", [
       txBase64,

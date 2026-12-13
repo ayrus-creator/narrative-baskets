@@ -1,5 +1,5 @@
 import { Stack, useLocalSearchParams } from 'expo-router'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Linking, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import { useWallet } from '@/components/wallet-provider'
 import { Banner, Button, Card, Muted, SectionTitle, colors, styles } from '@/components/ui'
@@ -11,22 +11,25 @@ import {
   costPct,
   legResults,
   parseAmount,
+  sameDeal,
   settled,
   solscanAccount,
   solscanTx,
   usd,
 } from '@/lib/format'
-import { describeMwaError } from '@/lib/mwa'
+import { describeMwaError, WalletTimeoutError } from '@/lib/mwa'
 
-/** Transactions expire ~60-90 s after the server builds them; rebuild before signing if older than this. */
-const MAX_BUILD_AGE_MS = 40_000
 const POLL_MS = 2_500
 const POLL_FOR_MS = 90_000
+/** After a wallet timeout: look for the swaps on-chain until their blockhash expires, at most this long. */
+const SEARCH_FOR_MS = 180_000
 
 type Phase =
   | { kind: 'form' }
   | { kind: 'building' }
   | { kind: 'preview'; build: SwapBuild; refreshed?: boolean }
+  /** Rebuilding right before the wallet opens, for the freshest blockhash and prices. */
+  | { kind: 'refreshing'; build: SwapBuild }
   | { kind: 'signing'; build: SwapBuild }
   | {
       kind: 'sent'
@@ -37,6 +40,9 @@ type Phase =
       statuses: SwapStatus[]
       done: boolean
       sentAt: number
+      /** The wallet timed out: still looking on-chain for the swaps it may have sent anyway. */
+      searching?: boolean
+      timedOut?: boolean
     }
 
 export default function BuyScreen() {
@@ -70,15 +76,20 @@ export default function BuyScreen() {
     setPhase(b ? { kind: 'preview', build: b } : { kind: 'form' })
   }
 
-  async function confirm(b: SwapBuild) {
-    // Stale transactions would expire in the wallet: rebuild and ask again.
-    if (Date.now() - Date.parse(b.builtAt) > MAX_BUILD_AGE_MS) {
-      setPhase({ kind: 'building' })
-      const fresh = await build()
-      setPhase(fresh ? { kind: 'preview', build: fresh, refreshed: true } : { kind: 'form' })
+  async function confirm(previewed: SwapBuild) {
+    setError(null)
+    // Rebuild immediately before opening the wallet: the server compiles every swap with the freshest
+    // "confirmed" blockhash, so the wallet gets the longest possible time (slow phones need ~1 min).
+    setPhase({ kind: 'refreshing', build: previewed })
+    const b = await build()
+    if (!b) {
+      setPhase({ kind: 'preview', build: previewed })
       return
     }
-    setError(null)
+    if (!sameDeal(previewed, b)) {
+      setPhase({ kind: 'preview', build: b, refreshed: true })
+      return
+    }
     setPhase({ kind: 'signing', build: b })
     try {
       // ONE Mobile Wallet Adapter session for every swap (batched to the wallet's limit inside it).
@@ -87,6 +98,21 @@ export default function BuyScreen() {
       const sendErrors = outcomes.map((o) => o.error)
       setPhase({ kind: 'sent', build: b, signatures, sendErrors, statuses: [], done: false, sentAt: Date.now() })
     } catch (e) {
+      if (e instanceof WalletTimeoutError) {
+        // The wallet may still send them: never ask again, find them on-chain instead.
+        setPhase({
+          kind: 'sent',
+          build: b,
+          signatures: e.outcomes.map((o) => o.signature ?? ''),
+          sendErrors: e.outcomes.map((o) => o.error),
+          statuses: [],
+          done: false,
+          sentAt: Date.now(),
+          searching: true,
+          timedOut: true,
+        })
+        return
+      }
       setError(
         `The wallet didn't complete the request: ${describeMwaError(e)} ` +
           `If some swaps were sent, they show in your wallet's activity.`,
@@ -122,11 +148,12 @@ export default function BuyScreen() {
           />
         ) : null}
 
-        {phase.kind === 'preview' || phase.kind === 'signing' ? (
+        {phase.kind === 'preview' || phase.kind === 'refreshing' || phase.kind === 'signing' ? (
           <Preview
             build={phase.build}
             refreshed={phase.kind === 'preview' && phase.refreshed}
-            signing={phase.kind === 'signing'}
+            busy={phase.kind === 'preview' ? null : phase.kind}
+            walletName={wallet.walletName}
             onConfirm={() => confirm(phase.build)}
             onCancel={() => setPhase({ kind: 'form' })}
           />
@@ -193,13 +220,15 @@ function AmountForm(p: {
 function Preview({
   build,
   refreshed,
-  signing,
+  busy,
+  walletName,
   onConfirm,
   onCancel,
 }: {
   build: SwapBuild
   refreshed?: boolean
-  signing: boolean
+  busy: 'refreshing' | 'signing' | null
+  walletName?: string
   onConfirm: () => void
   onCancel: () => void
 }) {
@@ -208,7 +237,7 @@ function Preview({
     <>
       {refreshed ? (
         <Banner kind="info">
-          Prices were refreshed because the last quote was getting old. Check the numbers and confirm again.
+          Prices moved since your preview, so here is a fresh quote. Check the numbers and confirm again.
         </Banner>
       ) : null}
       {build.warnings.map((w, i) => (
@@ -252,42 +281,90 @@ function Preview({
           )}
         </Card>
       ))}
+      {busy === 'signing' ? (
+        <Banner kind="info">
+          {walletName ?? 'Your wallet'} is checking your swaps. This can take up to a minute on some phones: keep it
+          open, and approve when it asks.
+        </Banner>
+      ) : null}
       <Button
-        title={signing ? 'Waiting for your wallet…' : `Confirm and sign ${t.readyLegs} swaps`}
+        title={
+          busy === 'refreshing'
+            ? 'Getting a fresh quote…'
+            : busy === 'signing'
+              ? `Waiting for ${walletName ?? 'your wallet'}…`
+              : `Confirm and sign ${t.readyLegs} swaps`
+        }
         onPress={onConfirm}
-        loading={signing}
+        loading={!!busy}
       />
-      <Button title="Back" variant="secondary" onPress={onCancel} disabled={signing} />
+      <Button title="Back" variant="secondary" onPress={onCancel} disabled={!!busy} />
     </>
   )
 }
 
 function Results({ phase, setPhase }: { phase: Extract<Phase, { kind: 'sent' }>; setPhase: (p: Phase) => void }) {
+  const wallet = useWallet()
   const { build, signatures, sendErrors, statuses } = phase
-  const results = legResults(build.legs, signatures, statuses, sendErrors)
+  const results = legResults(build.legs, signatures, statuses, sendErrors, phase.searching)
   const allSettled = results.every(settled)
+  const lookupCache = useRef(new Map<string, Uint8Array | null>())
 
   useEffect(() => {
     if (phase.done) return
+    let running = false
     const timer = setInterval(async () => {
+      if (running) return
+      running = true
       try {
-        const sent = signatures.filter(Boolean)
+        let sigs = signatures
+        let errors = sendErrors
+        let searching = !!phase.searching
+        if (searching) {
+          const missing = sigs.map((s, i) => (!s && !errors[i] ? i : -1)).filter((i) => i >= 0)
+          // Read the height first: anything not found after it passed lastValidBlockHeight never landed.
+          const height = await wallet.blockHeight()
+          const found = await wallet.findSent(
+            missing.map((i) => base64ToBytes(build.transactions[i]!)),
+            lookupCache.current,
+          )
+          sigs = sigs.map((s, i) => (missing.includes(i) ? (found[missing.indexOf(i)] ?? '') : s))
+          const still = missing.filter((i) => !sigs[i])
+          const expired =
+            (build.lastValidBlockHeight != null && height > build.lastValidBlockHeight) ||
+            Date.now() - phase.sentAt > SEARCH_FOR_MS
+          if (still.length === 0) searching = false
+          else if (expired) {
+            errors = errors.map((e, i) => (still.includes(i) ? "your wallet didn't send it before it expired" : e))
+            searching = false
+          }
+        }
+        const sent = sigs.filter(Boolean)
         const r = sent.length ? await api.swapStatus(sent) : { statuses: [] }
-        const next = legResults(build.legs, signatures, r.statuses, sendErrors)
-        const done = next.every(settled) || Date.now() - phase.sentAt > POLL_FOR_MS
-        setPhase({ ...phase, statuses: r.statuses, done })
+        const next = legResults(build.legs, sigs, r.statuses, errors, searching)
+        const limit = phase.timedOut ? SEARCH_FOR_MS + POLL_FOR_MS : POLL_FOR_MS
+        const done = !searching && (next.every(settled) || Date.now() - phase.sentAt > limit)
+        setPhase({ ...phase, signatures: sigs, sendErrors: errors, searching, statuses: r.statuses, done })
       } catch {
-        // Keep polling; a transient server error shouldn't end tracking.
+        // Keep polling; a transient error shouldn't end tracking.
+      } finally {
+        running = false
       }
     }, POLL_MS)
     return () => clearInterval(timer)
-  }, [phase, signatures, sendErrors, build.legs, setPhase])
+  }, [phase, signatures, sendErrors, build, setPhase, wallet])
 
   const ok = results.filter((r) => r.state === 'confirmed').length
   const failed = results.filter((r) => r.state === 'failed' || r.state === 'not_sent').length
 
   return (
     <>
+      {phase.searching ? (
+        <Banner kind="warn">
+          Your wallet took longer than 90 seconds to answer, so the app stopped waiting. It may still send the swaps:
+          looking for them on-chain…
+        </Banner>
+      ) : null}
       {allSettled ? (
         failed ? (
           <Banner kind="danger">
@@ -296,7 +373,7 @@ function Results({ phase, setPhase }: { phase: Extract<Phase, { kind: 'sent' }>;
         ) : (
           <Banner kind="success">All {ok} swaps confirmed.</Banner>
         )
-      ) : phase.done ? (
+      ) : phase.searching ? null : phase.done ? (
         <Banner kind="warn">Some swaps haven’t confirmed yet. Check them on Solscan.</Banner>
       ) : (
         <Banner kind="info">Sent. Waiting for confirmations…</Banner>
@@ -322,7 +399,9 @@ function Results({ phase, setPhase }: { phase: Extract<Phase, { kind: 'sent' }>;
                   ? '✗ Failed'
                   : r.state === 'not_sent'
                     ? '✗ Not sent'
-                    : '… Pending'}
+                    : r.state === 'searching'
+                      ? '… Looking on-chain'
+                      : '… Pending'}
             </Text>
           </View>
           {r.state === 'not_sent' ? <Text style={{ color: colors.danger }}>{r.reason}</Text> : null}

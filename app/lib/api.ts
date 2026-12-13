@@ -112,6 +112,8 @@ export interface SwapLeg {
 export interface SwapBuild {
   categoryId: string
   builtAt: string
+  /** Block height after which the transactions can no longer land (one fresh blockhash for all). */
+  lastValidBlockHeight?: number | null
   userPublicKey: string
   input: { asset: 'USDC' | 'SOL'; mint: string; amountUsd: number; amount: number; priceUsd: number }
   slippageBps: number
