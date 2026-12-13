@@ -41,7 +41,7 @@ for (const [reason, ids] of [...byReason.entries()].sort((a, b) => b[1].length -
 
 console.log(
   `\nOverall market 7d: ${signedPct(r.marketChange7d)} | ${r.categoriesScanned} categories, ${r.excluded.length} blocklisted, ${r.eligibleCount} eligible | ` +
-    `${r.narratives.length} basketable (${r.duplicateCount} duplicate), ${r.hotNoSafeBasket.length} hot_no_safe_basket, ${r.omittedCount} omitted\n`,
+    `${r.narratives.length} basketable (${r.duplicateCount} duplicate), ${r.hotNoSafeBasket.length} hot_no_safe_basket, ${r.watchlist.length} watchlist, ${r.omittedCount} omitted\n`,
 );
 const shown = r.narratives.filter((n) => showAll || !n.duplicate_of);
 const basketStr = (n: NarrativeSummary) => (n.basket ? n.basket.tokens.map((t) => `${t.symbol} ${(t.weight * 100).toFixed(0)}`).join(", ") : "—");
@@ -68,6 +68,13 @@ console.log(
   table(
     ["Category", "Heat", "Score", "Sol 7d", "Rel", "Breadth", "Vol trend", "One-coin", "Passed", "Failed", "Top failure reasons"],
     r.hotNoSafeBasket.map((n) => [n.id, ...heatCols(n), String(n.gates.passed), String(n.gates.failed), reasons(n)]),
+  ),
+);
+console.log(`\nWATCHLIST (2-3 tokens pass every non-quote gate; a basket needs ${r.watchlist[0]?.needed ?? 4}; not buyable)`);
+console.log(
+  table(
+    ["Category", "Heat", "Score", "Passing", "Passed/needed", "Top failure reasons of the others"],
+    r.watchlist.map((n) => [n.id, n.heat.label, n.heat.score.toFixed(2), (n.passingTokens ?? []).join(", "), `${n.gates.passed}/${n.needed}`, reasons(n)]),
   ),
 );
 console.error(`\n(${deps.cg.requestCount} CoinGecko requests, ${deps.rpc.requestCount} Solana RPC requests; the rest came from cache)`);

@@ -1,0 +1,99 @@
+import { toUint8Array } from 'js-base64'
+import type { BasketToken, CheckResult, RejectedToken, RiskLevel, SwapLeg, SwapStatus } from '@/lib/api'
+
+export const pct = (f: number | null | undefined, digits = 1) => (f == null ? '–' : `${(f * 100).toFixed(digits)}%`)
+
+/** Small costs need more precision: 0.27%, <0.01%. */
+export const costPct = (f: number | null | undefined) => {
+  if (f == null) return '–'
+  const v = Math.max(0, f)
+  if (v > 0 && v < 0.0001) return '<0.01%'
+  return `${+(v * 100).toFixed(2)}%`
+}
+
+export const usd = (n: number) => (n >= 100 ? `$${Math.round(n).toLocaleString('en-US')}` : `$${n.toFixed(2)}`)
+
+/** Up to 6 significant digits, no exponent. */
+export const amount = (n: number | null | undefined) => {
+  if (n == null) return '–'
+  if (n >= 1000) return Math.round(n).toLocaleString('en-US')
+  return String(+n.toPrecision(6))
+}
+
+export const riskLabel: Record<RiskLevel, string> = {
+  LOW: 'Low risk',
+  MODERATE: 'Moderate risk',
+  HIGH: 'High risk',
+  VERY_HIGH: 'Very high risk',
+}
+
+export const shortAddress = (a: string) => (a.length > 10 ? `${a.slice(0, 4)}…${a.slice(-4)}` : a)
+
+export const solscanTx = (signature: string) => `https://solscan.io/tx/${signature}`
+export const solscanAccount = (address: string) => `https://solscan.io/account/${address}`
+
+/** "just now", "5 min ago", "2 h ago", "3 d ago". */
+export function timeAgo(iso: string, now = Date.now()): string {
+  const s = Math.max(0, Math.round((now - Date.parse(iso)) / 1000))
+  if (s < 60) return 'just now'
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`
+  if (s < 86_400) return `${Math.floor(s / 3600)} h ago`
+  return `${Math.floor(s / 86_400)} d ago`
+}
+
+/** Selling cost of a basket coin now: Jupiter's price impact on the position. */
+export const sellCost = (t: BasketToken) => t.exit.quote.priceImpact
+
+/** For a rejected coin: only the sentences that explain the rejection (failed checks and the stage note). */
+export function rejectionReasons(r: Pick<RejectedToken, 'checks' | 'plain'>): string[] {
+  const out = r.plain.filter((_, i) => i >= r.checks.length || (r.checks[i] as CheckResult).status === 'fail')
+  return out.length ? out : r.plain
+}
+
+export const stageLabel: Record<RejectedToken['stage'], string> = {
+  safety: 'Failed a safety check',
+  history: 'Too little price history',
+  exit: 'Too costly to sell',
+  not_selected: 'Passed, not picked',
+}
+
+export type LegResult =
+  | { leg: SwapLeg; state: 'not_sent'; reason: string }
+  | { leg: SwapLeg; state: SwapStatus['state']; signature: string; error?: string }
+
+/** Pair each built leg with its signature (ready legs, in order) and on-chain status. */
+export function legResults(legs: SwapLeg[], signatures: string[], statuses: SwapStatus[]): LegResult[] {
+  let i = 0
+  return legs.map((leg) => {
+    if (leg.status !== 'ready') return { leg, state: 'not_sent', reason: leg.error ?? 'could not be prepared' }
+    const signature = signatures[i++]
+    if (!signature) return { leg, state: 'not_sent', reason: 'the wallet did not return a signature' }
+    const st = statuses.find((s) => s.signature === signature)
+    return { leg, signature, state: st?.state ?? 'pending', ...(st?.err ? { error: errorText(st.err) } : {}) }
+  })
+}
+
+export const settled = (r: LegResult) => r.state === 'confirmed' || r.state === 'failed' || r.state === 'not_sent'
+
+/**
+ * Turn an on-chain error object into a short sentence. Custom error 6001 is Jupiter's
+ * SlippageToleranceExceeded (from the Jupiter program's on-chain IDL).
+ */
+export function errorText(err: unknown): string {
+  const s = typeof err === 'string' ? err : JSON.stringify(err)
+  if (/"Custom":6001\b/.test(s))
+    return 'Price moved more than 1% (slippage), so nothing was bought; only the network fee was paid.'
+  return `Failed on-chain: ${s.slice(0, 120)}`
+}
+
+/** Validate the amount typed on the buy screen. */
+export function parseAmount(text: string): { ok: true; value: number } | { ok: false; error: string } {
+  const v = Number(text.replace(',', '.').replace(/[$\s]/g, ''))
+  if (!text.trim() || !Number.isFinite(v)) return { ok: false, error: 'Enter an amount in dollars' }
+  if (v < 1) return { ok: false, error: 'Minimum $1' }
+  if (v > 1000) return { ok: false, error: 'Maximum $1,000' }
+  return { ok: true, value: Math.round(v * 100) / 100 }
+}
+
+/** Base64 -> bytes (React Native has no Buffer). */
+export const base64ToBytes = (b64: string): Uint8Array => toUint8Array(b64)

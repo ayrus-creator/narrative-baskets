@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { type BasketResult, buildBasket } from "../src/engine/basket.js";
 import type { AuthorityInfo } from "../src/engine/authority.js";
-import { plainReasons } from "../src/engine/explain.js";
+import { plainFailure, plainReasons } from "../src/engine/explain.js";
 import { tokenAuthority } from "../src/engine/safety.js";
 import { fixtureDeps } from "./fixtureSource.js";
 
@@ -54,5 +54,13 @@ describe("authority sentences", () => {
     expect(say(info({ class: "UNKNOWN_PROGRAM", ownerProgramName: "circuit_breaker" }), info({ class: "UNKNOWN_PROGRAM", ownerProgramName: "emission_distributor" }), "fail")).toBe(
       "A program we can't verify can create new coins (circuit_breaker); a program we can't verify can freeze your coins (emission_distributor).",
     );
+  });
+});
+
+describe("plain failure summaries", () => {
+  it("agrees in number", () => {
+    expect(plainFailure("volume_24h", 12)).toBe("12 coins trade too little each day.");
+    expect(plainFailure("holders", 1)).toBe("1 coin is owned mostly by its top 10 holders.");
+    expect(plainFailure("something_new", 2)).toBe('2 coins failed "something_new".');
   });
 });

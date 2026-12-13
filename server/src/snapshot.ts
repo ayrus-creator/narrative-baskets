@@ -4,7 +4,7 @@ import { config } from "./config.js";
 import type { Deps } from "./context.js";
 import { AuthorityInspector } from "./engine/authority.js";
 import { type BasketResult, buildBasket } from "./engine/basket.js";
-import { type NarrativeList, type NarrativeSummary, listNarratives, markDuplicates } from "./engine/narratives.js";
+import { type NarrativeList, type NarrativeSummary, listNarratives, markDuplicates, onWatchlist } from "./engine/narratives.js";
 
 export interface Snapshot {
   /** When the baskets (prices, gates, exit quotes) were last rebuilt. */
@@ -112,6 +112,8 @@ export class SnapshotService {
       if (b.status === "ok") {
         n.flag = "basketable";
         n.basket = { tokens: b.tokens.map((t) => ({ coinId: t.coinId, symbol: t.symbol, weight: t.weight })), unallocatedWeight: b.unallocatedWeight };
+        n.riskometer = b.riskometer ? { level: b.riskometer.level, basketVolatility: b.riskometer.basketVolatility } : null;
+        n.basketExitCost = b.exitCost?.basketExitCost ?? null;
         ok.push(n);
       } else {
         n.flag = "no_safe_basket";
@@ -121,6 +123,17 @@ export class SnapshotService {
         failed.push(n);
       }
     }
+    // A theme whose full basket failed with 2-3 tokens still passing every gate (exit test included)
+    // is almost there: it joins the watchlist.
+    const watchlist = [...list.watchlist.filter((w) => !candidates.some((c) => c.id === w.id))];
+    for (const n of failed) {
+      const b = baskets[n.id]!;
+      const passing = b.rejected.filter((r) => r.stage === "not_selected").map((r) => r.symbol);
+      if (onWatchlist(passing.length)) {
+        watchlist.push({ ...n, flag: "watchlist", basket: undefined, passingTokens: passing, needed: config.weights.minTokens });
+      }
+    }
+    watchlist.sort((a, b) => b.heat.score - a.heat.score);
     markDuplicates(ok);
     ok.sort((a, b) => b.heat.score - a.heat.score);
 
@@ -128,14 +141,14 @@ export class SnapshotService {
       updatedAt: new Date(now).toISOString(),
       universeUpdatedAt: new Date(this.universe.at).toISOString(),
       basketUsd: this.basketUsd,
-      narratives: { ...list, narratives: ok, duplicateCount: ok.filter((n) => n.duplicate_of).length, noSafeBasket: failed },
+      narratives: { ...list, narratives: ok, duplicateCount: ok.filter((n) => n.duplicate_of).length, noSafeBasket: failed, watchlist },
       baskets,
       refreshCost: { coingecko: (this.deps.cg?.requestCount ?? 0) - cg0, solanaRpc: (this.deps.rpc.requestCount ?? 0) - rpc0, durationMs: Date.now() - t0 },
     };
     this.current = snapshot;
     this.save(snapshot);
     this.log(
-      `updated: ${ok.length} basketable (${snapshot.narratives.duplicateCount} duplicate), ${failed.length} no_safe_basket; ` +
+      `updated: ${ok.length} basketable (${snapshot.narratives.duplicateCount} duplicate), ${failed.length} no_safe_basket, ${watchlist.length} watchlist; ` +
         `${snapshot.refreshCost.coingecko} CoinGecko + ${snapshot.refreshCost.solanaRpc} RPC calls in ${(snapshot.refreshCost.durationMs / 1000).toFixed(0)}s`,
     );
     return snapshot;

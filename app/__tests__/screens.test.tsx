@@ -1,0 +1,309 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native'
+import type { ReactNode } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+// --- mocks: router, wallet ---
+const push = vi.fn()
+vi.mock('expo-router', () => ({
+  router: { push: (...a: unknown[]) => push(...a) },
+  Stack: { Screen: () => null },
+  useLocalSearchParams: () => ({ id: 'meme-token' }),
+}))
+
+const wallet = {
+  account: { address: 'User1111111111111111111111111111111111111111', label: 'test' } as
+    { address: string; label: string } | undefined,
+  connect: vi.fn(),
+  disconnect: vi.fn(),
+  signAndSendSerialized: vi.fn(async (txs: Uint8Array[]) => txs.map((_, i) => `sig${i + 1}`)),
+  maxTransactionsPerRequest: undefined as number | undefined,
+}
+vi.mock('@/components/seeker-wallet-provider', () => ({ useSeekerWallet: () => wallet }))
+
+import HomeScreen from '@/app/index'
+import BuyScreen from '@/app/buy/[id]'
+import BasketScreen from '@/app/basket/[id]'
+
+function withQuery(ui: ReactNode) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return <QueryClientProvider client={qc}>{ui}</QueryClientProvider>
+}
+
+type Handler = (url: string, init?: RequestInit) => unknown
+function stubFetch(routes: Record<string, Handler>) {
+  const calls: { url: string; init?: RequestInit }[] = []
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    calls.push({ url, init })
+    const path = new URL(url).pathname
+    const h = routes[path]
+    if (!h) return new Response(JSON.stringify({ error: 'not found' }), { status: 404 })
+    const body = h(url, init)
+    return new Response(JSON.stringify(body), { status: 200 })
+  })
+  return calls
+}
+
+const now = new Date().toISOString()
+const NARRATIVES = {
+  updatedAt: now,
+  universeUpdatedAt: now,
+  basketUsd: 100,
+  narratives: [
+    {
+      id: 'meme-token',
+      name: 'Meme',
+      flag: 'basketable',
+      solanaTokenCount: 99,
+      heat: { label: 'COOLING', score: 0.2 },
+      gates: { passed: 20, failed: 79, topFailureReasons: [] },
+      basket: {
+        tokens: [
+          { coinId: 'dogwifcoin', symbol: 'WIF', weight: 0.5 },
+          { coinId: 'bonk', symbol: 'BONK', weight: 0.5 },
+        ],
+      },
+      riskometer: { level: 'HIGH', basketVolatility: 1.02 },
+      basketExitCost: 0.0039,
+    },
+  ],
+  watchlist: [
+    {
+      id: 'cat-themed-coins',
+      name: 'Cat-Themed',
+      flag: 'watchlist',
+      solanaTokenCount: 40,
+      heat: { label: 'WARM', score: 0.45 },
+      gates: {
+        passed: 3,
+        failed: 37,
+        topFailureReasons: [
+          { check: 'volume_24h', name: 'v', count: 20, plain: '20 coins trade too little each day.' },
+        ],
+      },
+      passingTokens: ['POPCAT', 'MEW', 'MANEKI'],
+      needed: 4,
+    },
+  ],
+}
+
+const ready = (symbol: string, i: number) => ({
+  coinId: symbol.toLowerCase(),
+  symbol,
+  mint: `${symbol}mint`,
+  weight: 0.5,
+  usdIn: 2.5,
+  inAmount: 2.5,
+  expectedOut: 100 + i,
+  minimumOut: 99,
+  priceImpact: 0.0012,
+  route: ['Whirlpool'],
+  status: 'ready',
+  transaction: Buffer.from([i, 1, 2, 3]).toString('base64'),
+})
+
+function swapBuild() {
+  return {
+    categoryId: 'meme-token',
+    builtAt: new Date().toISOString(),
+    userPublicKey: wallet.account!.address,
+    input: { asset: 'USDC', mint: 'EPjF', amountUsd: 7.5, amount: 7.5, priceUsd: 1 },
+    slippageBps: 100,
+    legs: [
+      ready('WIF', 1),
+      {
+        ...ready('BONK', 2),
+        status: 'failed',
+        transaction: undefined,
+        error: 'Jupiter could not build this swap: NO_ROUTES_FOUND',
+      },
+      ready('POPCAT', 3),
+    ],
+    transactions: [Buffer.from([1, 1, 2, 3]).toString('base64'), Buffer.from([3, 1, 2, 3]).toString('base64')],
+    totals: {
+      readyLegs: 2,
+      failedLegs: 1,
+      usdIn: 5,
+      networkFeeSol: 0.00001,
+      accountRentSol: 0.002,
+      solNeeded: 0.00201,
+    },
+    balances: { sol: 1, input: 100 },
+    warnings: [
+      '1 of 3 coins could not be prepared (BONK); you would buy only the others, so the basket’s weights would be off.',
+    ],
+  }
+}
+
+beforeEach(() => {
+  push.mockReset()
+  wallet.signAndSendSerialized.mockClear()
+  wallet.maxTransactionsPerRequest = undefined
+})
+afterEach(() => vi.unstubAllGlobals())
+
+describe('Home', () => {
+  it('lists buyable themes and the watchlist with reasons', async () => {
+    stubFetch({ '/narratives': () => NARRATIVES })
+    const s = await render(withQuery(<HomeScreen />))
+    await waitFor(() => expect(s.getByText('Meme')).toBeTruthy())
+    expect(s.getByText('COOLING')).toBeTruthy()
+    expect(s.getByText('2 coins')).toBeTruthy()
+    expect(s.getByText('High risk')).toBeTruthy()
+    expect(s.getByText('Cat-Themed')).toBeTruthy()
+    expect(s.getByText(/3 of 4 coins pass/)).toBeTruthy()
+    expect(s.getByText('• 20 coins trade too little each day.')).toBeTruthy()
+    await fireEvent.press(s.getByText('Meme'))
+    expect(push).toHaveBeenCalledWith({ pathname: '/basket/[id]', params: { id: 'meme-token', name: 'Meme' } })
+  })
+
+  it('shows the server error', async () => {
+    vi.stubGlobal('fetch', async () => {
+      throw new TypeError('Network request failed')
+    })
+    const s = await render(withQuery(<HomeScreen />))
+    await waitFor(() => expect(s.getByText(/Can't reach the server/)).toBeTruthy())
+  })
+})
+
+describe('Basket factsheet', () => {
+  it('shows coins with plain reasons and sell cost, and a collapsible rejected list', async () => {
+    stubFetch({
+      '/baskets/meme-token': () => ({
+        updatedAt: now,
+        category: { id: 'meme-token', name: 'Meme' },
+        status: 'ok',
+        basketUsd: 100,
+        heat: { label: 'COOLING', score: 0.2 },
+        riskometer: { level: 'HIGH', basketVolatility: 1.02, reasons: ['basket volatility 102% annualized'] },
+        exitCost: { basketExitCost: 0.0039, weightedPriceImpact: 0.0027 },
+        tokens: [
+          {
+            coinId: 'dogwifcoin',
+            symbol: 'WIF',
+            name: 'dogwifhat',
+            mint: 'm',
+            weight: 0.207,
+            authority: { label: 'revoked' },
+            checks: [],
+            plain: ['Nobody can create new coins or freeze wallets (revoked).', 'Top 10 holders own 35% (under 50%).'],
+            exit: { passed: true, quote: { usdIn: 20, usdOut: 19.9, priceImpact: 0.0027, exitCost: 0.005, route: [] } },
+          },
+        ],
+        rejected: [
+          {
+            coinId: 'melania',
+            symbol: 'MELANIA',
+            name: 'Melania',
+            stage: 'safety',
+            reasons: [],
+            checks: [{ id: 'holders', name: 'h', status: 'fail' }],
+            plain: ['Top 10 holders own 80% (50% or more).'],
+          },
+        ],
+      }),
+    })
+    const s = await render(withQuery(<BasketScreen />))
+    await waitFor(() => expect(s.getByText('20.7%')).toBeTruthy())
+    expect(s.getByText('• Top 10 holders own 35% (under 50%).')).toBeTruthy()
+    expect(s.getByText('Sell cost now: 0.27%')).toBeTruthy()
+    expect(s.getByText(/costs/)).toBeTruthy()
+    expect(s.queryByText('MELANIA')).toBeNull()
+    await fireEvent.press(s.getByText('Rejected coins (1)'))
+    expect(s.getByText('MELANIA')).toBeTruthy()
+    expect(s.getByText('• Top 10 holders own 80% (50% or more).')).toBeTruthy()
+    await fireEvent.press(s.getByText('Buy this basket'))
+    expect(push).toHaveBeenCalledWith({ pathname: '/buy/[id]', params: { id: 'meme-token' } })
+  })
+})
+
+describe('Buy', () => {
+  it('shows the warning, previews, signs ALL swaps in one wallet request, and shows each result', async () => {
+    let statusCalls = 0
+    const calls = stubFetch({
+      '/swap/build': () => swapBuild(),
+      '/swap/status': () => {
+        statusCalls++
+        return {
+          statuses: [
+            { signature: 'sig1', state: 'confirmed', err: null },
+            { signature: 'sig2', state: 'failed', err: { InstructionError: [3, { Custom: 6001 }] } },
+          ],
+        }
+      },
+    })
+    const s = await render(withQuery(<BuyScreen />))
+    expect(s.getByText(/Real money, use small amounts/)).toBeTruthy()
+
+    await fireEvent.changeText(s.getByLabelText('Amount in US dollars'), '7.5')
+    await fireEvent.press(s.getByText('Preview'))
+    await waitFor(() => expect(s.getByText(/You pay 7.5 USDC/)).toBeTruthy())
+    const buildCall = calls.find((c) => c.url.endsWith('/swap/build'))!
+    expect(JSON.parse(String(buildCall.init?.body))).toMatchObject({
+      amountUsd: 7.5,
+      categoryId: 'meme-token',
+      userPublicKey: wallet.account!.address,
+    })
+    expect(s.getByText(/Left out: Jupiter could not build this swap/)).toBeTruthy()
+    expect(s.getByText(/1 of 3 coins could not be prepared/)).toBeTruthy()
+
+    await fireEvent.press(s.getByText('Confirm and sign 2 swaps'))
+    await waitFor(() => expect(wallet.signAndSendSerialized).toHaveBeenCalledTimes(1))
+    const sent = wallet.signAndSendSerialized.mock.calls[0]![0]
+    expect(sent.map((b) => Array.from(b))).toEqual([
+      [1, 1, 2, 3],
+      [3, 1, 2, 3],
+    ])
+
+    await waitFor(() => expect(statusCalls).toBeGreaterThan(0), { timeout: 5000 })
+    await waitFor(() => expect(s.getByText(/1 of 3 swaps confirmed, 2 failed/)).toBeTruthy())
+    expect(s.getByText('✓ Confirmed')).toBeTruthy()
+    expect(s.getByText('✗ Failed')).toBeTruthy()
+    expect(s.getByText('✗ Not sent')).toBeTruthy()
+    expect(s.getByText(/Price moved more than 1%/)).toBeTruthy()
+    expect(s.getAllByText('View on Solscan ›')).toHaveLength(2)
+  })
+
+  it('refuses when the wallet allows fewer transactions per request', async () => {
+    wallet.maxTransactionsPerRequest = 1
+    stubFetch({ '/swap/build': () => swapBuild() })
+    const s = await render(withQuery(<BuyScreen />))
+    await fireEvent.press(s.getByText('Preview'))
+    await waitFor(() => expect(s.getByText('Confirm and sign 2 swaps')).toBeTruthy())
+    await fireEvent.press(s.getByText('Confirm and sign 2 swaps'))
+    await waitFor(() => expect(s.getByText(/at most 1 transactions per request/)).toBeTruthy())
+    expect(wallet.signAndSendSerialized).not.toHaveBeenCalled()
+  })
+
+  it('rebuilds a stale quote before signing', async () => {
+    let builds = 0
+    stubFetch({
+      '/swap/build': () => {
+        builds++
+        return {
+          ...swapBuild(),
+          builtAt: builds === 1 ? new Date(Date.now() - 60_000).toISOString() : new Date().toISOString(),
+        }
+      },
+    })
+    const s = await render(withQuery(<BuyScreen />))
+    await fireEvent.press(s.getByText('Preview'))
+    await waitFor(() => expect(s.getByText('Confirm and sign 2 swaps')).toBeTruthy())
+    await fireEvent.press(s.getByText('Confirm and sign 2 swaps'))
+    await waitFor(() => expect(s.getByText(/Prices were refreshed/)).toBeTruthy())
+    expect(builds).toBe(2)
+    expect(wallet.signAndSendSerialized).not.toHaveBeenCalled()
+  })
+
+  it('needs a connected wallet', async () => {
+    const saved = wallet.account
+    wallet.account = undefined
+    try {
+      const s = await render(withQuery(<BuyScreen />))
+      expect(s.getByText('Connect a wallet to continue.')).toBeTruthy()
+      expect(s.getByText('Connect wallet')).toBeTruthy()
+    } finally {
+      wallet.account = saved
+    }
+  })
+})

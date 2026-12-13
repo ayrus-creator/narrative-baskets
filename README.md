@@ -41,6 +41,38 @@ At those intervals, background refreshes use about 75k CoinGecko calls a month (
   - 400: a `size` other than the snapshot's ($100).
   - With `ALLOW_LIVE_BASKETS=1`, any theme and size is built on request instead (this costs API calls).
 
+### Watchlist
+
+`/narratives` also returns `watchlist`: themes where 2–3 coins pass every gate (a basket needs 4). This includes themes whose full basket failed at the exit test with 2–3 coins left. Each entry has `passingTokens`, `needed` and the top failure reasons of the other coins. Each reason has a `plain` sentence ("20 coins trade too little each day."). Watchlist themes are not buyable. Basketable entries also carry `riskometer` and `basketExitCost`.
+
+### Buying a basket
+
+- `POST /swap/build`, body `{ userPublicKey, inputMint, amountUsd, categoryId }`:
+  - `inputMint` is USDC or SOL (`So111…112`). `amountUsd` must be between 1 and 1,000. `categoryId` must be a buyable theme in the current snapshot.
+  - For each basket coin (snapshot weights), the server calls Jupiter Swap API V2 `GET https://api.jup.ag/swap/v2/build` with `slippageBps=100` and the user as `taker`. That call returns the route's instructions, not a transaction.
+  - The server compiles them into an **unsigned v0 transaction**: the user is fee payer, plus Jupiter's lookup tables and blockhash, and a compute-unit limit.
+  - The tip instruction (only for Jupiter's `/submit`) is left out. Jupiter documents `/build` transactions for signing and sending yourself (they can't go through `/execute`), which is what the wallet does.
+  - Jupiter sometimes references an address lookup table that no longer exists on-chain. The server checks every table. It drops a dead table when the transaction still fits in 1232 bytes; otherwise it rebuilds, excluding the DEXes whose pools sit in that table (`excludeDexes`), for up to 3 builds.
+  - Each transaction is simulated (`sigVerify: false`) to set its compute-unit limit (1.2x the used units, capped at 1.4M, as in Jupiter's `/build` guide) and to catch failures before signing.
+  - Returns `transactions` (base64, in leg order) and, per coin, the USD in, the expected tokens out, the minimum after slippage, the price impact, the route, and a status (`ready`/`failed` with the reason).
+  - Totals cover network fees and rent for new token accounts. `warnings` flags any coin that couldn't be prepared.
+  - Errors:
+    - 400: invalid input.
+    - 404: the theme isn't buyable.
+    - 422: not enough of the input token, not enough SOL for fees and rent, or no swap could be prepared.
+    - 429: more than 6 builds a minute from one IP.
+  - The server holds no user keys and signs nothing. Keyless Jupiter works at 0.5 requests/s; `JUPITER_API_KEY` (server-side only) raises that.
+- `POST /swap/status`, body `{ signatures: [...] }` (1–20): each signature's `state` (`confirmed`, `pending`, `failed` with `err`, or `not_found`).
+
+## App (`app/`)
+
+An Android app (Expo, from the official Solana Mobile `expo-kit-minimal` template) with these screens:
+- Home: buyable themes and the watchlist.
+- Basket factsheet.
+- Buy: signs all of a basket's swaps in one Mobile Wallet Adapter request.
+
+It reads the server URL from `EXPO_PUBLIC_API_URL` and holds no keys. See `app/README.md`.
+
 ## Deploy (Render)
 
 `render.yaml` at the repo root is a Render Blueprint for one Node web service (root `server/`, `npm ci --include=dev`, `npm start`, health check `/health`).

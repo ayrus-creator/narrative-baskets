@@ -18,6 +18,33 @@ export const config = {
     maxConcurrency: 1,
     maxRetries: 4,
     slippageBps: 50,
+    /** Swap API V2 /build, used to build the user's buy transactions. */
+    build: {
+      url: "https://api.jup.ag/swap/v2/build",
+      /** Keyless: 0.5 requests/s on a 60 s sliding window. */
+      keylessRequestsPerMinute: 30,
+      /** With JUPITER_API_KEY (free plan: 1 request/s). */
+      keyedRequestsPerMinute: 60,
+      maxConcurrency: 2,
+    },
+  },
+
+  swap: {
+    /** "Slippage max 1%". */
+    slippageBps: 100,
+    minAmountUsd: 1,
+    maxAmountUsd: 1_000,
+    solMint: "So11111111111111111111111111111111111111112",
+    /** Compute-unit limit for simulation; the final limit is 1.2x the simulated use, capped here (Jupiter /build guide). */
+    maxComputeUnits: 1_400_000,
+    computeUnitMargin: 1.2,
+    /** Rent-exempt minimum of a 165-byte token account, lamports. */
+    tokenAccountRentLamports: 2_039_280,
+    baseFeeLamportsPerSignature: 5_000,
+    /** Rebuilds when Jupiter references a lookup table missing on-chain. */
+    buildAttempts: 3,
+    /** Builds per client IP per minute. */
+    buildsPerIpPerMinute: 6,
   },
   solanaRpc: {
     /** Override with SOLANA_RPC_URL. Used only when CoinGecko's authority value is ambiguous. */
@@ -42,6 +69,7 @@ export const config = {
     marketChart: 3_600,
     globalChart: 1_800,
     jupiterQuote: 60,
+    solPrice: 60,
     mintAccount: 21_600,
     accountOwner: 86_400,
     signatures: 86_400,
@@ -75,6 +103,8 @@ export const config = {
   },
 
   narratives: {
+    /** Themes with at least this many (and fewer than weights.minTokens) passing tokens go on the watchlist. */
+    watchlistMinTokens: 2,
     /**
      * Two basketable themes are duplicates when their (pre-quote) baskets share at least this
      * much weight (sum over common tokens of the smaller weight). The theme with fewer Solana

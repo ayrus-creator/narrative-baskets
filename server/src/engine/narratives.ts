@@ -1,4 +1,5 @@
 import { config } from "../config.js";
+import { plainFailure } from "./explain.js";
 import type { ChainSource, MarketDataSource } from "../clients/types.js";
 import { AuthorityInspector, type AuthorityLabel } from "./authority.js";
 import { type HeatResult, aggregate7dChange, computeHeat, market7dChange, volumeTrend } from "./heat.js";
@@ -10,8 +11,9 @@ import { type CategoryUniverse, loadExclusionIds, loadUniverse } from "./univers
  * basketable: >= 4 tokens pass every gate (and, in a snapshot, the full basket with exit quotes formed).
  * no_safe_basket: passed the pre-filter but the full basket did not form (e.g. exit tests failed).
  * hot_no_safe_basket: HOT, but fewer than 4 tokens pass the pre-filter.
+ * watchlist: almost there: 2-3 tokens pass every gate (not buyable).
  */
-export type NarrativeFlag = "basketable" | "no_safe_basket" | "hot_no_safe_basket";
+export type NarrativeFlag = "basketable" | "no_safe_basket" | "hot_no_safe_basket" | "watchlist";
 
 export interface GateSummary {
   /** Solana tokens passing every non-quote gate: market (asset type, volume, FDV) and onchain (authority, honeypot, liquidity, wash, pool age, holders). */
@@ -20,7 +22,7 @@ export interface GateSummary {
   /** Passing tokens by authority label (bridged / multisig carry a weight cap). */
   passedBy: Record<AuthorityLabel, number>;
   /** Most common failing gates, by number of tokens ("not_evaluated" = outside the onchain candidate budget). */
-  topFailureReasons: { check: string; name: string; count: number }[];
+  topFailureReasons: { check: string; name: string; count: number; /** "12 coins trade too little each day." */ plain: string }[];
 }
 
 /** Why a category is not a narrative (from config.categoryFilter), or null. */
@@ -57,8 +59,14 @@ export interface NarrativeSummary {
   duplicate_of?: string;
   /** Shared weight with duplicate_of. */
   sharedWeight?: number;
+  /** Snapshot only: the full basket's riskometer and exit cost (fraction, floored at 0). */
+  riskometer?: { level: string; basketVolatility: number } | null;
+  basketExitCost?: number | null;
   /** Why the full basket did not form (flag no_safe_basket). */
   reason?: string;
+  /** Watchlist: symbols of the tokens that pass every gate, and how many a basket needs. */
+  passingTokens?: string[];
+  needed?: number;
 }
 
 export interface NarrativeList {
@@ -76,7 +84,9 @@ export interface NarrativeList {
   hotNoSafeBasket: NarrativeSummary[];
   /** Snapshot only: themes that passed the pre-filter but whose full basket (with exit quotes) did not form. */
   noSafeBasket?: NarrativeSummary[];
-  /** Eligible categories omitted: not basketable and not HOT. */
+  /** Almost-there themes: 2-3 tokens pass every gate (a basket needs 4). Not buyable. Hottest first. */
+  watchlist: NarrativeSummary[];
+  /** Eligible categories omitted: not basketable, not HOT, not on the watchlist. */
   omittedCount: number;
 }
 
@@ -129,7 +139,7 @@ export function gateSummary(results: SafetyResult[], topN = 3): GateSummary {
     for (const c of failed) bump(c.id, c.name);
   }
   const topFailureReasons = [...byCheck.entries()]
-    .map(([check, e]) => ({ check, name: e.name, count: e.count }))
+    .map(([check, e]) => ({ check, name: e.name, count: e.count, plain: plainFailure(check, e.count) }))
     .sort((a, b) => b.count - a.count)
     .slice(0, topN);
   return { passed, failed: results.length - passed, passedBy, topFailureReasons };
@@ -168,6 +178,11 @@ export function classifyNarrative(gates: GateSummary, heat: HeatResult, minToken
   if (gates.passed >= minTokens) return "basketable";
   if (heat.label === "HOT") return "hot_no_safe_basket";
   return null;
+}
+
+/** 2..(minTokens-1) tokens passing every gate: almost a basket. */
+export function onWatchlist(passed: number, minTokens: number = config.weights.minTokens): boolean {
+  return passed >= config.narratives.watchlistMinTokens && passed < minTokens;
 }
 
 export function summarize(u: CategoryUniverse, heat: HeatResult, gates: GateSummary, flag: NarrativeFlag): NarrativeSummary {
@@ -238,13 +253,26 @@ export async function listNarratives(src: MarketDataSource, opts: ListOptions = 
       opts.onProgress?.("gates", ++done, eligible.length);
       const gates = gateSummary(results);
       const flag = classifyNarrative(gates, heat);
-      if (!flag) return null;
-      const summary = summarize(u, heat, gates, flag);
-      if (flag === "basketable") summary.basket = await provisionalBasket(src, results);
-      return summary;
+      const out: NarrativeSummary[] = [];
+      if (flag) {
+        const summary = summarize(u, heat, gates, flag);
+        if (flag === "basketable") summary.basket = await provisionalBasket(src, results);
+        out.push(summary);
+      }
+      if (onWatchlist(gates.passed)) {
+        out.push({
+          ...summarize(u, heat, gates, "watchlist"),
+          passingTokens: results.filter((r) => r.passed).map((r) => r.token.market.symbol.toUpperCase()),
+          needed: config.weights.minTokens,
+        });
+      }
+      return out;
     }),
   );
-  const kept = summaries.filter((s): s is NarrativeSummary => s !== null).sort((a, b) => b.heat.score - a.heat.score);
+  const all = summaries.flat().sort((a, b) => b.heat.score - a.heat.score);
+  const watchlist = all.filter((s) => s.flag === "watchlist");
+  const kept = all.filter((s) => s.flag !== "watchlist");
+  const listed = new Set([...kept, ...watchlist].map((s) => s.id));
   const basketable = markDuplicates(kept.filter((s) => s.flag === "basketable"));
   return {
     marketChange7d: marketChange,
@@ -254,6 +282,7 @@ export async function listNarratives(src: MarketDataSource, opts: ListOptions = 
     narratives: basketable,
     duplicateCount: basketable.filter((s) => s.duplicate_of).length,
     hotNoSafeBasket: kept.filter((s) => s.flag === "hot_no_safe_basket"),
-    omittedCount: eligible.length - kept.length,
+    watchlist,
+    omittedCount: eligible.length - listed.size,
   };
 }

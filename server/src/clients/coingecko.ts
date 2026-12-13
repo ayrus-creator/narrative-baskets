@@ -9,12 +9,13 @@ import type {
   CgMarket,
   CgMarketChart,
   MarketDataSource,
+  PriceSource,
   OnchainPools,
   OnchainTokenInfo,
   OnchainTopHolders,
 } from "./types.js";
 
-export class CoinGeckoClient implements MarketDataSource {
+export class CoinGeckoClient implements MarketDataSource, PriceSource {
   private readonly limiter = new RateLimiter(config.coingecko.requestsPerMinute, config.coingecko.maxConcurrency);
   /** Number of real HTTP requests made (cache misses). */
   requestCount = 0;
@@ -35,6 +36,13 @@ export class CoinGeckoClient implements MarketDataSource {
         maxRetries: config.coingecko.maxRetries,
       });
     });
+  }
+
+  async solPriceUsd(): Promise<number> {
+    const r = await this.get<{ solana?: { usd?: number } }>("/simple/price", { ids: "solana", vs_currencies: "usd" }, config.cacheTtlSec.solPrice);
+    const p = r.solana?.usd;
+    if (!p || !(p > 0)) throw new Error("CoinGecko returned no SOL price");
+    return p;
   }
 
   categories() {

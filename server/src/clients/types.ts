@@ -192,3 +192,77 @@ export interface QuoteSource {
   /** Quote selling `amountRaw` base units of `inputMint` for `outputMint`. */
   quote(inputMint: string, outputMint: string, amountRaw: bigint): Promise<JupiterQuote>;
 }
+
+/** One instruction as Jupiter's /swap/v2/build returns it. */
+export interface JupiterInstruction {
+  programId: string;
+  accounts: Array<{ pubkey: string; isSigner: boolean; isWritable: boolean }>;
+  /** base64 */
+  data: string;
+}
+
+/** Response of GET https://api.jup.ag/swap/v2/build (fields this server uses). */
+export interface JupiterBuild {
+  inputMint: string;
+  outputMint: string;
+  inAmount: string;
+  outAmount: string;
+  otherAmountThreshold: string;
+  swapMode: string;
+  slippageBps: number;
+  priceImpactPct?: string;
+  routePlan: Array<{ swapInfo: { ammKey: string; label: string }; percent: number | null }>;
+  computeBudgetInstructions: JupiterInstruction[];
+  setupInstructions: JupiterInstruction[];
+  swapInstruction: JupiterInstruction;
+  cleanupInstruction: JupiterInstruction | null;
+  otherInstructions: JupiterInstruction[];
+  tipInstruction: JupiterInstruction | null;
+  /** Lookup-table address -> the addresses it holds. */
+  addressesByLookupTableAddress: Record<string, string[]>;
+  blockhashWithMetadata: { blockhash: number[]; lastValidBlockHeight: number };
+  transactionVersion: number;
+}
+
+export interface SwapBuildParams {
+  inputMint: string;
+  outputMint: string;
+  amountRaw: bigint;
+  taker: string;
+  slippageBps: number;
+  /** DEX labels to route around (Jupiter's `excludeDexes`, case-sensitive). */
+  excludeDexes?: string[];
+}
+
+export interface SwapBuildSource {
+  build(p: SwapBuildParams): Promise<JupiterBuild>;
+}
+
+export interface SimulationResult {
+  err: unknown;
+  unitsConsumed: number | null;
+  logs: string[];
+}
+
+export interface SignatureStatus {
+  signature: string;
+  /** null: not found (yet). */
+  confirmationStatus: "processed" | "confirmed" | "finalized" | null;
+  err: unknown;
+}
+
+/** Uncached chain reads for building and tracking a user's swaps. */
+export interface WalletChain {
+  /** Simulate an unsigned transaction (sigVerify off, blockhash replaced). */
+  simulate(txBase64: string): Promise<SimulationResult>;
+  /** SOL (lamports) and the balance of `mint` (raw units) held by `owner`. */
+  balances(owner: string, mint: string): Promise<{ lamports: bigint; tokenRaw: bigint }>;
+  /** Whether each account exists, same order. */
+  exists(addresses: string[]): Promise<boolean[]>;
+  signatureStatuses(signatures: string[]): Promise<SignatureStatus[]>;
+}
+
+export interface PriceSource {
+  /** USD price of SOL. */
+  solPriceUsd(): Promise<number>;
+}

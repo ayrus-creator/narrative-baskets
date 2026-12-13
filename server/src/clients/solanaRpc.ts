@@ -2,7 +2,7 @@ import { config } from "../config.js";
 import { TtlCache } from "../lib/cache.js";
 import { HttpError } from "../lib/http.js";
 import { RateLimiter, sleep } from "../lib/rateLimiter.js";
-import type { AccountSummary, ChainSource, MintAuthorities } from "./types.js";
+import type { AccountSummary, ChainSource, MintAuthorities, SignatureStatus, SimulationResult, WalletChain } from "./types.js";
 
 export interface GetAccountInfoResponse {
   result?: {
@@ -34,7 +34,7 @@ export function parseMintAccount(res: GetAccountInfoResponse): MintAuthorities |
   };
 }
 
-export class SolanaRpcClient implements ChainSource {
+export class SolanaRpcClient implements ChainSource, WalletChain {
   private readonly limiter = new RateLimiter(config.solanaRpc.requestsPerMinute, config.solanaRpc.maxConcurrency);
   /** Number of RPC requests sent (cache misses). */
   requestCount = 0;
@@ -126,6 +126,50 @@ export class SolanaRpcClient implements ChainSource {
       if (!r) return null;
       const keys = r.transaction.message.accountKeys.map((k) => (typeof k === "string" ? k : k.pubkey));
       return [...new Set([...keys, ...(r.meta?.loadedAddresses?.writable ?? []), ...(r.meta?.loadedAddresses?.readonly ?? [])])];
+    });
+  }
+
+  // --- Wallet reads (uncached: balances and statuses must be current) ---
+
+  async simulate(txBase64: string): Promise<SimulationResult> {
+    const r = await this.call<{ value: { err: unknown; logs: string[] | null; unitsConsumed?: number } }>("simulateTransaction", [
+      txBase64,
+      { encoding: "base64", sigVerify: false, replaceRecentBlockhash: true, commitment: "confirmed" },
+    ]);
+    return { err: r.value.err ?? null, unitsConsumed: r.value.unitsConsumed ?? null, logs: r.value.logs ?? [] };
+  }
+
+  async balances(owner: string, mint: string): Promise<{ lamports: bigint; tokenRaw: bigint }> {
+    const [sol, tokens] = await Promise.all([
+      this.call<{ value: number }>("getBalance", [owner, { commitment: "confirmed" }]),
+      this.call<{ value: Array<{ account: { data: { parsed: { info: { tokenAmount: { amount: string } } } } } }> }>("getTokenAccountsByOwner", [
+        owner,
+        { mint },
+        { encoding: "jsonParsed", commitment: "confirmed" },
+      ]),
+    ]);
+    const tokenRaw = tokens.value.reduce((s, a) => s + BigInt(a.account.data.parsed.info.tokenAmount.amount), 0n);
+    return { lamports: BigInt(sol.value), tokenRaw };
+  }
+
+  async exists(addresses: string[]): Promise<boolean[]> {
+    const out: boolean[] = [];
+    for (let i = 0; i < addresses.length; i += 100) {
+      const batch = addresses.slice(i, i + 100);
+      const r = await this.call<{ value: Array<unknown | null> }>("getMultipleAccounts", [batch, { encoding: "base64", dataSlice: { offset: 0, length: 0 } }]);
+      out.push(...r.value.map((v) => v != null));
+    }
+    return out;
+  }
+
+  async signatureStatuses(signatures: string[]): Promise<SignatureStatus[]> {
+    const r = await this.call<{ value: Array<{ confirmationStatus?: SignatureStatus["confirmationStatus"]; err: unknown } | null> }>("getSignatureStatuses", [
+      signatures,
+      { searchTransactionHistory: true },
+    ]);
+    return signatures.map((signature, i) => {
+      const v = r.value[i];
+      return { signature, confirmationStatus: v?.confirmationStatus ?? null, err: v?.err ?? null };
     });
   }
 }

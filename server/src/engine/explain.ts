@@ -125,3 +125,25 @@ export function plainReasons(checks: CheckResult[], metrics: TokenMetrics, opts:
   if (opts.note) out.push(opts.note);
   return out;
 }
+
+/** [one coin, several coins] */
+const FAILURE_PHRASE: Record<string, [string, string]> = {
+  asset_type: ["is a stablecoin or wrapped token", "are stablecoins or wrapped tokens"],
+  volume_24h: ["trades too little each day", "trade too little each day"],
+  fdv_mcap: ["has too many coins still locked", "have too many coins still locked"],
+  authorities: ["can still be minted or frozen by someone", "can still be minted or frozen by someone"],
+  honeypot: ["is flagged as a honeypot", "are flagged as honeypots"],
+  liquidity: ["has trading pools that are too small", "have trading pools that are too small"],
+  wash_trading: ["shows inflated trading", "show inflated trading"],
+  pool_age: ["hasn't traded long enough", "haven't traded long enough"],
+  holders: ["is owned mostly by its top 10 holders", "are owned mostly by their top 10 holders"],
+  exit_impact: ["would cost too much to sell", "would cost too much to sell"],
+  not_evaluated: ["wasn't checked (only the largest coins get on-chain checks)", "weren't checked (only the largest coins get on-chain checks)"],
+};
+
+/** "12 coins trade too little each day." */
+export function plainFailure(check: string, count: number): string {
+  const p = FAILURE_PHRASE[check];
+  const one = count === 1;
+  return `${count} ${one ? "coin" : "coins"} ${p ? p[one ? 0 : 1] : `failed "${check}"`}.`;
+}

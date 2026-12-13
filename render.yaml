@@ -15,6 +15,9 @@ services:
       # Set the value in the Render dashboard; it is never stored in the repo.
       - key: COINGECKO_API_KEY
         sync: false
+      # Optional Jupiter API key for building swaps (keyless works, at a lower rate limit).
+      - key: JUPITER_API_KEY
+        sync: false
       # Comma-separated origins allowed by CORS (e.g. the app's URL). Unset = any origin.
       - key: CORS_ORIGIN
         sync: false
