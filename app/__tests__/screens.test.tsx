@@ -16,10 +16,11 @@ const wallet = {
     { address: string; label: string } | undefined,
   connect: vi.fn(),
   disconnect: vi.fn(),
-  signAndSendSerialized: vi.fn(async (txs: Uint8Array[]) => txs.map((_, i) => `sig${i + 1}`)),
-  maxTransactionsPerRequest: undefined as number | undefined,
+  signAndSendSerialized: vi.fn(async (txs: Uint8Array[]): Promise<{ signature?: string; error?: string }[]> =>
+    txs.map((_, i) => ({ signature: `sig${i + 1}` })),
+  ),
 }
-vi.mock('@/components/seeker-wallet-provider', () => ({ useSeekerWallet: () => wallet }))
+vi.mock('@/components/wallet-provider', () => ({ useWallet: () => wallet }))
 
 import HomeScreen from '@/app/index'
 import BuyScreen from '@/app/buy/[id]'
@@ -138,7 +139,6 @@ function swapBuild() {
 beforeEach(() => {
   push.mockReset()
   wallet.signAndSendSerialized.mockClear()
-  wallet.maxTransactionsPerRequest = undefined
 })
 afterEach(() => vi.unstubAllGlobals())
 
@@ -264,15 +264,40 @@ describe('Buy', () => {
     expect(s.getAllByText('View on Solscan ›')).toHaveLength(2)
   })
 
-  it('refuses when the wallet allows fewer transactions per request', async () => {
-    wallet.maxTransactionsPerRequest = 1
+  it('shows a swap the network refused as not sent, and polls only the sent ones', async () => {
+    wallet.signAndSendSerialized.mockImplementationOnce(async () => [
+      { signature: 'sig1' },
+      { error: 'the network refused it: blockhash not found' },
+    ])
+    const polled: string[][] = []
+    stubFetch({
+      '/swap/build': () => swapBuild(),
+      '/swap/status': (_u, init) => {
+        polled.push(JSON.parse(String(init?.body)).signatures)
+        return { statuses: [{ signature: 'sig1', state: 'confirmed', err: null }] }
+      },
+    })
+    const s = await render(withQuery(<BuyScreen />))
+    await fireEvent.press(s.getByText('Preview'))
+    await waitFor(() => expect(s.getByText('Confirm and sign 2 swaps')).toBeTruthy())
+    await fireEvent.press(s.getByText('Confirm and sign 2 swaps'))
+    await waitFor(() => expect(s.getByText(/blockhash not found/)).toBeTruthy())
+    await waitFor(() => expect(polled.length).toBeGreaterThan(0), { timeout: 5000 })
+    expect(polled[0]).toEqual(['sig1'])
+    await waitFor(() => expect(s.getByText('✓ Confirmed')).toBeTruthy())
+  })
+
+  it("shows the wallet's error and keeps the preview", async () => {
+    wallet.signAndSendSerialized.mockImplementationOnce(async () => {
+      throw Object.assign(new Error('User declined'), { code: -3 })
+    })
     stubFetch({ '/swap/build': () => swapBuild() })
     const s = await render(withQuery(<BuyScreen />))
     await fireEvent.press(s.getByText('Preview'))
     await waitFor(() => expect(s.getByText('Confirm and sign 2 swaps')).toBeTruthy())
     await fireEvent.press(s.getByText('Confirm and sign 2 swaps'))
-    await waitFor(() => expect(s.getByText(/at most 1 transactions per request/)).toBeTruthy())
-    expect(wallet.signAndSendSerialized).not.toHaveBeenCalled()
+    await waitFor(() => expect(s.getByText(/The wallet didn't sign \(User declined\)/)).toBeTruthy())
+    expect(s.getByText('Confirm and sign 2 swaps')).toBeTruthy()
   })
 
   it('rebuilds a stale quote before signing', async () => {

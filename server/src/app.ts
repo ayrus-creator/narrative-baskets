@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { config } from "./config.js";
@@ -29,6 +30,8 @@ export class IpRateLimit {
   }
 }
 
+const APP_ICON = new Uint8Array(readFileSync(new URL("../public/icon.png", import.meta.url)));
+
 export interface AppOptions {
   /**
    * Build baskets on request for themes not in the snapshot, or for a non-default size.
@@ -47,6 +50,10 @@ export function createApp(deps: Deps, snapshots: SnapshotService, opts: AppOptio
   const clientIp = (h: (n: string) => string | undefined) => h("x-forwarded-for")?.split(",")[0]?.trim() || h("x-real-ip") || "local";
 
   const warmingUp = { error: "warming up: the first snapshot is still being built", status: "warming_up" };
+
+  // The app's icon, named in the identity the app shows wallets when it asks for authorization
+  // (Mobile Wallet Adapter resolves the icon relative to the identity URI, this server).
+  app.get("/icon.png", (c) => c.body(APP_ICON, 200, { "content-type": "image/png", "cache-control": "public, max-age=86400" }));
 
   app.get("/health", (c) => c.json({ status: "ok", time: new Date().toISOString(), snapshotUpdatedAt: snapshots.current?.updatedAt ?? null }));
 

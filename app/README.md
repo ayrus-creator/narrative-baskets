@@ -2,8 +2,10 @@
 
 Expo app, created from the official Solana Mobile template `expo-kit-minimal`
 (`npx solana-mobile@latest create app --template expo-kit-minimal`, then its own `npm run reset-project`).
-The wallet connects through Mobile Wallet Adapter, using the template's Seeker Connect provider
-(`components/seeker-wallet-provider.tsx`). Android only, **mainnet**.
+The wallet connects through Mobile Wallet Adapter, used directly (`lib/mwa.ts`,
+`components/wallet-provider.tsx`; the template's Seeker Connect wrapper was replaced because Phantom on
+ordinary Android phones declined its authorization). It works with Phantom, Solflare and Seed Vault on
+Seeker. Android only, **mainnet** (`solana:mainnet`).
 
 The app holds **no API keys**. It only talks to the basket engine in `../server`, live at
 https://narrative-baskets.onrender.com. That is the default URL, and both EAS profiles set it.
@@ -21,14 +23,20 @@ https://narrative-baskets.onrender.com. That is the default URL, and both EAS pr
   2. The server's `POST /swap/build` returns one unsigned transaction per coin. The app shows the summary:
      what you pay, the estimated tokens out with the 1% slippage floor, the price impact, fees and rent,
      and any coin that couldn't be prepared.
-  3. On confirm, **all** transactions go to the wallet in **one** Mobile Wallet Adapter
-     `signAndSendTransactions` request.
+  3. On confirm, **all** transactions go to the wallet in **one** Mobile Wallet Adapter session:
+     `authorize` (reusing the stored auth token; a fresh `authorize` in the same session if the wallet
+     refuses it), then `signAndSendTransactions`, in batches of the wallet's `max_transactions_per_request`.
+     If the wallet can't or won't sign-and-send, the rest are signed with `signTransactions` in the same
+     session and sent through RPC by the app. Every step and error is logged to the Metro console as `[MWA] …`.
   4. The app polls `POST /swap/status` and shows each swap as confirmed, failed or not sent, with a
      Solscan link.
 
   A quote older than 40 s is rebuilt before signing (transactions expire about 60–90 s after they're
-  built). If the wallet's `maxTransactionsPerRequest` is lower than the number of swaps, the app stops
-  and tells you.
+  built).
+
+  Swaps use Jupiter's shared accounts (`shared_accounts_route_v2`, which `/swap/v2/build` picks itself), so
+  multi-hop routes open no intermediate token accounts. The rent shown is only for the token account of
+  each coin you don't hold yet (≈ 0.00204 SOL each), refundable when you close the account.
 
 ## Develop
 

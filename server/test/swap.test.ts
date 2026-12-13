@@ -9,7 +9,7 @@ import type { JupiterBuild, SignatureStatus, SimulationResult, SwapBuildParams, 
 import { config } from "../src/config.js";
 import { type BasketResult, buildBasket } from "../src/engine/basket.js";
 import { SnapshotService } from "../src/snapshot.js";
-import { type SwapDeps, SwapRequestError, buildSwaps, computeUnitPrice, validateSwapRequest } from "../src/swap/build.js";
+import { type SwapDeps, SwapRequestError, buildSwaps, computeUnitPrice, usesSharedAccounts, validateSwapRequest } from "../src/swap/build.js";
 import { fixtureDeps } from "./fixtureSource.js";
 
 /** A real response of GET https://api.jup.ag/swap/v2/build (USDC -> WIF, 1 USDC), recorded 2026-12-13. */
@@ -163,6 +163,18 @@ describe("buildSwaps (mocked Jupiter /build and RPC)", () => {
     expect(r.lastValidBlockHeight).toBe(FIXTURE.blockhashWithMetadata.lastValidBlockHeight);
   });
 
+  it("uses Jupiter's shared accounts: the only account created is the output token's", async () => {
+    expect(usesSharedAccounts(FIXTURE)).toBe(true);
+    const atas = FIXTURE.setupInstructions.filter((i) => i.programId === ATA_PROGRAM);
+    expect(atas.map((i) => i.accounts[3]!.pubkey)).toEqual([FIXTURE.outputMint]);
+    const r = await buildSwaps(mockDeps().deps, basket, "t", req());
+    expect(r.legs.every((l) => l.sharedAccounts)).toBe(true);
+    expect(r.warnings.some((w) => /shared accounts/.test(w))).toBe(false);
+    // A plain `route` instruction (sha256("global:route")[0..8]) is flagged.
+    const plain = { ...FIXTURE, swapInstruction: { ...FIXTURE.swapInstruction, data: Buffer.from("e517cb977ae3ad2a", "hex").toString("base64") } };
+    expect(usesSharedAccounts(plain)).toBe(false);
+  });
+
   it("parses the compute-unit price from Jupiter's compute-budget instruction", () => {
     expect(computeUnitPrice(FIXTURE.computeBudgetInstructions)).toBe(1000);
   });
@@ -293,6 +305,13 @@ describe("swap routes", () => {
     expect(r.statuses.map((s) => s.state)).toEqual(["confirmed", "not_found", "failed"]);
     expect((await post("/swap/status", { signatures: ["nope"] })).status).toBe(400);
     expect((await post("/swap/status", { signatures: Array(21).fill(sig("2")) })).status).toBe(400);
+  });
+
+  it("serves the icon named in the app's wallet identity", async () => {
+    const res = await app.request("/icon.png");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("image/png");
+    expect(new Uint8Array(await res.arrayBuffer()).subarray(1, 4)).toEqual(new TextEncoder().encode("PNG"));
   });
 
   it("allows POST from other origins (CORS preflight)", async () => {

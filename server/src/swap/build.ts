@@ -52,6 +52,8 @@ export interface SwapLeg {
   priorityFeeLamports?: number;
   /** A token account for this coin will be created (rent is paid by the user). */
   createsTokenAccount?: boolean;
+  /** The swap routes through Jupiter's shared accounts (no intermediate token accounts for the user). */
+  sharedAccounts?: boolean;
 }
 
 export interface SwapBuildResult {
@@ -172,6 +174,17 @@ const b64 = (tx: VersionedTransaction) => Buffer.from(tx.serialize()).toString("
 const createdTokenAccounts = (b: JupiterBuild) =>
   b.setupInstructions.filter((i) => i.programId === ATA_PROGRAM && i.accounts.length >= 4).map((i) => ({ address: i.accounts[1]!.pubkey, mint: i.accounts[3]!.pubkey }));
 
+/**
+ * Anchor discriminators (sha256("global:<name>")[0..8]) of the Jupiter v6 swap instructions that route
+ * through Jupiter's shared program accounts: no intermediate token accounts are created for the user on
+ * multi-hop routes, so the only rent is for the output token's own account. Jupiter's /swap/v2/build
+ * has no useSharedAccounts parameter; it picks shared_accounts_route_v2 itself (seen on every live route).
+ */
+const SHARED_ACCOUNTS_ROUTES = new Set(["c1209b3341d69c81" /* shared_accounts_route */, "d19853937cfed8e9" /* shared_accounts_route_v2 */]);
+
+/** Whether the swap instruction uses shared accounts (see SHARED_ACCOUNTS_ROUTES). */
+export const usesSharedAccounts = (b: JupiterBuild) => SHARED_ACCOUNTS_ROUTES.has(Buffer.from(b.swapInstruction.data, "base64").subarray(0, 8).toString("hex"));
+
 const errText = (e: unknown) => (e instanceof Error ? e.message : typeof e === "string" ? e : JSON.stringify(e));
 
 /** Short reason from a failed simulation: the program's error log line if there is one. */
@@ -287,6 +300,7 @@ export async function buildSwaps(deps: SwapDeps, basket: BasketResult, snapshotU
     leg.minimumOut = outDec != null ? Number(b.otherAmountThreshold) / 10 ** outDec : null;
     leg.priceImpact = b.priceImpactPct != null ? Number(b.priceImpactPct) : null;
     leg.route = b.routePlan.map((r) => r.swapInfo.label);
+    leg.sharedAccounts = usesSharedAccounts(b);
     leg.lastValidBlockHeight = b.blockhashWithMetadata.lastValidBlockHeight;
     newAccounts[newAccounts.length - 1] = createdTokenAccounts(b);
 
@@ -333,6 +347,10 @@ export async function buildSwaps(deps: SwapDeps, basket: BasketResult, snapshotU
   }
   if (failed.length) {
     warnings.push(`${failed.length} of ${legs.length} coins could not be prepared (${failed.map((l) => l.symbol).join(", ")}); you would buy only the others, so the basket's weights would be off.`);
+  }
+  const unshared = ready.filter((l) => l.sharedAccounts === false);
+  if (unshared.length) {
+    warnings.push(`${unshared.map((l) => l.symbol).join(", ")}: Jupiter's route doesn't use shared accounts, so the swap may open extra temporary token accounts.`);
   }
   if (bal.lamports < BigInt(Math.ceil(solNeeded * 1e9))) {
     throw new SwapRequestError(422, `Not enough SOL for network fees and new token accounts: needs about ${round(solNeeded, 5)} SOL, the wallet has ${Number(bal.lamports) / 1e9}`, {

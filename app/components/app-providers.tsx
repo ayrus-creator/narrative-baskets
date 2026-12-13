@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { PropsWithChildren } from 'react'
-import { SeekerWalletProvider } from '@/components/seeker-wallet-provider'
+import { WalletProvider } from '@/components/wallet-provider'
 import { AppConfig } from '@/constants/app-config'
 
 const queryClient = new QueryClient()
@@ -8,9 +8,9 @@ const queryClient = new QueryClient()
 export function AppProviders({ children }: PropsWithChildren) {
   return (
     <QueryClientProvider client={queryClient}>
-      <SeekerWalletProvider cluster={AppConfig.cluster} identity={AppConfig.identity}>
+      <WalletProvider cluster={AppConfig.cluster} identity={AppConfig.identity}>
         {children}
-      </SeekerWalletProvider>
+      </WalletProvider>
     </QueryClientProvider>
   )
 }

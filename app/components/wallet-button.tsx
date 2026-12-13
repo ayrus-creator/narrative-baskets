@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { Alert, Pressable, Text } from 'react-native'
-import { useSeekerWallet } from '@/components/seeker-wallet-provider'
+import { useWallet } from '@/components/wallet-provider'
 import { colors, styles } from '@/components/ui'
 import { shortAddress } from '@/lib/format'
+import { describeMwaError } from '@/lib/mwa'
 
-/** Connect / disconnect with Mobile Wallet Adapter (through the template's Seeker Connect provider). */
+/** Connect / disconnect with Mobile Wallet Adapter (components/wallet-provider.tsx). */
 export function WalletButton() {
-  const { account, connect, disconnect } = useSeekerWallet()
+  const { account, connect, disconnect } = useWallet()
   const [busy, setBusy] = useState(false)
 
   async function onPress() {
@@ -15,7 +16,7 @@ export function WalletButton() {
       if (account) await disconnect()
       else await connect()
     } catch (e) {
-      Alert.alert('Wallet', e instanceof Error ? e.message : String(e))
+      Alert.alert('Wallet', describeMwaError(e))
     } finally {
       setBusy(false)
     }

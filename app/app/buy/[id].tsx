@@ -1,7 +1,7 @@
 import { Stack, useLocalSearchParams } from 'expo-router'
 import { useEffect, useState } from 'react'
 import { Linking, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
-import { useSeekerWallet } from '@/components/seeker-wallet-provider'
+import { useWallet } from '@/components/wallet-provider'
 import { Banner, Button, Card, Muted, SectionTitle, colors, styles } from '@/components/ui'
 import { WalletButton } from '@/components/wallet-button'
 import { api, SOL_MINT, SwapBuild, SwapStatus, USDC_MINT } from '@/lib/api'
@@ -16,6 +16,7 @@ import {
   solscanTx,
   usd,
 } from '@/lib/format'
+import { describeMwaError } from '@/lib/mwa'
 
 /** Transactions expire ~60-90 s after the server builds them; rebuild before signing if older than this. */
 const MAX_BUILD_AGE_MS = 40_000
@@ -27,11 +28,20 @@ type Phase =
   | { kind: 'building' }
   | { kind: 'preview'; build: SwapBuild; refreshed?: boolean }
   | { kind: 'signing'; build: SwapBuild }
-  | { kind: 'sent'; build: SwapBuild; signatures: string[]; statuses: SwapStatus[]; done: boolean; sentAt: number }
+  | {
+      kind: 'sent'
+      build: SwapBuild
+      /** One per ready leg; '' where nothing was sent. */
+      signatures: string[]
+      sendErrors: (string | undefined)[]
+      statuses: SwapStatus[]
+      done: boolean
+      sentAt: number
+    }
 
 export default function BuyScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
-  const wallet = useSeekerWallet()
+  const wallet = useWallet()
   const [asset, setAsset] = useState<'USDC' | 'SOL'>('USDC')
   const [text, setText] = useState('5')
   const [phase, setPhase] = useState<Phase>({ kind: 'form' })
@@ -68,22 +78,17 @@ export default function BuyScreen() {
       setPhase(fresh ? { kind: 'preview', build: fresh, refreshed: true } : { kind: 'form' })
       return
     }
-    const limit = wallet.maxTransactionsPerRequest
-    if (limit && b.transactions.length > limit) {
-      setError(
-        `Your wallet accepts at most ${limit} transactions per request; this basket needs ${b.transactions.length}.`,
-      )
-      return
-    }
     setError(null)
     setPhase({ kind: 'signing', build: b })
     try {
-      // ONE Mobile Wallet Adapter signAndSendTransactions request for every swap.
-      const signatures = await wallet.signAndSendSerialized(b.transactions.map(base64ToBytes))
-      setPhase({ kind: 'sent', build: b, signatures, statuses: [], done: false, sentAt: Date.now() })
+      // ONE Mobile Wallet Adapter session for every swap (batched to the wallet's limit inside it).
+      const outcomes = await wallet.signAndSendSerialized(b.transactions.map(base64ToBytes))
+      const signatures = outcomes.map((o) => o.signature ?? '')
+      const sendErrors = outcomes.map((o) => o.error)
+      setPhase({ kind: 'sent', build: b, signatures, sendErrors, statuses: [], done: false, sentAt: Date.now() })
     } catch (e) {
       setError(
-        `The wallet didn't complete the request: ${e instanceof Error ? e.message : String(e)}. ` +
+        `The wallet didn't complete the request: ${describeMwaError(e)} ` +
           `If some swaps were sent, they show in your wallet's activity.`,
       )
       setPhase({ kind: 'preview', build: b })
@@ -217,7 +222,9 @@ function Preview({
         </Text>
         <Muted>
           Network fees ≈ {amount(t.networkFeeSol)} SOL
-          {t.accountRentSol > 0 ? ` · new token accounts ≈ ${amount(t.accountRentSol)} SOL (rent)` : ''}
+          {t.accountRentSol > 0
+            ? ` · token accounts for coins you don't hold yet ≈ ${amount(t.accountRentSol)} SOL (rent, refundable when you close them)`
+            : ''}
         </Muted>
         <Muted>
           {t.readyLegs} swaps, signed together in one wallet request
@@ -256,16 +263,17 @@ function Preview({
 }
 
 function Results({ phase, setPhase }: { phase: Extract<Phase, { kind: 'sent' }>; setPhase: (p: Phase) => void }) {
-  const { build, signatures, statuses } = phase
-  const results = legResults(build.legs, signatures, statuses)
+  const { build, signatures, sendErrors, statuses } = phase
+  const results = legResults(build.legs, signatures, statuses, sendErrors)
   const allSettled = results.every(settled)
 
   useEffect(() => {
     if (phase.done) return
     const timer = setInterval(async () => {
       try {
-        const r = await api.swapStatus(signatures)
-        const next = legResults(build.legs, signatures, r.statuses)
+        const sent = signatures.filter(Boolean)
+        const r = sent.length ? await api.swapStatus(sent) : { statuses: [] }
+        const next = legResults(build.legs, signatures, r.statuses, sendErrors)
         const done = next.every(settled) || Date.now() - phase.sentAt > POLL_FOR_MS
         setPhase({ ...phase, statuses: r.statuses, done })
       } catch {
@@ -273,7 +281,7 @@ function Results({ phase, setPhase }: { phase: Extract<Phase, { kind: 'sent' }>;
       }
     }, POLL_MS)
     return () => clearInterval(timer)
-  }, [phase, signatures, build.legs, setPhase])
+  }, [phase, signatures, sendErrors, build.legs, setPhase])
 
   const ok = results.filter((r) => r.state === 'confirmed').length
   const failed = results.filter((r) => r.state === 'failed' || r.state === 'not_sent').length

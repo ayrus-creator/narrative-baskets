@@ -61,13 +61,22 @@ export type LegResult =
   | { leg: SwapLeg; state: 'not_sent'; reason: string }
   | { leg: SwapLeg; state: SwapStatus['state']; signature: string; error?: string }
 
-/** Pair each built leg with its signature (ready legs, in order) and on-chain status. */
-export function legResults(legs: SwapLeg[], signatures: string[], statuses: SwapStatus[]): LegResult[] {
+/**
+ * Pair each built leg with its signature (ready legs, in order) and on-chain status. `sendErrors`
+ * (same order as `signatures`) says why a transaction wasn't sent, where it wasn't.
+ */
+export function legResults(
+  legs: SwapLeg[],
+  signatures: string[],
+  statuses: SwapStatus[],
+  sendErrors: (string | undefined)[] = [],
+): LegResult[] {
   let i = 0
   return legs.map((leg) => {
     if (leg.status !== 'ready') return { leg, state: 'not_sent', reason: leg.error ?? 'could not be prepared' }
-    const signature = signatures[i++]
-    if (!signature) return { leg, state: 'not_sent', reason: 'the wallet did not return a signature' }
+    const k = i++
+    const signature = signatures[k]
+    if (!signature) return { leg, state: 'not_sent', reason: sendErrors[k] ?? 'the wallet did not return a signature' }
     const st = statuses.find((s) => s.signature === signature)
     return { leg, signature, state: st?.state ?? 'pending', ...(st?.err ? { error: errorText(st.err) } : {}) }
   })
