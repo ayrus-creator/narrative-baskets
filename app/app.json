@@ -14,7 +14,9 @@
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
-      "blockedPermissions": ["android.permission.SYSTEM_ALERT_WINDOW"],
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ],
       "predictiveBackGestureEnabled": false,
       "package": "com.ayruscreator.narrativebaskets"
     },
@@ -50,6 +52,19 @@
       "reactCompiler": true,
       "typedRoutes": true
     },
-    "platforms": ["android"]
+    "platforms": [
+      "android"
+    ],
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "b5640c94-0503-4c0b-8602-a26503c2754a"
+      }
+    },
+    "owner": "nulldominus"
   }
 }
