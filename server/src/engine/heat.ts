@@ -91,9 +91,9 @@ export function computeHeat(solanaMarkets: CgMarket[], marketChange: number, vol
   let score = relScore * w.relStrength + b * w.breadth + volScore * w.volumeTrend;
   if (oneCoin.flagged) score *= H.oneCoinPenalty;
 
-  // A narrative that is lagging the market is never HOT.
+  // HOT must beat the market and be broad-based.
   let label: HeatLabel = score >= H.hotMinScore ? "HOT" : score >= H.warmMinScore ? "WARM" : "COOLING";
-  if (label === "HOT" && rel <= 0) label = "WARM";
+  if (label === "HOT" && (rel <= 0 || b < H.hotMinBreadth)) label = "WARM";
 
   return {
     label,

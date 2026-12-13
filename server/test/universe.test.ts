@@ -33,4 +33,10 @@ describe("universe", () => {
     expect(u.eligible).toBe(true);
     expect(u.solanaTokens).toHaveLength(4);
   });
+
+  it("does not count Solana tokens with no market cap toward eligibility", () => {
+    const mints = buildSolanaMintMap(list);
+    const ms = ["alpha", "beta", "epsilon", "zeta"].map((id) => market({ id, market_cap: id === "zeta" ? 0 : 1e6 }));
+    expect(buildCategoryUniverse(cat, ms, mints).eligible).toBe(false);
+  });
 });

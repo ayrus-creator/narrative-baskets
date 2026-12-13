@@ -44,7 +44,8 @@ export function buildCategoryUniverse(
   minSolanaTokens: number = config.universe.minSolanaTokens,
 ): CategoryUniverse {
   const solanaTokens = solanaTokensOf(markets, mints);
-  return { category, markets, solanaTokens, eligible: solanaTokens.length >= minSolanaTokens };
+  const measurable = solanaTokens.filter((t) => (t.market.market_cap ?? 0) > 0).length;
+  return { category, markets, solanaTokens, eligible: measurable >= minSolanaTokens };
 }
 
 async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {

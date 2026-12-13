@@ -36,7 +36,7 @@ export const config = {
   universe: {
     marketsPerPage: 250,
     priceChangeWindows: "1h,24h,7d,30d",
-    /** A category needs at least this many Solana tokens to be eligible. */
+    /** A category needs at least this many Solana tokens (with a market cap above 0) to be eligible. */
     minSolanaTokens: 4,
     /** Categories used to exclude stablecoins and wrapped tokens (fetched with pagination). */
     exclusionCategories: ["stablecoins", "wrapped-tokens", "bridged-tokens", "tokenized-gold"],
@@ -46,7 +46,7 @@ export const config = {
 
   safety: {
     /** Only the top-N Solana tokens by market cap get onchain checks (saves API calls). */
-    maxCandidatesForOnchainChecks: 25,
+    maxCandidatesForOnchainChecks: 40,
     minBestPoolLiquidityUsd: 250_000,
     min24hVolumeUsd: 100_000,
     /** DEX 24h volume divided by DEX liquidity above this suggests wash trading. */
@@ -101,6 +101,8 @@ export const config = {
     componentWeights: { relStrength: 0.45, breadth: 0.3, volumeTrend: 0.25 },
     hotMinScore: 0.6,
     warmMinScore: 0.4,
+    /** HOT also needs at least this share of the category's Solana tokens up over 7d. */
+    hotMinBreadth: 0.5,
   },
 
   riskometer: {

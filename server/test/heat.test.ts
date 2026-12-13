@@ -52,6 +52,16 @@ describe("narrative heat", () => {
     expect(computeHeat(up, 0.05, 3).label).not.toBe("HOT");
   });
 
+  it("does not call a narrative HOT when fewer than half its tokens are up", () => {
+    const ms = [
+      ...["a", "b"].map((id) => market({ id, market_cap: 100, price_change_percentage_7d_in_currency: 40 })),
+      ...["c", "d", "e"].map((id) => market({ id, market_cap: 100, price_change_percentage_7d_in_currency: -1 })),
+    ];
+    const h = computeHeat(ms, 0, 1.6);
+    expect(h.score).toBeGreaterThanOrEqual(0.6);
+    expect(h.label).toBe("WARM");
+  });
+
   it("penalizes a one-coin narrative", () => {
     const ms = [
       market({ id: "big", market_cap: 1000, price_change_percentage_7d_in_currency: 40 }),
