@@ -19,6 +19,14 @@ export const config = {
     maxRetries: 4,
     slippageBps: 50,
   },
+  solanaRpc: {
+    /** Override with SOLANA_RPC_URL. Used only when CoinGecko's authority value is ambiguous. */
+    url: "https://api.mainnet-beta.solana.com",
+    /** Public mainnet RPC allows ~100 requests / 10s per IP; stay well under. */
+    requestsPerMinute: 240,
+    maxConcurrency: 4,
+    maxRetries: 3,
+  },
   /** Solana USDC mint, as reported by CoinGecko /coins/usd-coin platforms.solana. */
   usdcMint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
 
@@ -31,6 +39,7 @@ export const config = {
     marketChart: 600,
     globalChart: 600,
     jupiterQuote: 60,
+    mintAccount: 3_600,
   },
 
   universe: {

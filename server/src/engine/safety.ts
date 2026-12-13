@@ -1,5 +1,13 @@
 import { config } from "../config.js";
-import type { CgMarket, MarketDataSource, OnchainPools, OnchainTokenInfo, OnchainTopHolders } from "../clients/types.js";
+import type {
+  CgMarket,
+  MarketDataSource,
+  MintAccountSource,
+  MintAuthorities,
+  OnchainPools,
+  OnchainTokenInfo,
+  OnchainTopHolders,
+} from "../clients/types.js";
 import { excludedHolderReason } from "./knownAddresses.js";
 import type { SolanaToken } from "./universe.js";
 
@@ -24,6 +32,7 @@ export interface TokenMetrics {
   top10HolderShare?: number;
   decimals?: number;
   fdvToMcap?: number;
+  authoritySource?: { mint: AuthorityResolution["source"]; freeze: AuthorityResolution["source"] };
 }
 
 export interface SafetyResult {
@@ -98,28 +107,66 @@ export function marketChecks(m: CgMarket, exclusionIds: Set<string>): { checks: 
   return { checks, fdvToMcap };
 }
 
-/** Gates that need onchain data. Pure: give it the three responses. */
+/** Result of the RPC mint lookup: undefined when it was not needed. */
+export type RpcMintLookup = { ok: true; account: MintAuthorities | null } | { ok: false; error: string } | undefined;
+
+export type AuthorityState = "revoked" | "active" | "unknown";
+
+export interface AuthorityResolution {
+  state: AuthorityState;
+  source: "coingecko" | "rpc" | "none";
+  detail: string;
+}
+
+/** CoinGecko reports "no" (revoked) or "yes" (active); anything else (usually null) is ambiguous. */
+export const isAmbiguousAuthority = (cg: string | null | undefined) => cg !== "no" && cg !== "yes";
+
+/**
+ * Resolve one authority. CoinGecko's "no"/"yes" is used as is; when it is
+ * ambiguous the parsed mint account from Solana RPC is the source of truth
+ * (null authority = revoked). Unknown only when both sources fail.
+ */
+export function resolveAuthority(kind: "mint" | "freeze", cg: string | null | undefined, rpc: RpcMintLookup): AuthorityResolution {
+  if (cg === "no") return { state: "revoked", source: "coingecko", detail: "revoked (CoinGecko)" };
+  if (cg === "yes") return { state: "active", source: "coingecko", detail: "active (CoinGecko)" };
+  if (rpc?.ok && rpc.account) {
+    const holder = kind === "mint" ? rpc.account.mintAuthority : rpc.account.freezeAuthority;
+    return holder == null
+      ? { state: "revoked", source: "rpc", detail: "revoked (RPC)" }
+      : { state: "active", source: "rpc", detail: `active (RPC: ${holder})` };
+  }
+  const rpcWhy = rpc === undefined ? "not queried" : rpc.ok ? "account is not a mint" : rpc.error;
+  return { state: "unknown", source: "none", detail: `unknown (CoinGecko: ${cg ?? "not reported"}; RPC: ${rpcWhy})` };
+}
+
+/** Gates that need onchain data. Pure: give it the API responses (and the RPC lookup if one was made). */
 export function onchainChecks(
   info: OnchainTokenInfo | null,
   pools: OnchainPools | null,
   holders: OnchainTopHolders | null,
   now: number = Date.now(),
+  rpc?: RpcMintLookup,
 ): { checks: CheckResult[]; metrics: TokenMetrics } {
   const checks: CheckResult[] = [];
   const metrics: TokenMetrics = {};
   const [authN, honeyN, liqN, washN, ageN, holdN] = ONCHAIN_CHECKS.map((c) => c[1]) as [string, string, string, string, string, string];
 
-  // Authorities
-  if (!info) {
-    checks.push(fail("authorities", authN, "token info unavailable"));
+  // Authorities (CoinGecko first, RPC when ambiguous)
+  const a = info?.data.attributes;
+  const mintA = resolveAuthority("mint", a?.mint_authority, rpc);
+  const freezeA = resolveAuthority("freeze", a?.freeze_authority, rpc);
+  metrics.authoritySource = { mint: mintA.source, freeze: freezeA.source };
+  const problems = [
+    ...(mintA.state !== "revoked" ? [`mint authority ${mintA.detail}`] : []),
+    ...(freezeA.state !== "revoked" ? [`freeze authority ${freezeA.detail}`] : []),
+  ];
+  const authValue = `mint ${mintA.detail}, freeze ${freezeA.detail}`;
+  checks.push(problems.length ? fail("authorities", authN, problems.join("; "), authValue) : pass("authorities", authN, authValue));
+
+  metrics.decimals = a?.decimals ?? (rpc?.ok ? rpc.account?.decimals : undefined) ?? undefined;
+  if (!a) {
     checks.push(skip("honeypot", honeyN, "token info unavailable"));
   } else {
-    const a = info.data.attributes;
-    metrics.decimals = a.decimals ?? undefined;
-    const problems: string[] = [];
-    if (a.mint_authority !== "no") problems.push(`mint authority ${a.mint_authority === "yes" ? "active" : `unknown (${a.mint_authority})`}`);
-    if (a.freeze_authority !== "no") problems.push(`freeze authority ${a.freeze_authority === "yes" ? "active" : `unknown (${a.freeze_authority})`}`);
-    checks.push(problems.length ? fail("authorities", authN, problems.join("; ")) : pass("authorities", authN, "both revoked"));
     const hp = String(a.is_honeypot ?? "unknown").toLowerCase();
     checks.push(hp === "yes" || hp === "true" ? fail("honeypot", honeyN, "flagged as honeypot") : pass("honeypot", honeyN, hp));
   }
@@ -205,6 +252,8 @@ export function onchainChecks(
 
 export interface SafetyRunOptions {
   exclusionIds: Set<string>;
+  /** Used to read the mint account when CoinGecko's authority value is ambiguous. */
+  rpc?: MintAccountSource;
   maxCandidates?: number;
   now?: number;
 }
@@ -238,7 +287,15 @@ export async function runSafety(src: MarketDataSource, tokens: SolanaToken[], op
           src.tokenPools(token.mint).catch(() => null),
           src.topHolders(token.mint, S.holdersToFetch).catch(() => null),
         ]);
-        const oc = onchainChecks(info, pools, holders, opts.now);
+        const attrs = info?.data.attributes;
+        let rpcLookup: RpcMintLookup;
+        if (opts.rpc && (isAmbiguousAuthority(attrs?.mint_authority) || isAmbiguousAuthority(attrs?.freeze_authority))) {
+          rpcLookup = await opts.rpc
+            .mintAuthorities(token.mint)
+            .then((account) => ({ ok: true as const, account }))
+            .catch((e: Error) => ({ ok: false as const, error: e.message.slice(0, 120) }));
+        }
+        const oc = onchainChecks(info, pools, holders, opts.now, rpcLookup);
         result.checks.push(...oc.checks);
         Object.assign(result.metrics, oc.metrics);
         result.passed = result.checks.every((c) => c.status === "pass");

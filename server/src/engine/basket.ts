@@ -1,5 +1,5 @@
 import { config } from "../config.js";
-import type { MarketDataSource, QuoteSource } from "../clients/types.js";
+import type { MarketDataSource, MintAccountSource, QuoteSource } from "../clients/types.js";
 import { type ExitTestResult, exitTest } from "./exitTest.js";
 import type { HeatResult } from "./heat.js";
 import { categoryHeat, overallMarket7dChange } from "./narratives.js";
@@ -82,6 +82,7 @@ export async function buildBasket(
   categoryId: string,
   basketUsd: number = config.exitTest.defaultBasketUsd,
   now: number = Date.now(),
+  rpc?: MintAccountSource,
 ): Promise<BasketResult> {
   const [universe, exclusionIds, marketChange] = await Promise.all([
     loadCategory(src, categoryId),
@@ -118,7 +119,7 @@ export async function buildBasket(
   }
 
   // 1. Safety gates
-  const safety = await runSafety(src, universe.solanaTokens, { exclusionIds, now });
+  const safety = await runSafety(src, universe.solanaTokens, { exclusionIds, now, rpc });
   const rejected: RejectedToken[] = safety.filter((s) => !s.passed).map((s) => rejectedFrom(s, "safety", failureReasons(s)));
 
   // 2. Price history → volatility → quality

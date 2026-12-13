@@ -79,7 +79,7 @@ export interface OnchainTokenInfo {
         } | null;
         last_updated: string | null;
       } | null;
-      /** "yes" | "no" (anything other than "no" is treated as not revoked). */
+      /** "no" = revoked, "yes" = active, null = not reported (ambiguous; verified over RPC). */
       mint_authority: string | null;
       freeze_authority: string | null;
       is_honeypot: string | boolean | null;
@@ -153,6 +153,20 @@ export interface MarketDataSource {
   tokenInfo(mint: string): Promise<OnchainTokenInfo>;
   tokenPools(mint: string): Promise<OnchainPools>;
   topHolders(mint: string, count: number): Promise<OnchainTopHolders>;
+}
+
+/** Mint authorities read from the chain (null = revoked). */
+export interface MintAuthorities {
+  mintAuthority: string | null;
+  freezeAuthority: string | null;
+  /** Owning program, e.g. "spl-token" or "spl-token-2022". */
+  program: string;
+  decimals?: number;
+}
+
+export interface MintAccountSource {
+  /** Parsed mint account, or null if the account is missing / not a mint. Throws on transport errors. */
+  mintAuthorities(mint: string): Promise<MintAuthorities | null>;
 }
 
 export interface QuoteSource {

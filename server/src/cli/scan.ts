@@ -18,7 +18,7 @@ if (!ids.length) {
 const deps = liveDeps();
 for (const id of ids) {
   try {
-    const b = await buildBasket(deps.src, deps.jup, id, size);
+    const b = await buildBasket(deps.src, deps.jup, id, size, Date.now(), deps.rpc);
     console.log(json ? JSON.stringify(b, null, 2) : renderBasket(b, all));
   } catch (e) {
     console.error(`${id}: ${(e as Error).message}`);

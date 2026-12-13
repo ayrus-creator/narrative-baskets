@@ -12,6 +12,7 @@ import type {
   CgMarket,
   JupiterQuote,
   MarketDataSource,
+  MintAccountSource,
   OnchainPools,
   OnchainTopHolders,
   QuoteSource,
@@ -124,8 +125,22 @@ const quoteRecorder: QuoteSource = {
   },
 };
 
+const rpcRecorder: MintAccountSource = {
+  mintAuthorities: async (mint) => {
+    const key = `mintAuthorities:${mint}`;
+    try {
+      const r = await live.rpc.mintAuthorities(mint);
+      calls[key] = r;
+      return r;
+    } catch (e) {
+      calls[key] = { __error: (e as Error).message };
+      throw e;
+    }
+  },
+};
+
 const now = Date.now();
-const basket = await buildBasket(recorder, quoteRecorder, categoryId, size, now);
+const basket = await buildBasket(recorder, quoteRecorder, categoryId, size, now, rpcRecorder);
 
 // Keep only the coin-list entries and exclusion rows that matter to this category.
 const ids = new Set(

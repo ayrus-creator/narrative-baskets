@@ -11,15 +11,7 @@ export function createApp(deps: Deps) {
 
   app.get("/health", (c) => c.json({ status: "ok", time: new Date().toISOString() }));
 
-  app.get("/narratives", async (c) => {
-    const r = await listNarratives(deps.src);
-    return c.json({
-      marketChange7d: r.marketChange7d,
-      categoriesScanned: r.categoriesScanned,
-      eligibleCount: r.narratives.length,
-      narratives: r.narratives,
-    });
-  });
+  app.get("/narratives", async (c) => c.json(await listNarratives(deps.src)));
 
   app.get("/baskets/:categoryId", async (c) => {
     const sizeParam = c.req.query("size");
@@ -27,7 +19,7 @@ export function createApp(deps: Deps) {
     if (!Number.isFinite(size) || size <= 0 || size > 10_000_000) {
       return c.json({ error: "size must be a positive number of USD (max 10,000,000)" }, 400);
     }
-    const basket = await buildBasket(deps.src, deps.jup, c.req.param("categoryId"), size);
+    const basket = await buildBasket(deps.src, deps.jup, c.req.param("categoryId"), size, Date.now(), deps.rpc);
     return c.json(basket, basket.status === "ineligible" ? 422 : 200);
   });
 
