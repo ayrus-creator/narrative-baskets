@@ -3,6 +3,7 @@ import { router, Stack, useLocalSearchParams } from 'expo-router'
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
 import { CoinChartCard } from '@/components/charts'
 import { ChromeCoin } from '@/components/chrome-coin'
+import { CountUp, Stagger } from '@/components/motion'
 import { fonts, palette } from '@/components/theme'
 import { ErrorBox } from '@/components/error-box'
 import { useSettings } from '@/components/settings-provider'
@@ -87,9 +88,11 @@ function PriceCard({ c }: { c: CoinCheck }) {
       <Text style={styles.h2}>
         {c.symbol} <Text style={styles.muted}>{c.name}</Text>
       </Text>
-      <Text style={styles.bigNumber} adjustsFontSizeToFit numberOfLines={1}>
-        {price(c.priceUsd)}
-      </Text>
+      {c.priceUsd != null ? (
+        <CountUp value={c.priceUsd} format={price} style={styles.bigNumber} />
+      ) : (
+        <Text style={styles.bigNumber}>{price(null)}</Text>
+      )}
       <View style={[styles.row, { justifyContent: 'center', gap: 14 }]}>
         <Change label="24h" v={c.change.h24} />
         <Change label="7d" v={c.change.d7} />
@@ -140,21 +143,21 @@ function VerdictCard({ v }: { v: NonNullable<CoinCheck['verdict']> }) {
         </Text>
         <Text style={{ color: fg, fontFamily: fonts.bodySemi }}>{v.summary}</Text>
       </View>
-      {v.checks.map((c) => (
-        <View key={c.id} style={{ flexDirection: 'row', gap: 10 }}>
+      {v.checks.map((c, i) => (
+        <Stagger key={c.id} index={i} style={{ flexDirection: 'row', gap: 10 }}>
           <Text style={{ color: MARK_COLOR[c.status], fontFamily: fonts.bodyBold, width: 16 }}>{MARK[c.status]}</Text>
           <Text
             style={[
               styles.bullet,
               {
                 flex: 1,
-                color: c.status === 'pass' ? palette.text : c.status === 'fail' ? palette.text : palette.text2,
+                color: c.status === 'skipped' ? palette.text2 : palette.text,
               },
             ]}
           >
             {c.plain}
           </Text>
-        </View>
+        </Stagger>
       ))}
       <Muted>The same checks every basket coin passes. Selling was tested with a ${v.exitTestUsd} quote.</Muted>
     </View>

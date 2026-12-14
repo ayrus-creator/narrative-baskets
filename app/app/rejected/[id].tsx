@@ -3,6 +3,7 @@ import { Stack, useLocalSearchParams } from 'expo-router'
 import { FlatList, Text, View } from 'react-native'
 import { ErrorBox } from '@/components/error-box'
 import { ChromeCoin, LockBadge } from '@/components/chrome-coin'
+import { Stagger } from '@/components/motion'
 import { Bullets, Card, LiveLoading, Muted, colors, styles } from '@/components/ui'
 import { api, RejectedToken } from '@/lib/api'
 import { plainError } from '@/lib/errors'
@@ -38,7 +39,11 @@ export default function RejectedScreen() {
             </Muted>
           }
           ListEmptyComponent={<Muted>Every coin in this theme made the basket.</Muted>}
-          renderItem={({ item }) => <RejectedCard r={item} />}
+          renderItem={({ item, index }) => (
+            <Stagger index={index} style={{ marginBottom: 12 }}>
+              <RejectedCard r={item} />
+            </Stagger>
+          )}
         />
       )}
     </>

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { GestureResponderEvent, LayoutChangeEvent, Text, View } from 'react-native'
 import Animated, { useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated'
 import Svg, { Defs, G, Line, LinearGradient as SvgGradient, Path, Rect, Stop } from 'react-native-svg'
+import { DrawIn } from '@/components/motion'
 import { useSettings } from '@/components/settings-provider'
 import { palette } from '@/components/theme'
 import { Card, Glow, Muted, PnL, Segmented, colors, styles } from '@/components/ui'
@@ -158,56 +159,58 @@ export function CandleChart({
       >
         <Glow opacity={0.3} />
         {width > 0 ? (
-          <Svg width={width} height={PRICE_H + VOL_H}>
-            <Line x1={0} x2={width} y1={PRICE_H} y2={PRICE_H} stroke={colors.border} strokeWidth={1} />
-            {items.map((c, i) => {
-              const color = c.up ? colors.gain : colors.loss
-              return (
-                <G key={i}>
-                  <Line x1={c.x} x2={c.x} y1={c.wickTop} y2={c.wickBottom} stroke={color} strokeWidth={1} />
-                  <Rect x={c.x - bodyW / 2} y={c.bodyY} width={bodyW} height={c.bodyH} fill={color} />
-                  <Rect
-                    x={c.x - bodyW / 2}
-                    y={c.volY}
-                    width={bodyW}
-                    height={c.volH}
-                    fill={color}
-                    opacity={active == null || active === i ? 0.35 : 0.15}
+          <DrawIn width={width} height={PRICE_H + VOL_H} revealKey={`${candles.length}:${candles[0]!.t}`}>
+            <Svg width={width} height={PRICE_H + VOL_H}>
+              <Line x1={0} x2={width} y1={PRICE_H} y2={PRICE_H} stroke={colors.border} strokeWidth={1} />
+              {items.map((c, i) => {
+                const color = c.up ? colors.gain : colors.loss
+                return (
+                  <G key={i}>
+                    <Line x1={c.x} x2={c.x} y1={c.wickTop} y2={c.wickBottom} stroke={color} strokeWidth={1} />
+                    <Rect x={c.x - bodyW / 2} y={c.bodyY} width={bodyW} height={c.bodyH} fill={color} />
+                    <Rect
+                      x={c.x - bodyW / 2}
+                      y={c.volY}
+                      width={bodyW}
+                      height={c.volH}
+                      fill={color}
+                      opacity={active == null || active === i ? 0.35 : 0.15}
+                    />
+                  </G>
+                )
+              })}
+              {g ? (
+                <>
+                  <Line
+                    x1={g.x}
+                    x2={g.x}
+                    y1={0}
+                    y2={PRICE_H + VOL_H}
+                    stroke={colors.text}
+                    strokeWidth={1}
+                    strokeDasharray="3,3"
                   />
-                </G>
-              )
-            })}
-            {g ? (
-              <>
-                <Line
-                  x1={g.x}
-                  x2={g.x}
-                  y1={0}
-                  y2={PRICE_H + VOL_H}
-                  stroke={colors.text}
-                  strokeWidth={1}
-                  strokeDasharray="3,3"
-                />
-                <Line
-                  x1={0}
-                  x2={width}
-                  y1={g.up ? g.bodyY : g.bodyY + g.bodyH}
-                  y2={g.up ? g.bodyY : g.bodyY + g.bodyH}
-                  stroke={colors.text}
-                  strokeWidth={1}
-                  strokeDasharray="3,3"
-                />
-                <Rect
-                  x={g.x - slot / 2}
-                  y={0}
-                  width={slot}
-                  height={PRICE_H + VOL_H}
-                  fill={colors.text}
-                  opacity={0.06}
-                />
-              </>
-            ) : null}
-          </Svg>
+                  <Line
+                    x1={0}
+                    x2={width}
+                    y1={g.up ? g.bodyY : g.bodyY + g.bodyH}
+                    y2={g.up ? g.bodyY : g.bodyY + g.bodyH}
+                    stroke={colors.text}
+                    strokeWidth={1}
+                    strokeDasharray="3,3"
+                  />
+                  <Rect
+                    x={g.x - slot / 2}
+                    y={0}
+                    width={slot}
+                    height={PRICE_H + VOL_H}
+                    fill={colors.text}
+                    opacity={0.06}
+                  />
+                </>
+              ) : null}
+            </Svg>
+          </DrawIn>
         ) : null}
       </View>
       <View style={styles.between}>
@@ -284,27 +287,29 @@ export function BasketVsSolCard({ categoryId, initialWidth }: { categoryId: stri
           <View onLayout={onLayout} style={{ height: LINE_H }} accessibilityLabel={basketSummary(q.data.change, tf)}>
             <Glow opacity={0.35} />
             {width > 0 ? (
-              <Svg width={width} height={LINE_H}>
-                <Path
-                  d={linePath(sol, width, LINE_H, min, max)}
-                  stroke={colors.muted}
-                  strokeWidth={1.5}
-                  strokeDasharray="4,3"
-                  fill="none"
-                />
-                <Defs>
-                  <SvgGradient id="basketLine" x1="0" y1="0" x2="1" y2="0">
-                    <Stop offset="0" stopColor={palette.crimson} />
-                    <Stop offset="1" stopColor={palette.crimson2} />
-                  </SvgGradient>
-                </Defs>
-                <Path
-                  d={linePath(basket, width, LINE_H, min, max)}
-                  stroke="url(#basketLine)"
-                  strokeWidth={2.5}
-                  fill="none"
-                />
-              </Svg>
+              <DrawIn width={width} height={LINE_H} revealKey={tf}>
+                <Svg width={width} height={LINE_H}>
+                  <Path
+                    d={linePath(sol, width, LINE_H, min, max)}
+                    stroke={colors.muted}
+                    strokeWidth={1.5}
+                    strokeDasharray="4,3"
+                    fill="none"
+                  />
+                  <Defs>
+                    <SvgGradient id="basketLine" x1="0" y1="0" x2="1" y2="0">
+                      <Stop offset="0" stopColor={palette.crimson} />
+                      <Stop offset="1" stopColor={palette.crimson2} />
+                    </SvgGradient>
+                  </Defs>
+                  <Path
+                    d={linePath(basket, width, LINE_H, min, max)}
+                    stroke="url(#basketLine)"
+                    strokeWidth={2.5}
+                    fill="none"
+                  />
+                </Svg>
+              </DrawIn>
             ) : null}
           </View>
           <Muted>
@@ -343,13 +348,15 @@ export function BasketSparkline({ categoryId, initialWidth }: { categoryId: stri
         ) : values.length < 2 ? (
           <Muted>No 7-day price history yet.</Muted>
         ) : width > 0 ? (
-          <Svg
-            width={width}
-            height={32}
-            accessibilityLabel={`Basket over 7 days ${change == null ? '' : signedPct(change)}`}
-          >
-            <Path d={linePath(values, width, 32, min, max)} stroke={color} strokeWidth={1.5} fill="none" />
-          </Svg>
+          <DrawIn width={width} height={32}>
+            <Svg
+              width={width}
+              height={32}
+              accessibilityLabel={`Basket over 7 days ${change == null ? '' : signedPct(change)}`}
+            >
+              <Path d={linePath(values, width, 32, min, max)} stroke={color} strokeWidth={1.5} fill="none" />
+            </Svg>
+          </DrawIn>
         ) : null}
       </View>
       {values.length >= 2 ? (

@@ -1,9 +1,11 @@
 import { Stack, useLocalSearchParams } from 'expo-router'
 import AsyncStorage from '@react-native-async-storage/async-storage'
+import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { Linking, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native'
 import { useWallet } from '@/components/wallet-provider'
-import { Banner, Button, Card, Muted, SectionTitle, Segmented, colors, styles } from '@/components/ui'
+import { BadgeReveal, basketLabel, CoinFlight } from '@/components/celebrate'
+import { Banner, Button, Card, Label, Muted, SectionTitle, Segmented, colors, styles } from '@/components/ui'
 import { WalletButton } from '@/components/wallet-button'
 import { api, SOL_MINT, SwapBuild, SwapStatus, USDC_MINT } from '@/lib/api'
 import {
@@ -16,6 +18,7 @@ import {
   sameDeal,
   settled,
   solscanAccount,
+  rejectionReasons,
   solscanTx,
   usd,
 } from '@/lib/format'
@@ -326,8 +329,26 @@ function Preview({
   onCancel: () => void
 }) {
   const t = build.totals
+  const basket = useQuery({ queryKey: ['basket', build.categoryId], queryFn: () => api.basket(build.categoryId) })
+  const left = basket.data?.rejected ?? []
   return (
     <>
+      <Card>
+        <Label>Your basket</Label>
+        <BadgeReveal
+          coins={build.legs.map((l) => ({
+            symbol: l.symbol,
+            image: basket.data?.tokens.find((x) => x.coinId === l.coinId)?.image ?? null,
+            caption: `${Math.round(l.weight * 100)}%`,
+          }))}
+          locked={left.slice(0, 4).map((r) => ({
+            symbol: r.symbol,
+            image: r.image,
+            reason: rejectionReasons(r)[0] ?? 'Failed a safety check',
+          }))}
+        />
+        {left.length > 4 ? <Muted>…and {left.length - 4} more coins left out for safety.</Muted> : null}
+      </Card>
       {refreshed ? (
         <Banner kind="info">
           Prices moved since your preview, so here is a fresh quote. Check the numbers and confirm again.
@@ -530,6 +551,9 @@ function Results({
     return () => clearInterval(timer)
   }, [phase, signatures, sendErrors, build, setPhase, wallet])
 
+  // The factsheet's query (cached): the theme's name and coin logos for the celebration.
+  const basket = useQuery({ queryKey: ['basket', build.categoryId], queryFn: () => api.basket(build.categoryId) })
+  const logo = (coinId: string) => basket.data?.tokens.find((t) => t.coinId === coinId)?.image ?? null
   const ok = results.filter((r) => r.state === 'confirmed').length
   const failed = results.filter((r) => r.state === 'failed' || r.state === 'not_sent').length
 
@@ -547,7 +571,13 @@ function Results({
             {ok} of {results.length} swaps confirmed, {failed} failed. See below.
           </Banner>
         ) : (
-          <Banner kind="success">All {ok} swaps confirmed.</Banner>
+          <>
+            <Banner kind="success">All {ok} swaps confirmed.</Banner>
+            <CoinFlight
+              coins={results.map((r) => ({ symbol: r.leg.symbol, image: logo(r.leg.coinId) }))}
+              label={basketLabel(ok, basket.data?.category.name)}
+            />
+          </>
         )
       ) : phase.searching ? null : phase.done ? (
         <Banner kind="warn">Some swaps haven’t confirmed yet. Check them on Solscan.</Banner>

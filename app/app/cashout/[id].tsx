@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { router, Stack, useLocalSearchParams } from 'expo-router'
 import { useEffect, useMemo, useState } from 'react'
 import { Linking, Pressable, ScrollView, Text } from 'react-native'
+import { CoinFlight } from '@/components/celebrate'
 import { DemoBanner, TryInstantly } from '@/components/demo'
 import { ErrorBox } from '@/components/error-box'
 import { useDemoBook } from '@/components/guardian'
@@ -216,7 +217,14 @@ export default function CashOutScreen() {
                       : 'Confirming on devnet…'}
               </Text>
               {phase.status?.state === 'confirmed' ? (
-                <Text style={styles.body}>{usdcAmount(phase.build.usdcOut)} demo USDC is back in your wallet.</Text>
+                <>
+                  <CoinFlight
+                    direction="out"
+                    coins={phase.build.legs.map((l) => ({ symbol: l.symbol }))}
+                    label={`${usdcAmount(phase.build.usdcOut)} demo USDC`}
+                  />
+                  <Text style={styles.body}>{usdcAmount(phase.build.usdcOut)} demo USDC is back in your wallet.</Text>
+                </>
               ) : null}
               {phase.status?.state === 'failed' ? (
                 <ErrorBox

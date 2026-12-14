@@ -4,6 +4,7 @@ import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { BasketSparkline } from '@/components/charts'
 import { CoinStack } from '@/components/chrome-coin'
+import { Stagger } from '@/components/motion'
 import { fonts } from '@/components/theme'
 import {
   Bullets,
@@ -99,8 +100,10 @@ export default function HomeScreen() {
           <>
             <SectionTitle right={<Muted>updated {timeAgo(q.data.updatedAt)}</Muted>}>Buyable themes</SectionTitle>
             {q.data.narratives.length === 0 ? <Muted>No theme passes every check right now.</Muted> : null}
-            {q.data.narratives.map((n) => (
-              <ThemeCard key={n.id} n={n} />
+            {q.data.narratives.map((n, i) => (
+              <Stagger key={n.id} index={i}>
+                <ThemeCard n={n} />
+              </Stagger>
             ))}
 
             <SectionTitle>Watchlist</SectionTitle>
@@ -109,8 +112,10 @@ export default function HomeScreen() {
               buyable.
             </Muted>
             {q.data.watchlist.length === 0 ? <Muted>Nothing on the watchlist right now.</Muted> : null}
-            {q.data.watchlist.map((n) => (
-              <WatchCard key={n.id} n={n} />
+            {q.data.watchlist.map((n, i) => (
+              <Stagger key={n.id} index={q.data.narratives.length + i}>
+                <WatchCard n={n} />
+              </Stagger>
             ))}
           </>
         )}

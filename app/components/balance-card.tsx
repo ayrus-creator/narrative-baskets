@@ -1,5 +1,6 @@
 import { Pressable, Text, View } from 'react-native'
 import { useDemoBook } from '@/components/guardian'
+import { CountUp } from '@/components/motion'
 import { useSettings } from '@/components/settings-provider'
 import { fonts, palette } from '@/components/theme'
 import { Glow, Label, PnL, colors, styles } from '@/components/ui'
@@ -41,9 +42,7 @@ export function BalanceCard({ onPress }: { onPress?: () => void }) {
         accessibilityLabel={hidden ? 'Show amounts' : 'Hide amounts'}
         hitSlop={10}
       >
-        <Text style={[styles.bigNumber, { textAlign: 'center' }]} adjustsFontSizeToFit numberOfLines={1}>
-          {usd(usdc + inBaskets)}
-        </Text>
+        <CountUp value={usdc + inBaskets} format={usd} style={[styles.bigNumber, { textAlign: 'center' }]} />
       </Pressable>
       {empty ? (
         <>

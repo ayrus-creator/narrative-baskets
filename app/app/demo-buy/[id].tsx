@@ -5,15 +5,16 @@ import { useEffect, useState } from 'react'
 import { Linking, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import { DemoBanner, DemoFeesNote, FaucetButton, TryInstantly } from '@/components/demo'
 import { ErrorBox } from '@/components/error-box'
-import { Button, Card, Muted, SectionTitle, colors, styles } from '@/components/ui'
+import { BadgeReveal, basketLabel, CoinFlight } from '@/components/celebrate'
+import { Button, Card, Label, Muted, SectionTitle, colors, styles } from '@/components/ui'
 import { WalletButton } from '@/components/wallet-button'
 import { useWallet } from '@/components/wallet-provider'
 import { fonts } from '@/components/theme'
-import { api, DemoBuild, SwapStatus } from '@/lib/api'
+import { api, Basket, DemoBuild, SwapStatus } from '@/lib/api'
 import { demoBuyError } from '@/lib/demo'
 import type { PlainError } from '@/lib/errors'
 import { purchaseFromBuild, updatePurchases, upsert } from '@/lib/purchases'
-import { amount, base64ToBytes, parseAmount, solscanTx, usd } from '@/lib/format'
+import { amount, base64ToBytes, parseAmount, rejectionReasons, solscanTx, usd } from '@/lib/format'
 import { secret } from '@/lib/money'
 import { WalletTimeoutError } from '@/lib/mwa'
 
@@ -42,6 +43,8 @@ export default function DemoBuyScreen() {
   const [error, setError] = useState<PlainError | null>(null)
   const parsed = parseAmount(text)
   const owner = wallet.account?.address
+  // The factsheet's query (usually cached): logos for the chrome coins and the coins left out.
+  const basket = useQuery({ queryKey: ['basket', id], queryFn: () => api.basket(id) })
   const portfolio = useQuery({
     queryKey: ['demo-portfolio', owner],
     queryFn: () => api.demoPortfolio(owner!),
@@ -170,7 +173,7 @@ export default function DemoBuyScreen() {
 
         {phase.kind === 'preview' || phase.kind === 'signing' ? (
           <>
-            <Preview build={phase.build} />
+            <Preview build={phase.build} basket={basket.data} />
             <Button
               title={
                 phase.kind === 'signing' ? 'Approve in your wallet…' : `Buy for ${phase.build.input.amount} demo USDC`
@@ -197,10 +200,19 @@ export default function DemoBuyScreen() {
                       : 'Confirming on devnet…'}
               </Text>
               {phase.status?.state === 'confirmed' ? (
-                <Muted>
-                  {phase.build.legs.map((l) => `${amount(l.amountOut)} ${l.symbol}`).join(' · ')} for{' '}
-                  {phase.build.input.amount} demo USDC.
-                </Muted>
+                <>
+                  <CoinFlight
+                    coins={phase.build.legs.map((l) => ({
+                      symbol: l.symbol,
+                      image: basket.data?.tokens.find((t) => t.coinId === l.coinId)?.image ?? null,
+                    }))}
+                    label={basketLabel(phase.build.legs.length, phase.build.categoryName ?? basket.data?.category.name)}
+                  />
+                  <Muted>
+                    {phase.build.legs.map((l) => `${amount(l.amountOut)} ${l.symbol}`).join(' · ')} for{' '}
+                    {phase.build.input.amount} demo USDC.
+                  </Muted>
+                </>
               ) : null}
               {phase.status?.state === 'failed' ? (
                 <ErrorBox
@@ -223,9 +235,27 @@ export default function DemoBuyScreen() {
   )
 }
 
-function Preview({ build }: { build: DemoBuild }) {
+function Preview({ build, basket }: { build: DemoBuild; basket?: Basket }) {
+  const logo = (coinId: string) => basket?.tokens.find((t) => t.coinId === coinId)?.image ?? null
+  const left = basket?.rejected ?? []
   return (
     <>
+      <Card>
+        <Label>Your basket</Label>
+        <BadgeReveal
+          coins={build.legs.map((l) => ({
+            symbol: l.symbol,
+            image: logo(l.coinId),
+            caption: `${Math.round(l.weight * 100)}%`,
+          }))}
+          locked={left.slice(0, 4).map((r) => ({
+            symbol: r.symbol,
+            image: r.image,
+            reason: rejectionReasons(r)[0] ?? 'Failed a safety check',
+          }))}
+        />
+        {left.length > 4 ? <Muted>…and {left.length - 4} more coins left out for safety.</Muted> : null}
+      </Card>
       <SectionTitle>You get (mock coins on devnet)</SectionTitle>
       {build.legs.map((l) => (
         <Card key={l.coinId}>

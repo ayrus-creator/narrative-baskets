@@ -273,6 +273,18 @@ An Android app (Expo, from the official Solana Mobile `expo-kit-minimal` templat
 
 It reads the server URL from `EXPO_PUBLIC_API_URL` and holds no keys. See `app/README.md`.
 
+**Design ("Crimson Chrome").** Near-black background with crimson and wine glows; Space Grotesk for numbers and
+headings, Inter for body text (loaded at runtime from `@expo-google-fonts`); green and red only for gains and
+losses. Glass cards (`expo-blur`), crimson gradient buttons, press = scale 0.97 + a light haptic. Coins are drawn as
+SVG chrome coins (`components/chrome-coin.tsx`): bevel, rim, embossed logo, a shine sweep and a slow spin.
+Motion (reanimated): new screens slide up on a spring while the one below scales to 0.94 and dims (a custom
+interpolator on expo-router's JS stack, `lib/transitions.ts`); cards stagger in 40 ms apart, totals count up,
+charts draw left to right. The preview is an "achievement" reveal: the basket's coins unlock from dark metal to
+chrome with rays and a burst, coins left out stay locked with their reason. After a buy the coins fly in arcs into a
+chrome-and-crimson basket (a haptic tick per coin) with Lottie confetti (`assets/lottie/confetti.json`, generated
+by `make-confetti.py`); cashing out flies them into a USDC coin. With the system's reduce motion setting on, every
+animation is skipped or becomes a fade. Text meets WCAG AA contrast (tested) and tap targets are at least 44 dp.
+
 ### Deploy (Render)
 
 `render.yaml` at the repo root is a Render Blueprint for one Node web service (root `server/`, `npm ci --include=dev`, `npm start`, health check `/health`).

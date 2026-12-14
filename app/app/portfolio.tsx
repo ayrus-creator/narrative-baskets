@@ -3,6 +3,7 @@ import { Linking, Pressable, RefreshControl, ScrollView, Text, View } from 'reac
 import { BalanceCard } from '@/components/balance-card'
 import { BasketSparkline } from '@/components/charts'
 import { CoinStack } from '@/components/chrome-coin'
+import { Stagger } from '@/components/motion'
 import { fonts } from '@/components/theme'
 import { DemoBanner, DemoFeesNote, FaucetButton, TryInstantly } from '@/components/demo'
 import { ErrorBox } from '@/components/error-box'
@@ -67,8 +68,10 @@ export default function PortfolioScreen() {
           {open.length === 0 && earlier.length === 0 ? (
             <Muted>No demo baskets yet: pick a theme on the home screen and buy it.</Muted>
           ) : null}
-          {open.map((p) => (
-            <PurchaseCard key={p.id} p={p} prices={prices} warnings={warnings.filter((w) => w.purchaseId === p.id)} />
+          {open.map((p, i) => (
+            <Stagger key={p.id} index={i} style={{ gap: 12 }}>
+              <PurchaseCard p={p} prices={prices} warnings={warnings.filter((w) => w.purchaseId === p.id)} />
+            </Stagger>
           ))}
 
           {earlier.length ? (

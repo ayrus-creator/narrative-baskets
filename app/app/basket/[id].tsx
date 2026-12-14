@@ -17,6 +17,7 @@ import {
 } from '@/components/ui'
 import { BasketVsSolCard } from '@/components/charts'
 import { ChromeCoin, CoinStack } from '@/components/chrome-coin'
+import { Stagger } from '@/components/motion'
 import { DemoBanner } from '@/components/demo'
 import { ErrorBox } from '@/components/error-box'
 import { useDemoBook } from '@/components/guardian'
@@ -103,8 +104,10 @@ export default function BasketScreen() {
 
             <SectionTitle>Coins ({q.data.tokens.length})</SectionTitle>
             {q.data.tokens.length ? <Muted>Tap a coin for its price chart.</Muted> : null}
-            {q.data.tokens.map((t) => (
-              <TokenCard key={t.coinId} t={t} />
+            {q.data.tokens.map((t, i) => (
+              <Stagger key={t.coinId} index={i}>
+                <TokenCard t={t} />
+              </Stagger>
             ))}
 
             <SectionTitle>Coins left out ({q.data.rejected.length})</SectionTitle>
