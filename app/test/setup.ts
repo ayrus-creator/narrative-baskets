@@ -60,3 +60,7 @@ vi.mock('expo-haptics', () => ({
   notificationAsync: vi.fn(async () => undefined),
   selectionAsync: vi.fn(async () => undefined),
 }))
+
+// Decorative motion off: screens render their final state at once (animation tests turn it back on).
+import { setMotionOverride } from '@/lib/motion-flag'
+setMotionOverride(false)

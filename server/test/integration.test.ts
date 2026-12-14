@@ -27,6 +27,8 @@ describe(`basket build from recorded fixtures (${CATEGORY})`, () => {
 
   it("reproduces the recorded selection", () => {
     expect(b.tokens.map((t) => t.symbol).sort()).toEqual(["BOME", "FARTCOIN", "FWOG", "NEET", "TROLL", "WIF"]);
+    // Logos from /coins/markets, for the app's chrome coins.
+    for (const t of b.tokens) expect(t.image).toMatch(/^https:\/\/coin-images\.coingecko\.com\//);
   });
 
   it("respects weight caps and sums to 100%", () => {

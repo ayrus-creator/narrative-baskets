@@ -3,7 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 import { useEffect, useRef, useState } from 'react'
 import { Linking, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native'
 import { useWallet } from '@/components/wallet-provider'
-import { Banner, Button, Card, Muted, SectionTitle, colors, styles } from '@/components/ui'
+import { Banner, Button, Card, Muted, SectionTitle, Segmented, colors, styles } from '@/components/ui'
 import { WalletButton } from '@/components/wallet-button'
 import { api, SOL_MINT, SwapBuild, SwapStatus, USDC_MINT } from '@/lib/api'
 import {
@@ -279,28 +279,14 @@ function AmountForm(p: {
   return (
     <Card>
       <Text style={styles.h2}>Pay with</Text>
-      <View style={styles.row}>
-        {(['USDC', 'SOL'] as const).map((a) => (
-          <Pressable
-            key={a}
-            onPress={() => p.setAsset(a)}
-            accessibilityRole="radio"
-            accessibilityState={{ selected: p.asset === a }}
-            style={[
-              styles.pill,
-              {
-                paddingHorizontal: 16,
-                paddingVertical: 8,
-                borderWidth: 1,
-                borderColor: colors.primary,
-                backgroundColor: p.asset === a ? colors.primary : '#fff',
-              },
-            ]}
-          >
-            <Text style={{ color: p.asset === a ? '#fff' : colors.primary, fontWeight: '700' }}>{a}</Text>
-          </Pressable>
-        ))}
-      </View>
+      <Segmented
+        options={[
+          { value: 'USDC', label: 'USDC' },
+          { value: 'SOL', label: 'SOL' },
+        ]}
+        value={p.asset}
+        onChange={p.setAsset}
+      />
       <Text style={styles.h2}>Amount (USD)</Text>
       <TextInput
         value={p.text}

@@ -111,7 +111,7 @@ export class SnapshotService {
       n.heat = b.heat;
       if (b.status === "ok") {
         n.flag = "basketable";
-        n.basket = { tokens: b.tokens.map((t) => ({ coinId: t.coinId, symbol: t.symbol, weight: t.weight })), unallocatedWeight: b.unallocatedWeight };
+        n.basket = { tokens: b.tokens.map((t) => ({ coinId: t.coinId, symbol: t.symbol, image: t.image ?? null, weight: t.weight })), unallocatedWeight: b.unallocatedWeight };
         n.riskometer = b.riskometer ? { level: b.riskometer.level, basketVolatility: b.riskometer.basketVolatility } : null;
         n.basketExitCost = b.exitCost?.basketExitCost ?? null;
         ok.push(n);

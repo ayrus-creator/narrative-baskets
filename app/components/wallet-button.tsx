@@ -1,7 +1,10 @@
 import { useState } from 'react'
-import { Alert, Pressable, Text } from 'react-native'
+import { Alert, Pressable, StyleSheet, Text } from 'react-native'
 import { useWallet } from '@/components/wallet-provider'
-import { colors, styles } from '@/components/ui'
+import { fonts, palette, TAP } from '@/components/theme'
+import { usePressFeedback } from '@/components/ui'
+import Animated from 'react-native-reanimated'
+import { LinearGradient } from 'expo-linear-gradient'
 import { shortAddress } from '@/lib/format'
 import { describeMwaError } from '@/lib/mwa'
 
@@ -35,30 +38,52 @@ export function WalletButton() {
     }
   }
 
+  const press = usePressFeedback()
   return (
     <Pressable
-      onPress={onPress}
+      onPress={() => {
+        press.tick()
+        void onPress()
+      }}
+      onPressIn={press.onPressIn}
+      onPressOut={press.onPressOut}
       disabled={busy}
       accessibilityRole="button"
-      style={({ pressed }) => [
-        styles.pill,
-        {
-          borderWidth: 1,
-          borderColor: colors.primary,
-          paddingHorizontal: 12,
-          paddingVertical: 8,
-          backgroundColor: account ? '#fff' : colors.primary,
-        },
-        (pressed || busy) && { opacity: 0.6 },
-      ]}
     >
-      <Text style={{ color: account ? colors.primary : '#fff', fontWeight: '700' }}>
-        {busy
-          ? '…'
-          : account
-            ? `${account.instant ? 'Demo account' : shortAddress(account.address)} · ${account.instant ? 'Sign out' : 'Disconnect'}`
-            : 'Connect wallet'}
-      </Text>
+      <Animated.View
+        style={[
+          {
+            minHeight: TAP - 4,
+            paddingHorizontal: 14,
+            borderRadius: 999,
+            justifyContent: 'center',
+            overflow: 'hidden',
+            borderWidth: 1,
+            borderColor: account ? palette.border : 'transparent',
+            borderTopColor: palette.borderTop,
+            backgroundColor: palette.surface,
+          },
+          !account && { boxShadow: '0 4px 18px rgba(209,2,22,0.45)' },
+          busy && { opacity: 0.6 },
+          press.style,
+        ]}
+      >
+        {!account ? (
+          <LinearGradient
+            colors={[palette.crimson, palette.crimson2]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={StyleSheet.absoluteFill}
+          />
+        ) : null}
+        <Text style={{ color: palette.text, fontFamily: fonts.bodySemi, fontSize: 13 }}>
+          {busy
+            ? '…'
+            : account
+              ? `${account.instant ? 'Demo account' : shortAddress(account.address)} · ${account.instant ? 'Sign out' : 'Disconnect'}`
+              : 'Connect wallet'}
+        </Text>
+      </Animated.View>
     </Pressable>
   )
 }

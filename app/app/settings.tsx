@@ -1,9 +1,10 @@
-import { Platform, Pressable, ScrollView, Switch, Text, View } from 'react-native'
+import { Platform, ScrollView, Switch, Text, View } from 'react-native'
 import { requestPinWidget } from 'react-native-android-widget'
 import { DIGEST_WHEN } from '@/components/book-sync'
 import { useIdentity } from '@/components/identity'
 import { useSettings } from '@/components/settings-provider'
-import { Button, Card, Muted, SectionTitle, colors, styles } from '@/components/ui'
+import { Button, Card, Muted, SectionTitle, Segmented, styles } from '@/components/ui'
+import { palette } from '@/components/theme'
 import { useWallet } from '@/components/wallet-provider'
 import { CURRENCIES, Currency } from '@/lib/money'
 import { usd } from '@/lib/format'
@@ -17,48 +18,20 @@ export default function SettingsScreen() {
   const identity = useIdentity()
   const { account, signedIn } = useWallet()
 
-  const option = (c: Currency) => {
-    const on = currency === c
-    return (
-      <Pressable
-        key={c}
-        onPress={() => setCurrency(c)}
-        accessibilityRole="radio"
-        accessibilityState={{ selected: on }}
-        style={{
-          flex: 1,
-          paddingVertical: 10,
-          alignItems: 'center',
-          borderRadius: 8,
-          backgroundColor: on ? colors.primary : 'transparent',
-        }}
-      >
-        <Text style={{ color: on ? '#fff' : colors.primary, fontWeight: '700' }}>
-          {c.toUpperCase()} {CURRENCIES[c].symbol}
-        </Text>
-      </Pressable>
-    )
-  }
-
   const pin = (widgetName: string) => () => void requestPinWidget({ widgetName }).catch(() => false)
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       <SectionTitle>Currency</SectionTitle>
       <Card>
-        <View
-          accessibilityRole="radiogroup"
-          style={{
-            flexDirection: 'row',
-            gap: 4,
-            padding: 4,
-            borderRadius: 10,
-            borderWidth: 1,
-            borderColor: colors.primary,
-          }}
-        >
-          {(['usd', 'inr', 'eur'] as const).map(option)}
-        </View>
+        <Segmented
+          options={(['usd', 'inr', 'eur'] as const).map((c) => ({
+            value: c,
+            label: `${c.toUpperCase()} ${CURRENCIES[c].symbol}`,
+          }))}
+          value={currency}
+          onChange={(c: Currency) => setCurrency(c)}
+        />
         <Muted>
           {currency === 'usd'
             ? 'Values show in US dollars.'
@@ -73,7 +46,13 @@ export default function SettingsScreen() {
       <Card>
         <View style={styles.between}>
           <Text style={styles.body}>Hide amounts</Text>
-          <Switch value={hidden} onValueChange={toggleHidden} accessibilityLabel="Hide amounts" />
+          <Switch
+            value={hidden}
+            onValueChange={toggleHidden}
+            accessibilityLabel="Hide amounts"
+            trackColor={{ false: 'rgba(255,255,255,0.12)', true: palette.crimson }}
+            thumbColor={palette.text}
+          />
         </View>
         <Muted>Shows **** instead of balances and values, here and on the widget. You can also tap your balance.</Muted>
       </Card>

@@ -1,6 +1,7 @@
 import { createContext, PropsWithChildren, useCallback, useContext, useMemo, useRef, useState } from 'react'
 import { Modal, Pressable, Text, View } from 'react-native'
-import { Button, colors, styles } from '@/components/ui'
+import { palette } from '@/components/theme'
+import { Button, Glow, Label, colors, styles } from '@/components/ui'
 import type { ApprovalSummary } from '@/lib/instant'
 
 type Ask = (summary: ApprovalSummary) => Promise<boolean>
@@ -35,29 +36,38 @@ export function ApprovalProvider({ children }: PropsWithChildren) {
     <ApprovalContext.Provider value={value}>
       {children}
       <Modal visible={!!summary} transparent animationType="slide" onRequestClose={() => answer(false)}>
-        <Pressable style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' }} onPress={() => answer(false)} />
+        <Pressable
+          style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)' }}
+          onPress={() => answer(false)}
+          accessibilityLabel="Cancel"
+        />
         {summary ? (
           <View
             accessibilityViewIsModal
             style={{
-              backgroundColor: colors.card,
-              borderTopLeftRadius: 18,
-              borderTopRightRadius: 18,
-              padding: 20,
-              paddingBottom: 32,
-              gap: 12,
+              backgroundColor: palette.surface,
+              borderTopLeftRadius: 28,
+              borderTopRightRadius: 28,
+              borderWidth: 1,
+              borderColor: palette.border,
+              borderTopColor: palette.borderTop,
+              padding: 22,
+              paddingBottom: 34,
+              gap: 14,
+              overflow: 'hidden',
             }}
           >
+            <Glow opacity={0.45} style={{ top: -120, bottom: undefined, height: 260 }} />
             <View
               style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: colors.border }}
             />
             <Text style={styles.h2}>{summary.title}</Text>
             <View style={{ gap: 4 }}>
-              <Text style={styles.muted}>You pay</Text>
-              <Text style={[styles.body, { fontWeight: '700' }]}>{summary.pay}</Text>
+              <Label>You pay</Label>
+              <Text style={[styles.h2, { fontSize: 22 }]}>{summary.pay}</Text>
             </View>
             <View style={{ gap: 4 }}>
-              <Text style={styles.muted}>You get</Text>
+              <Label>You get</Label>
               {summary.get.map((g) => (
                 <Text key={g} style={styles.body}>
                   {g}

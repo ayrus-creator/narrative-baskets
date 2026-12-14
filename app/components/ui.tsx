@@ -1,47 +1,131 @@
-import { PropsWithChildren, ReactNode, useState } from 'react'
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native'
+import { BlurView } from 'expo-blur'
+import * as Haptics from 'expo-haptics'
+import { LinearGradient } from 'expo-linear-gradient'
+import { PropsWithChildren, ReactNode, useId, useState } from 'react'
+import { ActivityIndicator, Pressable, StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native'
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated'
+import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg'
 import { useSettings } from '@/components/settings-provider'
+import { crimsonGradient, fonts, glassGradient, palette, TAP } from '@/components/theme'
 import type { Heat, HeatLabel, RiskLevel } from '@/lib/api'
 import { riskLabel, signedPct, signedUsd, TREND_EXPLAINER, trendWord, vsSolana } from '@/lib/format'
+import { useMotion } from '@/lib/motion'
 
+/**
+ * Colour roles used across the app, mapped onto the Crimson Chrome palette (components/theme.ts).
+ * `success` / `danger` stay semantic; profit and loss use `gain` / `loss` only.
+ */
 export const colors = {
-  text: '#111418',
-  muted: '#5b6470',
-  border: '#dde1e6',
-  card: '#ffffff',
-  bg: '#f4f5f7',
-  primary: '#4b3fd8',
-  danger: '#b3261e',
-  dangerBg: '#fdecea',
-  success: '#1b6b30',
-  successBg: '#e7f5ea',
-  warnBg: '#fff4d6',
-  warn: '#7a5300',
+  text: palette.text,
+  muted: palette.text2,
+  border: palette.border,
+  card: palette.surface,
+  bg: palette.bg,
+  /** Crimson for text, links and outlines (legible on the dark background). */
+  primary: palette.crimsonInk,
+  crimson: palette.crimson,
+  danger: palette.crimsonInk,
+  dangerBg: 'rgba(160,1,22,0.22)',
+  success: palette.gain,
+  successBg: 'rgba(61,220,151,0.10)',
+  warnBg: 'rgba(233,89,28,0.14)',
+  warn: palette.warm2,
+  gain: palette.gain,
+  loss: palette.loss,
 }
 
-const heatColors: Record<HeatLabel, { bg: string; fg: string }> = {
-  HOT: { bg: '#fde2e1', fg: '#a1251b' },
-  WARM: { bg: '#fff0d6', fg: '#8a5300' },
-  COOLING: { bg: '#e3edfb', fg: '#24508f' },
+/** Rising: crimson glow; Steady: warm; Fading: grey. */
+export const heatTone: Record<HeatLabel, string> = {
+  HOT: palette.crimson2,
+  WARM: palette.warm,
+  COOLING: 'rgba(220,215,215,0.35)',
+}
+const heatInk: Record<HeatLabel, string> = { HOT: palette.crimsonInk, WARM: palette.warm2, COOLING: palette.text2 }
+
+const riskInk: Record<RiskLevel, string> = {
+  LOW: palette.text,
+  MODERATE: palette.warm2,
+  HIGH: palette.warm,
+  VERY_HIGH: palette.crimsonInk,
 }
 
-const riskColors: Record<RiskLevel, { bg: string; fg: string }> = {
-  LOW: { bg: '#e7f5ea', fg: '#1b6b30' },
-  MODERATE: { bg: '#fff4d6', fg: '#7a5300' },
-  HIGH: { bg: '#fde9d9', fg: '#8f3b00' },
-  VERY_HIGH: { bg: '#fde2e1', fg: '#a1251b' },
-}
-
-export function Pill({ text, bg, fg }: { text: string; bg: string; fg: string }) {
+/** A soft radial glow (deep wine to transparent) to sit behind key numbers and charts. */
+export function Glow({
+  color = palette.wine2,
+  opacity = 0.55,
+  style,
+}: {
+  color?: string
+  opacity?: number
+  style?: StyleProp<ViewStyle>
+}) {
+  const id = useId().replace(/[^a-zA-Z0-9]/g, '')
   return (
-    <View style={[styles.pill, { backgroundColor: bg }]}>
+    <View pointerEvents="none" style={[StyleSheet.absoluteFill, style]}>
+      <Svg width="100%" height="100%">
+        <Defs>
+          <RadialGradient id={`g${id}`} cx="50%" cy="50%" rx="50%" ry="50%">
+            <Stop offset="0" stopColor={color} stopOpacity={opacity} />
+            <Stop offset="0.55" stopColor={color} stopOpacity={opacity * 0.35} />
+            <Stop offset="1" stopColor={color} stopOpacity={0} />
+          </RadialGradient>
+        </Defs>
+        <Rect x="0" y="0" width="100%" height="100%" fill={`url(#g${id})`} />
+      </Svg>
+    </View>
+  )
+}
+
+/** Press feedback: scale to 0.97 with a spring and a light haptic tick (no scale with reduce motion). */
+export function usePressFeedback(haptic = true) {
+  const motion = useMotion()
+  const scale = useSharedValue(1)
+  const style = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }))
+  return {
+    style,
+    onPressIn: () => {
+      if (motion) scale.set(withSpring(0.97, { damping: 18, stiffness: 400 }))
+    },
+    onPressOut: () => {
+      scale.set(withSpring(1, { damping: 14, stiffness: 300 }))
+    },
+    tick: () => {
+      if (haptic) void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined)
+    },
+  }
+}
+
+/** Glass: blur, a faint gradient fill, 1 px border with a lighter top edge, and an inner highlight line. */
+function GlassFill({ radius }: { radius: number }) {
+  return (
+    <>
+      <BlurView intensity={24} tint="dark" style={[StyleSheet.absoluteFill, { borderRadius: radius }]} />
+      <LinearGradient
+        colors={glassGradient}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 0.4, y: 1 }}
+        style={[StyleSheet.absoluteFill, { borderRadius: radius }]}
+      />
+      <LinearGradient
+        colors={['rgba(255,255,255,0)', 'rgba(255,255,255,0.18)', 'rgba(255,255,255,0)']}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 0 }}
+        style={{ position: 'absolute', top: 0, left: radius, right: radius, height: 1 }}
+      />
+    </>
+  )
+}
+
+export function Pill({ text, fg, bg }: { text: string; fg: string; bg?: string }) {
+  return (
+    <View style={[styles.pill, { borderColor: fg, backgroundColor: bg ?? 'rgba(255,255,255,0.04)' }]}>
       <Text style={[styles.pillText, { color: fg }]}>{text}</Text>
     </View>
   )
 }
 
 /** Rising / Steady / Fading (the API's HOT / WARM / COOLING). */
-export const HeatPill = ({ label }: { label: HeatLabel }) => <Pill text={trendWord[label]} {...heatColors[label]} />
+export const HeatPill = ({ label }: { label: HeatLabel }) => <Pill text={trendWord[label]} fg={heatInk[label]} />
 
 /** The trend pill, "-2.1% vs Solana this week", and an (i) that explains what it means. */
 export function Trend({ heat }: { heat: Heat }) {
@@ -56,9 +140,9 @@ export function Trend({ heat }: { heat: Heat }) {
           onPress={() => setOpen((v) => !v)}
           accessibilityRole="button"
           accessibilityLabel="What does this mean?"
-          hitSlop={10}
+          hitSlop={14}
         >
-          <Text style={{ color: colors.primary, fontWeight: '700' }}>ⓘ</Text>
+          <Text style={{ color: colors.primary, fontFamily: fonts.bodyBold }}>ⓘ</Text>
         </Pressable>
       </View>
       {open ? <Text style={styles.muted}>{TREND_EXPLAINER}</Text> : null}
@@ -66,35 +150,86 @@ export function Trend({ heat }: { heat: Heat }) {
   )
 }
 
-/** "+$1.20 (+4.3%)" in green, red or grey; without `usd`, just "(+4.3%)". */
+/** "+$1.20 (+4.3%)" in gain green, loss red or grey; without `usd`, just "(+4.3%)". */
 export function PnL({ usd, pct }: { usd?: number | null; pct: number | null }) {
   useSettings() // re-render when the currency or "hide amounts" changes
   const sign = usd ?? pct
   if (sign == null) return <Text style={styles.muted}>–</Text>
   const up = usd != null ? usd > 0.004 : sign > 0.0004
   const down = usd != null ? usd < -0.004 : sign < -0.0004
-  const color = up ? colors.success : down ? colors.danger : colors.muted
+  const color = up ? colors.gain : down ? colors.loss : colors.muted
   return (
-    <Text style={{ color, fontWeight: '700' }}>
+    <Text style={{ color, fontFamily: fonts.displayMedium, fontWeight: '600' }}>
       {usd != null ? signedUsd(usd) : ''}
       {pct != null ? `${usd != null ? ' ' : ''}(${signedPct(pct)})` : ''}
     </Text>
   )
 }
 
-export const RiskPill = ({ level }: { level: RiskLevel }) => <Pill text={riskLabel[level]} {...riskColors[level]} />
+export const RiskPill = ({ level }: { level: RiskLevel }) => <Pill text={riskLabel[level]} fg={riskInk[level]} />
 
-export function Card({ children, onPress }: PropsWithChildren<{ onPress?: () => void }>) {
-  if (!onPress) return <View style={styles.card}>{children}</View>
+/**
+ * A glass card. `accent` draws a glowing strip down the left edge (theme cards: crimson for Rising, warm for
+ * Steady, grey for Fading). With `onPress` it scales on press and ticks.
+ */
+export function Card({
+  children,
+  onPress,
+  accent,
+  style,
+}: PropsWithChildren<{ onPress?: () => void; accent?: string; style?: StyleProp<ViewStyle> }>) {
+  const press = usePressFeedback()
+  const body = (
+    <>
+      <GlassFill radius={20} />
+      {accent ? (
+        <>
+          <View
+            style={{
+              position: 'absolute',
+              left: 0,
+              top: 14,
+              bottom: 14,
+              width: 3,
+              borderRadius: 2,
+              backgroundColor: accent,
+            }}
+          />
+          <View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              left: 0,
+              top: 14,
+              bottom: 14,
+              width: 3,
+              boxShadow: `0 0 14px 2px ${accent}`,
+            }}
+          />
+        </>
+      ) : null}
+      {children}
+    </>
+  )
+  if (!onPress) return <View style={[styles.card, style]}>{body}</View>
   return (
     <Pressable
-      onPress={onPress}
-      style={({ pressed }) => [styles.card, pressed && { opacity: 0.7 }]}
+      onPress={() => {
+        press.tick()
+        onPress()
+      }}
+      onPressIn={press.onPressIn}
+      onPressOut={press.onPressOut}
       accessibilityRole="button"
     >
-      {children}
+      <Animated.View style={[styles.card, style, press.style]}>{body}</Animated.View>
     </Pressable>
   )
+}
+
+/** Small uppercase label with wide tracking. */
+export function Label({ children, color }: PropsWithChildren<{ color?: string }>) {
+  return <Text style={[styles.label, color ? { color } : null]}>{children}</Text>
 }
 
 export function SectionTitle({ children, right }: PropsWithChildren<{ right?: ReactNode }>) {
@@ -111,17 +246,21 @@ export function Banner({ kind, children }: PropsWithChildren<{ kind: 'warn' | 'd
     kind === 'danger'
       ? { bg: colors.dangerBg, fg: colors.danger }
       : kind === 'success'
-        ? { bg: colors.successBg, fg: colors.success }
+        ? { bg: 'rgba(255,255,255,0.05)', fg: palette.text }
         : kind === 'warn'
           ? { bg: colors.warnBg, fg: colors.warn }
-          : { bg: '#eceafd', fg: colors.primary }
+          : { bg: 'rgba(255,255,255,0.05)', fg: palette.text }
   return (
     <View style={[styles.banner, { backgroundColor: c.bg }]}>
-      <Text style={{ color: c.fg, fontWeight: '600' }}>{children}</Text>
+      <Text style={{ color: c.fg, fontFamily: fonts.bodySemi }}>{children}</Text>
     </View>
   )
 }
 
+/**
+ * Primary: crimson-gradient glass with a soft glow. Secondary: clear glass with a crimson outline.
+ * Pressing scales to 0.97 with a light haptic.
+ */
 export function Button({
   title,
   onPress,
@@ -136,25 +275,96 @@ export function Button({
   variant?: 'primary' | 'secondary'
 }) {
   const off = disabled || loading
+  const press = usePressFeedback()
+  const primary = variant === 'primary'
   return (
     <Pressable
-      onPress={onPress}
+      onPress={() => {
+        press.tick()
+        onPress()
+      }}
+      onPressIn={press.onPressIn}
+      onPressOut={press.onPressOut}
       disabled={off}
       accessibilityRole="button"
       accessibilityState={{ disabled: off }}
-      style={({ pressed }) => [
-        styles.button,
-        variant === 'secondary' ? styles.buttonSecondary : { backgroundColor: colors.primary },
-        off && { opacity: 0.5 },
-        pressed && { opacity: 0.8 },
-      ]}
     >
-      {loading ? (
-        <ActivityIndicator color={variant === 'secondary' ? colors.primary : '#fff'} />
-      ) : (
-        <Text style={[styles.buttonText, variant === 'secondary' && { color: colors.primary }]}>{title}</Text>
-      )}
+      <Animated.View
+        style={[
+          styles.button,
+          primary ? styles.buttonPrimary : styles.buttonSecondary,
+          off && { opacity: 0.45 },
+          press.style,
+        ]}
+      >
+        {primary ? (
+          <>
+            <LinearGradient
+              colors={crimsonGradient}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={[StyleSheet.absoluteFill, { borderRadius: 16 }]}
+            />
+            <LinearGradient
+              colors={['rgba(255,255,255,0.22)', 'rgba(255,255,255,0)']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 0, y: 0.6 }}
+              style={[StyleSheet.absoluteFill, { borderRadius: 16 }]}
+            />
+          </>
+        ) : (
+          <GlassFill radius={16} />
+        )}
+        {loading ? (
+          <ActivityIndicator color={primary ? palette.text : colors.primary} />
+        ) : (
+          <Text style={[styles.buttonText, !primary && { color: palette.text }]}>{title}</Text>
+        )}
+      </Animated.View>
     </Pressable>
+  )
+}
+
+/** Two or three options in a glass track; the selected one is crimson. */
+export function Segmented<T extends string>({
+  options,
+  value,
+  onChange,
+  role = 'radio',
+}: {
+  options: readonly { value: T; label: string }[]
+  value: T
+  onChange: (v: T) => void
+  role?: 'radio' | 'tab'
+}) {
+  return (
+    <View accessibilityRole={role === 'radio' ? 'radiogroup' : 'tablist'} style={styles.segmented}>
+      {options.map((o) => {
+        const on = o.value === value
+        return (
+          <Pressable
+            key={o.value}
+            onPress={() => {
+              if (!on) void Haptics.selectionAsync().catch(() => undefined)
+              onChange(o.value)
+            }}
+            accessibilityRole={role}
+            accessibilityState={{ selected: on }}
+            style={[styles.segment, on && { backgroundColor: palette.crimson }]}
+          >
+            {on ? (
+              <LinearGradient
+                colors={crimsonGradient}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={[StyleSheet.absoluteFill, { borderRadius: 12 }]}
+              />
+            ) : null}
+            <Text style={{ color: on ? palette.text : palette.text2, fontFamily: fonts.bodySemi }}>{o.label}</Text>
+          </Pressable>
+        )
+      })}
+    </View>
   )
 }
 
@@ -164,7 +374,7 @@ export function Muted({ children }: PropsWithChildren) {
 
 export function Bullets({ items, color }: { items: string[]; color?: string }) {
   return (
-    <View style={{ gap: 2 }}>
+    <View style={{ gap: 4 }}>
       {items.map((t, i) => (
         <Text key={i} style={[styles.bullet, color ? { color } : null]}>
           • {t}
@@ -203,46 +413,93 @@ export function LiveLoading({
 }
 
 export const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.bg },
-  content: { padding: 16, gap: 12, paddingBottom: 40 },
+  screen: { flex: 1, backgroundColor: palette.bg },
+  content: { padding: 18, gap: 14, paddingBottom: 48 },
   card: {
-    backgroundColor: colors.card,
-    borderColor: colors.border,
+    backgroundColor: palette.surface,
+    borderColor: palette.border,
+    borderTopColor: palette.borderTop,
     borderWidth: 1,
-    borderRadius: 12,
-    padding: 14,
-    gap: 8,
+    borderRadius: 20,
+    padding: 16,
+    gap: 10,
+    overflow: 'hidden',
   },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   between: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  title: { fontSize: 22, fontWeight: '700', color: colors.text },
-  h2: { fontSize: 17, fontWeight: '700', color: colors.text },
-  body: { fontSize: 15, color: colors.text },
-  muted: { fontSize: 13, color: colors.muted },
-  bullet: { fontSize: 14, color: colors.text, lineHeight: 20 },
-  pill: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
-  pillText: { fontSize: 12, fontWeight: '700' },
-  sectionRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 },
-  sectionTitle: { fontSize: 18, fontWeight: '700', color: colors.text },
-  banner: { padding: 12, borderRadius: 10 },
-  button: { paddingVertical: 14, borderRadius: 10, alignItems: 'center', justifyContent: 'center', minHeight: 48 },
-  buttonSecondary: { backgroundColor: '#fff', borderWidth: 1, borderColor: colors.primary },
-  buttonText: { color: '#fff', fontWeight: '700', fontSize: 16 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8, padding: 24 },
-  searchBox: {
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    backgroundColor: '#fff',
+  title: { fontSize: 24, fontFamily: fonts.display, color: palette.text, letterSpacing: -0.5 },
+  h2: { fontSize: 18, fontFamily: fonts.display, color: palette.text, letterSpacing: -0.2 },
+  body: { fontSize: 15, fontFamily: fonts.body, color: palette.text, lineHeight: 21 },
+  muted: { fontSize: 13, fontFamily: fonts.body, color: palette.text2, lineHeight: 18 },
+  bullet: { fontSize: 14, fontFamily: fonts.body, color: palette.text, lineHeight: 20 },
+  label: {
+    fontSize: 11,
+    fontFamily: fonts.bodySemi,
+    color: palette.text2,
+    letterSpacing: 1.8,
+    textTransform: 'uppercase',
   },
+  bigNumber: { fontSize: 48, fontFamily: fonts.display, color: palette.text, letterSpacing: -1.5 },
+  pill: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, borderWidth: 1 },
+  pillText: { fontSize: 11, fontFamily: fonts.bodyBold, letterSpacing: 0.8, textTransform: 'uppercase' },
+  sectionRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 14 },
+  sectionTitle: {
+    fontSize: 12,
+    fontFamily: fonts.bodySemi,
+    color: palette.text2,
+    letterSpacing: 2,
+    textTransform: 'uppercase',
+  },
+  banner: { padding: 12, borderRadius: 14, borderWidth: 1, borderColor: palette.border },
+  button: {
+    minHeight: 52,
+    paddingVertical: 14,
+    paddingHorizontal: 18,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  buttonPrimary: { boxShadow: '0 6px 24px rgba(209,2,22,0.45)' },
+  buttonSecondary: { borderWidth: 1, borderColor: 'rgba(255,107,129,0.45)', backgroundColor: palette.surface },
+  buttonText: { color: palette.text, fontFamily: fonts.bodyBold, fontSize: 16, letterSpacing: 0.2 },
+  segmented: {
+    flexDirection: 'row',
+    gap: 4,
+    padding: 4,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: palette.border,
+    backgroundColor: palette.surface,
+  },
+  segment: {
+    flex: 1,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 12,
+    overflow: 'hidden',
+    backgroundColor: 'transparent',
+  },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8, padding: 24 },
   input: {
     borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 10,
-    padding: 12,
-    fontSize: 20,
-    backgroundColor: '#fff',
-    color: colors.text,
+    borderColor: palette.border,
+    borderTopColor: palette.borderTop,
+    borderRadius: 14,
+    padding: 14,
+    fontSize: 24,
+    fontFamily: fonts.display,
+    backgroundColor: palette.surface,
+    color: palette.text,
+  },
+  searchBox: {
+    borderWidth: 1,
+    borderColor: palette.border,
+    borderTopColor: palette.borderTop,
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    minHeight: TAP,
+    backgroundColor: palette.surface,
   },
 })

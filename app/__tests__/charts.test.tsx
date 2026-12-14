@@ -113,12 +113,17 @@ describe('CoinChartCard', () => {
         : undefined,
     )
     const s = await render(withQuery(<CoinChartCard mint={MINT} initialWidth={300} />))
-    expect(s.getByTestId('chart-skeleton')).toBeTruthy()
     await waitFor(() => expect(s.getByText(/Last \$1\.40/)).toBeTruthy())
     expect(s.getByText('(+40.0%)')).toBeTruthy()
     expect(urls.at(-1)).toMatch(/\?tf=1d$/)
     await fireEvent.press(s.getByText('30D'))
     await waitFor(() => expect(urls.at(-1)).toMatch(/\?tf=30d$/))
+  })
+
+  it('shows a skeleton while loading', async () => {
+    vi.stubGlobal('fetch', () => new Promise(() => undefined))
+    const s = await render(withQuery(<CoinChartCard mint={MINT} />))
+    expect(s.getByTestId('chart-skeleton')).toBeTruthy()
   })
 
   it('explains a missing chart in plain words', async () => {

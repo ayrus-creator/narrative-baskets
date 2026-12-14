@@ -1,9 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { Alert, Linking, Pressable, Text, View } from 'react-native'
+import { Alert, Linking, Pressable, Text } from 'react-native'
 import { useIdentity } from '@/components/identity'
+import { fonts } from '@/components/theme'
 import { useMode } from '@/components/mode-provider'
-import { Banner, Button, colors, styles } from '@/components/ui'
+import { Banner, Button, colors, Segmented, styles } from '@/components/ui'
 import { useWallet } from '@/components/wallet-provider'
 import { api } from '@/lib/api'
 import { plainError } from '@/lib/errors'
@@ -12,42 +13,15 @@ import { solscanTx } from '@/lib/format'
 /** "Demo (devnet)" / "Real (mainnet)". */
 export function ModeSwitch() {
   const { mode, setMode } = useMode()
-  const option = (m: 'demo' | 'real', label: string) => {
-    const on = mode === m
-    return (
-      <Pressable
-        key={m}
-        onPress={() => setMode(m)}
-        accessibilityRole="radio"
-        accessibilityState={{ selected: on }}
-        style={{
-          flex: 1,
-          paddingVertical: 10,
-          alignItems: 'center',
-          borderRadius: 8,
-          backgroundColor: on ? colors.primary : 'transparent',
-        }}
-      >
-        <Text style={{ color: on ? '#fff' : colors.primary, fontWeight: '700' }}>{label}</Text>
-      </Pressable>
-    )
-  }
   return (
-    <View
-      accessibilityRole="radiogroup"
-      style={{
-        flexDirection: 'row',
-        gap: 4,
-        padding: 4,
-        borderRadius: 10,
-        borderWidth: 1,
-        borderColor: colors.primary,
-        backgroundColor: '#fff',
-      }}
-    >
-      {option('demo', 'Demo (devnet)')}
-      {option('real', 'Real (mainnet)')}
-    </View>
+    <Segmented
+      options={[
+        { value: 'demo', label: 'Demo (devnet)' },
+        { value: 'real', label: 'Real (mainnet)' },
+      ]}
+      value={mode}
+      onChange={setMode}
+    />
   )
 }
 
@@ -130,8 +104,14 @@ export function TryInstantly() {
     }
   }
   return (
-    <Pressable onPress={onPress} disabled={busy} accessibilityRole="button" hitSlop={8}>
-      <Text style={{ color: colors.primary, fontWeight: '600' }}>
+    <Pressable
+      onPress={onPress}
+      disabled={busy}
+      accessibilityRole="button"
+      hitSlop={14}
+      style={{ minHeight: 44, justifyContent: 'center' }}
+    >
+      <Text style={{ color: colors.primary, fontFamily: fonts.bodySemi }}>
         {busy ? 'Creating a demo account…' : 'No wallet? Try instantly ›'}
       </Text>
     </Pressable>

@@ -1,10 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
-import { GestureResponderEvent, LayoutChangeEvent, Pressable, Text, View } from 'react-native'
+import { GestureResponderEvent, LayoutChangeEvent, Text, View } from 'react-native'
 import Animated, { useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated'
-import Svg, { G, Line, Path, Rect } from 'react-native-svg'
+import Svg, { Defs, G, Line, LinearGradient as SvgGradient, Path, Rect, Stop } from 'react-native-svg'
 import { useSettings } from '@/components/settings-provider'
-import { Card, Muted, PnL, colors, styles } from '@/components/ui'
+import { palette } from '@/components/theme'
+import { Card, Glow, Muted, PnL, Segmented, colors, styles } from '@/components/ui'
 import { api, BasketTf, CoinTf } from '@/lib/api'
 import { Candle, candleLayout, candleTime, extent, indexAt, linePath, price } from '@/lib/chart-math'
 import { signedPct } from '@/lib/format'
@@ -32,7 +33,7 @@ export function ChartSkeleton({ height }: { height: number }) {
     <Animated.View
       accessibilityLabel="Loading chart"
       testID="chart-skeleton"
-      style={[{ height, borderRadius: 8, backgroundColor: colors.border }, style]}
+      style={[{ height, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.06)' }, style]}
     />
   )
 }
@@ -66,32 +67,12 @@ export function Tabs<T extends string>({
   onChange: (v: T) => void
 }) {
   return (
-    <View style={{ flexDirection: 'row', gap: 6 }} accessibilityRole="tablist">
-      {options.map((o) => {
-        const on = o === value
-        return (
-          <Pressable
-            key={o}
-            onPress={() => onChange(o)}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: on }}
-            hitSlop={6}
-            style={{
-              paddingHorizontal: 12,
-              paddingVertical: 5,
-              borderRadius: 999,
-              borderWidth: 1,
-              borderColor: on ? colors.primary : colors.border,
-              backgroundColor: on ? colors.primary : 'transparent',
-            }}
-          >
-            <Text style={{ fontSize: 13, fontWeight: '700', color: on ? '#fff' : colors.muted }}>
-              {o.toUpperCase()}
-            </Text>
-          </Pressable>
-        )
-      })}
-    </View>
+    <Segmented
+      role="tab"
+      options={options.map((o) => ({ value: o, label: o.toUpperCase() }))}
+      value={value}
+      onChange={onChange}
+    />
   )
 }
 
@@ -175,11 +156,12 @@ export function CandleChart({
         accessibilityLabel={`Price chart, ${candles.length} candles, last price ${price(last.c)}`}
         {...handlers}
       >
+        <Glow opacity={0.3} />
         {width > 0 ? (
           <Svg width={width} height={PRICE_H + VOL_H}>
             <Line x1={0} x2={width} y1={PRICE_H} y2={PRICE_H} stroke={colors.border} strokeWidth={1} />
             {items.map((c, i) => {
-              const color = c.up ? colors.success : colors.danger
+              const color = c.up ? colors.gain : colors.loss
               return (
                 <G key={i}>
                   <Line x1={c.x} x2={c.x} y1={c.wickTop} y2={c.wickBottom} stroke={color} strokeWidth={1} />
@@ -292,7 +274,7 @@ export function BasketVsSolCard({ categoryId, initialWidth }: { categoryId: stri
       ) : (
         <>
           <View style={styles.row}>
-            <LegendDot color={colors.primary} />
+            <LegendDot color={palette.crimson2} />
             <Text style={styles.body}>This basket</Text>
             <PnL pct={q.data.change.basket} />
             <LegendDot color={colors.muted} />
@@ -300,6 +282,7 @@ export function BasketVsSolCard({ categoryId, initialWidth }: { categoryId: stri
             <PnL pct={q.data.change.sol} />
           </View>
           <View onLayout={onLayout} style={{ height: LINE_H }} accessibilityLabel={basketSummary(q.data.change, tf)}>
+            <Glow opacity={0.35} />
             {width > 0 ? (
               <Svg width={width} height={LINE_H}>
                 <Path
@@ -309,10 +292,16 @@ export function BasketVsSolCard({ categoryId, initialWidth }: { categoryId: stri
                   strokeDasharray="4,3"
                   fill="none"
                 />
+                <Defs>
+                  <SvgGradient id="basketLine" x1="0" y1="0" x2="1" y2="0">
+                    <Stop offset="0" stopColor={palette.crimson} />
+                    <Stop offset="1" stopColor={palette.crimson2} />
+                  </SvgGradient>
+                </Defs>
                 <Path
                   d={linePath(basket, width, LINE_H, min, max)}
-                  stroke={colors.primary}
-                  strokeWidth={2}
+                  stroke="url(#basketLine)"
+                  strokeWidth={2.5}
                   fill="none"
                 />
               </Svg>
@@ -345,7 +334,7 @@ export function BasketSparkline({ categoryId, initialWidth }: { categoryId: stri
   const values = q.data?.points.map((p) => p.basket) ?? []
   const [min, max] = extent(values)
   const change = q.data?.change.basket ?? null
-  const color = change == null ? colors.muted : change >= 0 ? colors.success : colors.danger
+  const color = change == null ? colors.muted : change >= 0 ? colors.gain : colors.loss
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
       <View style={{ flex: 1, height: 32 }} onLayout={onLayout}>

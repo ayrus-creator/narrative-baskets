@@ -1,9 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query'
 import * as Sharing from 'expo-sharing'
 import { ComponentRef, useRef, useState } from 'react'
-import { Alert, Share, Text, View } from 'react-native'
+import { LinearGradient } from 'expo-linear-gradient'
+import { Alert, Share, StyleSheet, Text, View } from 'react-native'
 import { captureRef } from 'react-native-view-shot'
-import { Button, colors } from '@/components/ui'
+import { CoinStack } from '@/components/chrome-coin'
+import { fonts, palette } from '@/components/theme'
+import { Button, Glow } from '@/components/ui'
 import { api, Basket } from '@/lib/api'
 import { trendWord } from '@/lib/format'
 import { shareHeadline } from '@/lib/summary'
@@ -28,22 +31,37 @@ export function ShareCardView({ d }: { d: ShareCardData }) {
       style={{
         width: 360,
         height: 360,
-        backgroundColor: colors.primary,
+        backgroundColor: palette.bg,
         padding: 24,
         justifyContent: 'space-between',
+        overflow: 'hidden',
       }}
     >
-      <Text style={{ color: '#d9d5ff', fontWeight: '700', fontSize: 14, letterSpacing: 1 }}>NARRATIVE BASKETS</Text>
-      <View style={{ gap: 12 }}>
-        <Text style={{ color: '#fff', fontWeight: '800', fontSize: 28, lineHeight: 34 }}>
+      <LinearGradient
+        colors={[palette.wine, palette.bg]}
+        start={{ x: 1, y: 0 }}
+        end={{ x: 0, y: 1 }}
+        style={StyleSheet.absoluteFill}
+      />
+      <Glow opacity={0.6} style={{ left: 120, top: -80, right: -80, bottom: 160 }} />
+      <Text style={{ color: palette.text2, fontFamily: fonts.bodySemi, fontSize: 11, letterSpacing: 2.4 }}>
+        NARRATIVE BASKETS
+      </Text>
+      <View style={{ gap: 14 }}>
+        <CoinStack coins={d.coins.slice(0, 6).map((symbol) => ({ symbol }))} size={40} max={6} />
+        <Text
+          style={{ color: palette.text, fontFamily: fonts.display, fontSize: 28, lineHeight: 33, letterSpacing: -0.6 }}
+        >
           {shareHeadline(d.themeName, d.coins.length, d.rejected, d.bought)}
         </Text>
-        <Text style={{ color: '#fff', fontSize: 16 }}>{d.coins.slice(0, 8).join(' · ')}</Text>
+        <Text style={{ color: palette.text2, fontFamily: fonts.bodyMedium, fontSize: 15 }}>
+          {d.coins.slice(0, 8).join(' · ')}
+        </Text>
         {d.trend ? (
-          <Text style={{ color: '#d8f36a', fontWeight: '700', fontSize: 15 }}>{d.trend} this week</Text>
+          <Text style={{ color: palette.warm2, fontFamily: fonts.display, fontSize: 15 }}>{d.trend} this week</Text>
         ) : null}
       </View>
-      <Text style={{ color: '#d9d5ff', fontSize: 12 }}>
+      <Text style={{ color: palette.text2, fontFamily: fonts.body, fontSize: 11 }}>
         Every coin passed liquidity, authority, holder and sell-test checks. Not financial advice.
       </Text>
     </View>

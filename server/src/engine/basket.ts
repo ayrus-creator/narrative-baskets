@@ -16,6 +16,8 @@ export interface BasketToken {
   symbol: string;
   name: string;
   mint: string;
+  /** CoinGecko logo URL. */
+  image?: string | null;
   priceUsd: number;
   /** CoinGecko 24-hour and 7-day price change (fractions), when known. */
   change24h?: number | null;
@@ -41,6 +43,7 @@ export interface RejectedToken {
   symbol: string;
   name: string;
   mint: string;
+  image?: string | null;
   /** CoinGecko price (null if unknown). */
   priceUsd?: number | null;
   change24h?: number | null;
@@ -119,7 +122,7 @@ function rejectedFrom(s: SafetyResult, stage: RejectionStage, reasons: string[],
   const m = s.token.market;
   const checks = exit ? [...s.checks, exitCheck(exit.result, exit.maxImpact)] : s.checks;
   return {
-    coinId: m.id, symbol: m.symbol.toUpperCase(), name: m.name, mint: s.token.mint, priceUsd: m.current_price ?? null, ...changes(m), stage, reasons, checks, metrics: s.metrics,
+    coinId: m.id, symbol: m.symbol.toUpperCase(), name: m.name, mint: s.token.mint, image: m.image ?? null, priceUsd: m.current_price ?? null, ...changes(m), stage, reasons, checks, metrics: s.metrics,
     plain: plainReasons(checks, s.metrics, { exit: exit?.result, note: STAGE_NOTE[stage](reasons) }),
     ...(exit ? { exit: exit.result } : {}),
   };
@@ -251,6 +254,7 @@ export async function buildBasket(
         symbol: t.market.symbol.toUpperCase(),
         name: t.market.name,
         mint: t.mint,
+        image: t.market.image ?? null,
         priceUsd: t.market.current_price ?? 0,
         ...changes(t.market),
         weight,
