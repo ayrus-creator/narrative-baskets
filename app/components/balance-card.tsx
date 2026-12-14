@@ -25,7 +25,22 @@ const HERO_SHADOW = {
 export function BalanceCard({ onPress }: { onPress?: () => void }) {
   const { on, purchases, portfolio, prices } = useDemoBook()
   const { hidden, toggleHidden } = useSettings()
-  if (!on || !portfolio.data) return null
+  if (!on || !portfolio.data) {
+    // Real mode (or still loading): the wheel with the tagline instead of a total.
+    return (
+      <View style={{ minHeight: HERO_H, alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+        <CoinRing3D
+          height={HERO_H}
+          dim={0.4}
+          style={{ position: 'absolute', left: -16, right: -16, top: 0, borderRadius: 24 }}
+        />
+        <Label>{on ? 'Your money' : 'Solana themes · safety-checked'}</Label>
+        <Text style={[styles.title, HERO_SHADOW, { textAlign: 'center', fontSize: 26 }]}>
+          {on ? '…' : 'Only the safe coins.'}
+        </Text>
+      </View>
+    )
+  }
   const open = (purchases.data ?? []).filter((p) => !p.cashedOut)
   let value = 0
   let paid = 0

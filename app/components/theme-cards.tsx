@@ -1,0 +1,52 @@
+import { router } from 'expo-router'
+import { Text, View } from 'react-native'
+import { BasketSparkline } from '@/components/charts'
+import { CoinStack } from '@/components/chrome-coin'
+import { fonts } from '@/components/theme'
+import { Bullets, Card, Label, Muted, RiskPill, Trend, colors, heatTone, styles } from '@/components/ui'
+import { Narrative } from '@/lib/api'
+import { costPct } from '@/lib/format'
+
+/** A buyable theme (Home, Explore) and a watchlist theme. */
+export function ThemeCard({ n }: { n: Narrative }) {
+  const coins = n.basket?.tokens ?? []
+  return (
+    <Card
+      accent={heatTone[n.heat.label]}
+      onPress={() => router.push({ pathname: '/basket/[id]', params: { id: n.id, name: n.name } })}
+    >
+      <View style={styles.between}>
+        <Text style={[styles.h2, { flexShrink: 1 }]}>{n.name}</Text>
+        <CoinStack coins={coins} size={28} max={4} />
+      </View>
+      <Trend heat={n.heat} />
+      <BasketSparkline categoryId={n.id} />
+      <View style={styles.row}>
+        <Label>{coins.length} coins</Label>
+        {n.riskometer ? <RiskPill level={n.riskometer.level} /> : null}
+        {n.basketExitCost != null ? <Muted>Cost to cash out now: {costPct(n.basketExitCost)}</Muted> : null}
+      </View>
+      <Muted>{coins.map((c) => c.symbol).join(' · ')}</Muted>
+    </Card>
+  )
+}
+
+export function WatchCard({ n }: { n: Narrative }) {
+  const passing = n.passingTokens?.length ?? n.gates.passed
+  return (
+    <Card
+      accent={heatTone.COOLING}
+      onPress={() => router.push({ pathname: '/watchlist/[id]', params: { id: n.id, name: n.name } })}
+    >
+      <Text style={styles.h2}>{n.name}</Text>
+      <Trend heat={n.heat} />
+      <Text style={styles.body}>
+        Not buyable yet: needs {n.needed ?? 4} safe coins, has {passing}
+        {n.passingTokens?.length ? ` (${n.passingTokens.join(', ')})` : ''}
+      </Text>
+      <Label>Why the others don’t</Label>
+      <Bullets items={n.gates.topFailureReasons.map((r) => r.plain)} color={colors.muted} />
+      <Text style={{ color: colors.primary, fontFamily: fonts.bodySemi }}>See every coin ›</Text>
+    </Card>
+  )
+}

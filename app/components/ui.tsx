@@ -96,7 +96,7 @@ export function usePressFeedback(haptic = true) {
 }
 
 /** Glass: blur, a faint gradient fill, 1 px border with a lighter top edge, and an inner highlight line. */
-function GlassFill({ radius }: { radius: number }) {
+export function GlassFill({ radius }: { radius: number }) {
   return (
     <>
       <BlurView intensity={24} tint="dark" style={[StyleSheet.absoluteFill, { borderRadius: radius }]} />

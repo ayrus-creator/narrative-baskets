@@ -32,9 +32,9 @@ vi.mock('@/components/mode-provider', () => ({
 }))
 
 import BasketScreen from '@/app/basket/[id]'
-import HomeScreen from '@/app/index'
-import PortfolioScreen from '@/app/portfolio'
-import SettingsScreen from '@/app/settings'
+import HomeScreen from '@/app/(tabs)/index'
+import PortfolioScreen from '@/app/(tabs)/baskets'
+import SettingsScreen from '@/app/(tabs)/profile'
 import { BookSync, DIGEST_ID } from '@/components/book-sync'
 import { SETTINGS_KEY, SettingsProvider } from '@/components/settings-provider'
 import { WELCOMED_KEY } from '@/components/welcome'
@@ -198,10 +198,14 @@ describe('Seeker identity', () => {
       ...book,
     })
     const alert = vi.spyOn(Alert, 'alert').mockImplementation(() => {})
+    // The badge and .skr name live on the Profile tab; the faucet on Home.
+    const p = await render(withApp(<SettingsScreen />))
+    await waitFor(() => expect(p.getByText('◆ Seeker')).toBeTruthy())
+    expect(p.getByText('alice.skr')).toBeTruthy()
+    expect(p.getAllByText('✓ Signed in with Solana').length).toBeGreaterThan(0)
+    await p.unmount()
     const s = await render(withApp(<HomeScreen />))
-    await waitFor(() => expect(s.getByText('◆ Seeker')).toBeTruthy())
-    expect(s.getByText('alice.skr')).toBeTruthy()
-    expect(s.getByText('✓ Signed in with Solana')).toBeTruthy()
+    await waitFor(() => expect(s.getByText('Get 25 demo USDC (Seeker perk)')).toBeTruthy())
     await fireEvent.press(s.getByText('Get 25 demo USDC (Seeker perk)'))
     await waitFor(() => expect(alert).toHaveBeenCalled())
     expect(alert.mock.calls[0]![1]).toMatch(/25 demo USDC arrived \(Seeker perk\)/)
@@ -254,7 +258,7 @@ describe('Hide amounts and currency', () => {
     await waitFor(() => expect(s.getByText(/1 USD = 84\.50 INR.*\$10 = ₹845\./)).toBeTruthy())
     expect(calls.some((c) => c.path === '/fx')).toBe(true)
     expect(JSON.parse((await AsyncStorage.getItem(SETTINGS_KEY))!)).toMatchObject({ currency: 'inr' })
-    expect(s.getByText('✓ Signed in with Solana')).toBeTruthy()
+    expect(s.getAllByText('✓ Signed in with Solana').length).toBeGreaterThan(0)
   })
 
   it('My baskets in EUR', async () => {

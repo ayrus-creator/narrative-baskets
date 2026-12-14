@@ -1,4 +1,5 @@
 import { router } from 'expo-router'
+import { SafeAreaView } from 'react-native-safe-area-context'
 import { Linking, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
 import { BalanceCard } from '@/components/balance-card'
 import { BasketSparkline } from '@/components/charts'
@@ -8,6 +9,7 @@ import { fonts } from '@/components/theme'
 import { DemoBanner, DemoFeesNote, FaucetButton, TryInstantly } from '@/components/demo'
 import { ErrorBox } from '@/components/error-box'
 import { useDemoBook } from '@/components/guardian'
+import { TAB_CLEARANCE } from '@/components/tab-bar'
 import { useMode } from '@/components/mode-provider'
 import { useSettings } from '@/components/settings-provider'
 import { ShareButton } from '@/components/share-card'
@@ -39,90 +41,92 @@ export default function PortfolioScreen() {
   }
 
   return (
-    <ScrollView
-      style={styles.screen}
-      contentContainerStyle={styles.content}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
-    >
-      <DemoBanner />
-      {!isDemo ? (
-        <Banner kind="info">My baskets shows Demo mode baskets. Switch to Demo (devnet) on the home screen.</Banner>
-      ) : !owner ? (
-        <Card>
-          <Text style={styles.body}>Connect a wallet to see your demo baskets.</Text>
-          <WalletButton />
-          <TryInstantly />
-        </Card>
-      ) : portfolio.isPending || purchases.isPending ? (
-        <Loading text="Reading your devnet wallet…" />
-      ) : portfolio.isError ? (
-        <ErrorBox error={plainError(portfolio.error)}>
-          <Button title="Try again" variant="secondary" onPress={refresh} />
-        </ErrorBox>
-      ) : (
-        <>
-          <BalanceCard />
-          <FaucetButton />
+    <SafeAreaView style={styles.screen} edges={['top']}>
+      <ScrollView
+        contentContainerStyle={[styles.content, { paddingBottom: TAB_CLEARANCE }]}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
+      >
+        <Text style={[styles.title, { fontSize: 28 }]}>My baskets</Text>
+        <DemoBanner />
+        {!isDemo ? (
+          <Banner kind="info">My baskets shows Demo mode baskets. Switch to Demo (devnet) on the home screen.</Banner>
+        ) : !owner ? (
+          <Card>
+            <Text style={styles.body}>Connect a wallet to see your demo baskets.</Text>
+            <WalletButton />
+            <TryInstantly />
+          </Card>
+        ) : portfolio.isPending || purchases.isPending ? (
+          <Loading text="Reading your devnet wallet…" />
+        ) : portfolio.isError ? (
+          <ErrorBox error={plainError(portfolio.error)}>
+            <Button title="Try again" variant="secondary" onPress={refresh} />
+          </ErrorBox>
+        ) : (
+          <>
+            <BalanceCard />
+            <FaucetButton />
 
-          <SectionTitle>Your baskets ({open.length})</SectionTitle>
-          {open.length === 0 && earlier.length === 0 ? (
-            <Muted>No demo baskets yet: pick a theme on the home screen and buy it.</Muted>
-          ) : null}
-          {open.map((p, i) => (
-            <Stagger key={p.id} index={i} style={{ gap: 12 }}>
-              <PurchaseCard p={p} prices={prices} warnings={warnings.filter((w) => w.purchaseId === p.id)} />
-            </Stagger>
-          ))}
+            <SectionTitle>Your baskets ({open.length})</SectionTitle>
+            {open.length === 0 && earlier.length === 0 ? (
+              <Muted>No demo baskets yet: pick a theme on the home screen and buy it.</Muted>
+            ) : null}
+            {open.map((p, i) => (
+              <Stagger key={p.id} index={i} style={{ gap: 12 }}>
+                <PurchaseCard p={p} prices={prices} warnings={warnings.filter((w) => w.purchaseId === p.id)} />
+              </Stagger>
+            ))}
 
-          {earlier.length ? (
-            <Card>
-              <View style={styles.between}>
-                <Text style={styles.h2}>Earlier coins</Text>
-                <Text style={styles.h2}>{usd(earlierValue)}</Text>
-              </View>
-              <Muted>
-                Coins in this wallet from buys this phone didn’t record (bought before this version, or elsewhere).
-              </Muted>
-              {earlier.map((h) => (
-                <Text key={h.devnetMint} style={styles.body}>
-                  {amount(h.amount)} {h.symbol}
-                  {h.valueUsd != null ? ` · ${usd(h.valueUsd)}` : ''}
-                </Text>
-              ))}
-              <Button
-                title="Cash out"
-                variant="secondary"
-                onPress={() => router.push({ pathname: '/cashout/[id]', params: { id: EARLIER } })}
-              />
-            </Card>
-          ) : null}
+            {earlier.length ? (
+              <Card>
+                <View style={styles.between}>
+                  <Text style={styles.h2}>Earlier coins</Text>
+                  <Text style={styles.h2}>{usd(earlierValue)}</Text>
+                </View>
+                <Muted>
+                  Coins in this wallet from buys this phone didn’t record (bought before this version, or elsewhere).
+                </Muted>
+                {earlier.map((h) => (
+                  <Text key={h.devnetMint} style={styles.body}>
+                    {amount(h.amount)} {h.symbol}
+                    {h.valueUsd != null ? ` · ${usd(h.valueUsd)}` : ''}
+                  </Text>
+                ))}
+                <Button
+                  title="Cash out"
+                  variant="secondary"
+                  onPress={() => router.push({ pathname: '/cashout/[id]', params: { id: EARLIER } })}
+                />
+              </Card>
+            ) : null}
 
-          {closed.length ? <SectionTitle>Cashed out ({closed.length})</SectionTitle> : null}
-          {closed.map((p) => (
-            <Card key={p.id}>
-              <View style={styles.between}>
-                <Text style={styles.h2}>{p.categoryName}</Text>
-                <PnL usd={p.cashedOut!.usdcOut - p.paidUsd} pct={(p.cashedOut!.usdcOut - p.paidUsd) / p.paidUsd} />
-              </View>
-              <Muted>
-                Bought {day(p.boughtAt)} for {usd(p.paidUsd)} · cashed out {day(p.cashedOut!.at)} for{' '}
-                {usd(p.cashedOut!.usdcOut)}
-              </Muted>
-            </Card>
-          ))}
+            {closed.length ? <SectionTitle>Cashed out ({closed.length})</SectionTitle> : null}
+            {closed.map((p) => (
+              <Card key={p.id}>
+                <View style={styles.between}>
+                  <Text style={styles.h2}>{p.categoryName}</Text>
+                  <PnL usd={p.cashedOut!.usdcOut - p.paidUsd} pct={(p.cashedOut!.usdcOut - p.paidUsd) / p.paidUsd} />
+                </View>
+                <Muted>
+                  Bought {day(p.boughtAt)} for {usd(p.paidUsd)} · cashed out {day(p.cashedOut!.at)} for{' '}
+                  {usd(p.cashedOut!.usdcOut)}
+                </Muted>
+              </Card>
+            ))}
 
-          {portfolio.data?.snapshotUpdatedAt ? (
-            <Muted>Prices updated {timeAgo(portfolio.data.snapshotUpdatedAt)}</Muted>
-          ) : null}
-          <Pressable onPress={() => Linking.openURL(solscanAccount(owner, true))} accessibilityRole="link">
-            <Text style={{ color: colors.primary, fontFamily: fonts.bodySemi, paddingVertical: 12 }}>
-              Wallet on Solscan (devnet) ›
-            </Text>
-          </Pressable>
-          <DemoFeesNote />
-        </>
-      )}
-    </ScrollView>
+            {portfolio.data?.snapshotUpdatedAt ? (
+              <Muted>Prices updated {timeAgo(portfolio.data.snapshotUpdatedAt)}</Muted>
+            ) : null}
+            <Pressable onPress={() => Linking.openURL(solscanAccount(owner, true))} accessibilityRole="link">
+              <Text style={{ color: colors.primary, fontFamily: fonts.bodySemi, paddingVertical: 12 }}>
+                Wallet on Solscan (devnet) ›
+              </Text>
+            </Pressable>
+            <DemoFeesNote />
+          </>
+        )}
+      </ScrollView>
+    </SafeAreaView>
   )
 }
 

@@ -260,23 +260,29 @@ each new mock mint ≈0.003 SOL. Paste the printed value into Render as `DEVNET_
 
 ### App (`app/`)
 
-An Android app (Expo, from the official Solana Mobile `expo-kit-minimal` template) with these screens:
-- Home: "Search any coin…" (debounced, logos and prices, coins not on Solana greyed, recent searches kept on the
-  phone), buyable themes and the watchlist.
+An Android app (Expo, from the official Solana Mobile `expo-kit-minimal` template) with four tabs (a floating glass
+tab bar) and detail screens that slide up over them:
+- **Home**: "Your money" over a turning wheel of chrome coins, the buyable themes and the watchlist.
+- **Explore**: "Search any coin…" (debounced, logos and prices, coins not on Solana greyed, recent searches kept on
+  the phone) and the trending themes.
+- **Baskets**: My baskets (Demo mode): value, P&L, a 7-day sparkline, guardian warnings and cash out.
+- **Profile**: wallet or demo account, Seeker badge and .skr name, Demo / Real mode, currency, hide amounts,
+  widgets, the weekly digest, and a link to this README.
 - Coin screen: price and changes, the candlestick chart, a "Basket-safe ✓" / "Not basket-safe ✗" card with every
   check and its reason, and "Found in" links to the baskets holding it.
 - Basket factsheet, with a "This basket vs SOL" line chart (7D / 30D). Tap a coin for its candlestick chart (1D /
   7D / 30D, volume bars, press and hold for O/H/L/C and time).
-- Buy: signs all of a basket's swaps in one Mobile Wallet Adapter request.
-- Mode switch: **Demo (devnet)**, the default, or **Real (mainnet)**. Demo adds a faucet, a one-transaction
-  demo buy and **My baskets** (with a 7-day sparkline per basket).
+- Buy: signs all of a basket's swaps in one Mobile Wallet Adapter request. Demo mode (devnet, the default) adds a
+  faucet and a one-transaction demo buy.
 
 It reads the server URL from `EXPO_PUBLIC_API_URL` and holds no keys. See `app/README.md`.
 
 **Design ("Crimson Chrome").** Near-black background with crimson and wine glows; Space Grotesk for numbers and
 headings, Inter for body text (loaded at runtime from `@expo-google-fonts`); green and red only for gains and
-losses. Glass cards (`expo-blur`), crimson gradient buttons, press = scale 0.97 + a light haptic. Coins are drawn as
-SVG chrome coins (`components/chrome-coin.tsx`): bevel, rim, embossed logo, a shine sweep and a slow spin.
+losses. Glass cards (`expo-blur`), crimson gradient buttons, press = scale 0.97 + a light haptic. Every coin is the same
+photographed chrome coin (`assets/3d/coin`, processed by `process-coin.mjs`) with the token's real CoinGecko logo
+engraved on its face (`components/chrome-coin.tsx`). `<CoinRing3D>` turns ten of them on a tilted ellipse (30 s a
+turn, transforms only, paused off-screen, in the background, during the big animations and with reduce motion).
 Motion (reanimated): new screens slide up on a spring while the one below scales to 0.94 and dims (a custom
 interpolator on expo-router's JS stack, `lib/transitions.ts`); cards stagger in 40 ms apart, totals count up,
 charts draw left to right. The preview is an "achievement" reveal: the basket's coins unlock from dark metal to

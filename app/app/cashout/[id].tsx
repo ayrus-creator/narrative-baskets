@@ -146,7 +146,7 @@ export default function CashOutScreen() {
             <Text style={styles.body}>
               {purchase?.cashedOut ? 'This basket is already cashed out.' : 'There are no coins here to cash out.'}
             </Text>
-            <Button title="My baskets" variant="secondary" onPress={() => router.replace('/portfolio')} />
+            <Button title="My baskets" variant="secondary" onPress={() => router.replace('/baskets')} />
           </Card>
         ) : null}
 
@@ -238,7 +238,7 @@ export default function CashOutScreen() {
                 <Text style={{ color: colors.primary, fontFamily: fonts.bodySemi }}>View on Solscan (devnet) ›</Text>
               </Pressable>
             </Card>
-            <Button title="My baskets" onPress={() => router.replace('/portfolio')} />
+            <Button title="My baskets" onPress={() => router.replace('/baskets')} />
           </>
         ) : null}
       </ScrollView>

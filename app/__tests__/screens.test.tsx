@@ -48,13 +48,16 @@ vi.mock('@/components/mode-provider', () => ({
   useMode: () => ({ mode: 'real', isDemo: false, cluster: {}, setMode: () => {} }),
 }))
 
-import HomeScreen from '@/app/index'
+import HomeScreen from '@/app/(tabs)/index'
 import BuyScreen from '@/app/buy/[id]'
 import { WalletTimeoutError } from '@/lib/mwa'
 import { mwaLog } from '@/lib/smoke-test'
 import BasketScreen from '@/app/basket/[id]'
 import DebugScreen from '@/app/debug'
 import RejectedScreen from '@/app/rejected/[id]'
+import ExploreScreen from '@/app/(tabs)/explore'
+import { GlassTabBar } from '@/components/tab-bar'
+import * as Haptics from 'expo-haptics'
 
 function withQuery(ui: ReactNode) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -612,5 +615,53 @@ describe('Wallet test (debug)', () => {
     const s = await render(<DebugScreen />)
     await fireEvent.press(s.getByText('Test wallet'))
     await waitFor(() => expect(s.getByText(/Failed after .* s: The wallet took longer than 90 seconds/)).toBeTruthy())
+  })
+})
+
+describe('Tabs', () => {
+  const routes = ['index', 'explore', 'baskets', 'profile'].map((name) => ({
+    key: `${name}-k`,
+    name,
+    params: undefined,
+  }))
+  const titles: Record<string, string> = { index: 'Home', explore: 'Explore', baskets: 'Baskets', profile: 'Profile' }
+  const descriptors = Object.fromEntries(routes.map((r) => [r.key, { options: { title: titles[r.name] } }]))
+
+  it('glass tab bar: four labelled tabs, the active one selected; a tap ticks and switches tab', async () => {
+    const emit = vi.fn(() => ({ defaultPrevented: false }))
+    const navigateToTab = vi.fn()
+    const s = await render(
+      <GlassTabBar
+        state={{ index: 0, routes } as never}
+        descriptors={descriptors as never}
+        emitter={{ emit } as never}
+        navigateToTab={navigateToTab}
+        insets={{ top: 0, bottom: 0, left: 0, right: 0 }}
+      />,
+    )
+    for (const t of ['Home', 'Explore', 'Baskets', 'Profile']) expect(s.getByLabelText(t)).toBeTruthy()
+    expect(s.getByLabelText('Home').props.accessibilityState).toEqual({ selected: true })
+    expect(s.getByLabelText('Baskets').props.accessibilityState).toEqual({ selected: false })
+    await fireEvent.press(s.getByLabelText('Baskets'))
+    expect(Haptics.selectionAsync).toHaveBeenCalled()
+    expect(emit).toHaveBeenCalledWith({ type: 'tabPress', target: 'baskets-k', canPreventDefault: true })
+    expect(navigateToTab).toHaveBeenCalledWith('baskets-k')
+    // The current tab, or a prevented press, doesn't navigate.
+    navigateToTab.mockClear()
+    await fireEvent.press(s.getByLabelText('Home'))
+    emit.mockReturnValueOnce({ defaultPrevented: true })
+    await fireEvent.press(s.getByLabelText('Profile'))
+    expect(navigateToTab).not.toHaveBeenCalled()
+  })
+
+  it('Explore: coin search and the trending themes, hottest first', async () => {
+    stubFetch({ '/narratives': () => NARRATIVES })
+    const s = await render(withQuery(<ExploreScreen />))
+    expect(s.getByLabelText('Search any coin')).toBeTruthy()
+    await waitFor(() => expect(s.getByText('Trending themes')).toBeTruthy())
+    await waitFor(() => expect(s.getByText('Cat-Themed')).toBeTruthy())
+    // WARM (0.45) above COOLING (0.2).
+    const json = JSON.stringify(s.toJSON())
+    expect(json.indexOf('Cat-Themed')).toBeLessThan(json.indexOf('"Meme"'))
   })
 })

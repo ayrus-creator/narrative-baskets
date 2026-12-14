@@ -226,7 +226,7 @@ export default function DemoBuyScreen() {
                 <Text style={{ color: colors.primary, fontFamily: fonts.bodySemi }}>View on Solscan (devnet) ›</Text>
               </Pressable>
             </Card>
-            <Button title="My baskets" onPress={() => router.push('/portfolio')} />
+            <Button title="My baskets" onPress={() => router.push('/baskets')} />
             <Button title="Buy again" variant="secondary" onPress={() => setPhase({ kind: 'form' })} />
           </>
         ) : null}

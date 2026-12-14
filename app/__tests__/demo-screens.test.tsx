@@ -38,8 +38,9 @@ vi.mock('@/components/mode-provider', () => ({
 
 import BasketScreen from '@/app/basket/[id]'
 import DemoBuyScreen from '@/app/demo-buy/[id]'
-import HomeScreen from '@/app/index'
-import PortfolioScreen from '@/app/portfolio'
+import HomeScreen from '@/app/(tabs)/index'
+import PortfolioScreen from '@/app/(tabs)/baskets'
+import ProfileScreen from '@/app/(tabs)/profile'
 import CashOutScreen from '@/app/cashout/[id]'
 import WatchlistScreen from '@/app/watchlist/[id]'
 import { GuardianNotifier } from '@/components/guardian'
@@ -156,7 +157,7 @@ afterEach(async () => {
 })
 
 describe('Home (Demo mode)', () => {
-  it('shows the demo banner, the mode switch, the faucet and My baskets', async () => {
+  it('shows the demo banner and the faucet', async () => {
     const calls = stubFetch({
       '/narratives': () => ({ body: NARRATIVES }),
       '/demo/faucet': () => ({ body: { signature: 'fsig', amount: 10, balance: 10, mint: 'devusdc' } }),
@@ -165,16 +166,20 @@ describe('Home (Demo mode)', () => {
     const s = await render(withQuery(<HomeScreen />))
     expect(s.getByText('Demo mode: devnet play money')).toBeTruthy()
     expect(s.getByText(/needs no\s+SOL/)).toBeTruthy()
-    await fireEvent.press(s.getByText('Real (mainnet)'))
-    expect(mode.set).toHaveBeenCalledWith('real')
 
     await fireEvent.press(s.getByText('Get 10 demo USDC'))
     await waitFor(() => expect(alert).toHaveBeenCalled())
     expect(calls.find((c) => c.path === '/demo/faucet')!.body).toEqual({ userPublicKey: ADDRESS })
     expect(alert.mock.calls[0]![1]).toMatch(/10 demo USDC arrived/)
+  })
 
-    await fireEvent.press(s.getByText('My baskets'))
-    expect(push).toHaveBeenCalledWith('/portfolio')
+  it('Profile tab: the Demo / Real switch', async () => {
+    stubFetch({})
+    const s = await render(withQuery(<ProfileScreen />))
+    expect(s.getByText('Mode')).toBeTruthy()
+    await fireEvent.press(s.getByText('Real (mainnet)'))
+    expect(mode.set).toHaveBeenCalledWith('real')
+    expect(s.getByText('How it works (README) ›')).toBeTruthy()
   })
 
   it('Real mode: no banner, no faucet', async () => {
