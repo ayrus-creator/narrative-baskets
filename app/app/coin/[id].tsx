@@ -1,10 +1,24 @@
 import { useQuery } from '@tanstack/react-query'
 import { router, Stack, useLocalSearchParams } from 'expo-router'
-import { Image, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
+import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
 import { CoinChartCard } from '@/components/charts'
+import { ChromeCoin } from '@/components/chrome-coin'
+import { fonts, palette } from '@/components/theme'
 import { ErrorBox } from '@/components/error-box'
 import { useSettings } from '@/components/settings-provider'
-import { Banner, Button, Card, LiveLoading, Muted, PnL, SectionTitle, colors, styles } from '@/components/ui'
+import {
+  Banner,
+  Button,
+  Card,
+  Glow,
+  Label,
+  LiveLoading,
+  Muted,
+  PnL,
+  SectionTitle,
+  colors,
+  styles,
+} from '@/components/ui'
 import { api, CoinCheck } from '@/lib/api'
 import { compactMoney, price } from '@/lib/chart-math'
 import { plainError } from '@/lib/errors'
@@ -67,58 +81,79 @@ export default function CoinScreen() {
 
 function PriceCard({ c }: { c: CoinCheck }) {
   return (
-    <Card>
-      <View style={[styles.row, { flexWrap: 'nowrap' }]}>
-        {c.image ? (
-          <Image
-            source={{ uri: c.image }}
-            style={{ width: 36, height: 36, borderRadius: 18 }}
-            accessibilityIgnoresInvertColors
-          />
-        ) : null}
-        <Text style={[styles.h2, { flexShrink: 1 }]}>
-          {c.symbol} <Text style={styles.muted}>{c.name}</Text>
-        </Text>
-      </View>
-      <Text style={styles.title}>{price(c.priceUsd)}</Text>
-      <View style={styles.row}>
+    <View style={{ alignItems: 'center', gap: 8, paddingVertical: 14 }}>
+      <Glow opacity={0.7} style={{ left: -40, right: -40, top: -20, bottom: -10 }} />
+      <ChromeCoin symbol={c.symbol} image={c.image} size={84} spin />
+      <Text style={styles.h2}>
+        {c.symbol} <Text style={styles.muted}>{c.name}</Text>
+      </Text>
+      <Text style={styles.bigNumber} adjustsFontSizeToFit numberOfLines={1}>
+        {price(c.priceUsd)}
+      </Text>
+      <View style={[styles.row, { justifyContent: 'center', gap: 14 }]}>
         <Change label="24h" v={c.change.h24} />
         <Change label="7d" v={c.change.d7} />
         <Change label="30d" v={c.change.d30} />
       </View>
-      <View style={styles.between}>
+      <View style={[styles.row, { justifyContent: 'center', gap: 16 }]}>
         <Muted>Market value {compactMoney(c.marketCapUsd)}</Muted>
         <Muted>Traded in 24h {compactMoney(c.volume24hUsd)}</Muted>
       </View>
-    </Card>
+    </View>
   )
 }
 
 const Change = ({ label, v }: { label: string; v: number | null }) => (
   <View style={styles.row}>
-    <Muted>{label}</Muted>
+    <Label>{label}</Label>
     <PnL pct={v} />
   </View>
 )
 
 const MARK = { pass: '✓', fail: '✗', skipped: '–' } as const
-const MARK_COLOR = { pass: colors.success, fail: colors.danger, skipped: colors.muted } as const
+const MARK_COLOR = { pass: palette.text, fail: colors.danger, skipped: colors.muted } as const
 
+/** Basket-safe: chrome-white with a crimson glow. Not basket-safe: crimson. (Green is kept for gains.) */
 function VerdictCard({ v }: { v: NonNullable<CoinCheck['verdict']> }) {
-  const fg = v.basketSafe ? colors.success : colors.danger
-  const bg = v.basketSafe ? colors.successBg : colors.dangerBg
+  const fg = v.basketSafe ? palette.text : colors.danger
   return (
-    <View style={[styles.card, { borderColor: fg, borderWidth: 2 }]} accessibilityLabel={`${v.title}. ${v.summary}`}>
-      <View style={{ backgroundColor: bg, borderRadius: 10, padding: 14, gap: 4 }}>
-        <Text style={{ color: fg, fontSize: 24, fontWeight: '800' }}>
+    <View
+      style={[
+        styles.card,
+        { borderColor: v.basketSafe ? 'rgba(255,255,255,0.22)' : 'rgba(255,107,129,0.45)', borderWidth: 1.5 },
+      ]}
+      accessibilityLabel={`${v.title}. ${v.summary}`}
+    >
+      <View
+        style={{
+          borderRadius: 16,
+          padding: 16,
+          gap: 6,
+          overflow: 'hidden',
+          backgroundColor: v.basketSafe ? 'rgba(255,255,255,0.04)' : colors.dangerBg,
+        }}
+      >
+        <Glow opacity={v.basketSafe ? 0.6 : 0.8} style={{ left: -40, right: 60, top: -40, bottom: -40 }} />
+        <Label>Our verdict</Label>
+        <Text style={{ color: fg, fontSize: 28, fontFamily: fonts.display, letterSpacing: -0.6 }}>
           {v.title} {v.basketSafe ? '✓' : '✗'}
         </Text>
-        <Text style={{ color: fg, fontWeight: '600' }}>{v.summary}</Text>
+        <Text style={{ color: fg, fontFamily: fonts.bodySemi }}>{v.summary}</Text>
       </View>
       {v.checks.map((c) => (
-        <View key={c.id} style={{ flexDirection: 'row', gap: 8 }}>
-          <Text style={{ color: MARK_COLOR[c.status], fontWeight: '800', width: 16 }}>{MARK[c.status]}</Text>
-          <Text style={[styles.bullet, { flex: 1 }]}>{c.plain}</Text>
+        <View key={c.id} style={{ flexDirection: 'row', gap: 10 }}>
+          <Text style={{ color: MARK_COLOR[c.status], fontFamily: fonts.bodyBold, width: 16 }}>{MARK[c.status]}</Text>
+          <Text
+            style={[
+              styles.bullet,
+              {
+                flex: 1,
+                color: c.status === 'pass' ? palette.text : c.status === 'fail' ? palette.text : palette.text2,
+              },
+            ]}
+          >
+            {c.plain}
+          </Text>
         </View>
       ))}
       <Muted>The same checks every basket coin passes. Selling was tested with a ${v.exitTestUsd} quote.</Muted>
@@ -143,7 +178,9 @@ function FoundIn({ c }: { c: CoinCheck }) {
             onPress={() => router.push({ pathname: '/basket/[id]', params: { id: t.id, name: t.name } })}
             accessibilityRole="link"
           >
-            <Text style={{ color: colors.primary, fontWeight: '700', fontSize: 16 }}>{t.name} basket ›</Text>
+            <Text style={{ color: colors.primary, fontFamily: fonts.display, fontSize: 17, paddingVertical: 10 }}>
+              {t.name} basket ›
+            </Text>
           </Pressable>
         ))
       )}

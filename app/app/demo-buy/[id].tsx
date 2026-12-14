@@ -8,6 +8,7 @@ import { ErrorBox } from '@/components/error-box'
 import { Button, Card, Muted, SectionTitle, colors, styles } from '@/components/ui'
 import { WalletButton } from '@/components/wallet-button'
 import { useWallet } from '@/components/wallet-provider'
+import { fonts } from '@/components/theme'
 import { api, DemoBuild, SwapStatus } from '@/lib/api'
 import { demoBuyError } from '@/lib/demo'
 import type { PlainError } from '@/lib/errors'
@@ -135,7 +136,7 @@ export default function DemoBuyScreen() {
             <View style={styles.between}>
               <Text style={styles.body}>
                 Demo USDC:{' '}
-                <Text style={{ fontWeight: '700' }}>{portfolio.data ? secret(portfolio.data.usdc) : '…'}</Text>
+                <Text style={{ fontFamily: fonts.bodyBold }}>{portfolio.data ? secret(portfolio.data.usdc) : '…'}</Text>
               </Text>
               <WalletButton />
             </View>
@@ -210,7 +211,7 @@ export default function DemoBuyScreen() {
                 />
               ) : null}
               <Pressable onPress={() => Linking.openURL(solscanTx(phase.signature, true))} accessibilityRole="link">
-                <Text style={{ color: colors.primary, fontWeight: '600' }}>View on Solscan (devnet) ›</Text>
+                <Text style={{ color: colors.primary, fontFamily: fonts.bodySemi }}>View on Solscan (devnet) ›</Text>
               </Pressable>
             </Card>
             <Button title="My baskets" onPress={() => router.push('/portfolio')} />
@@ -244,8 +245,8 @@ function Preview({ build }: { build: DemoBuild }) {
       ))}
       <Card>
         <Text style={styles.body}>
-          You pay <Text style={{ fontWeight: '700' }}>{build.input.amount} demo USDC</Text>. Network fees and token
-          accounts: paid by the demo treasury.
+          You pay <Text style={{ fontFamily: fonts.bodyBold }}>{build.input.amount} demo USDC</Text>. Network fees and
+          token accounts: paid by the demo treasury.
         </Text>
         {build.warnings.map((w) => (
           <Text key={w} style={{ color: colors.warn }}>

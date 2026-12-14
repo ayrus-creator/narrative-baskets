@@ -2,6 +2,8 @@ import { useQuery } from '@tanstack/react-query'
 import { Stack, useLocalSearchParams } from 'expo-router'
 import { RefreshControl, ScrollView, Text, View } from 'react-native'
 import { ErrorBox } from '@/components/error-box'
+import { ChromeCoin, LockBadge } from '@/components/chrome-coin'
+import { palette } from '@/components/theme'
 import { Banner, Bullets, Card, LiveLoading, Muted, SectionTitle, Trend, colors, styles } from '@/components/ui'
 import { api, HeatLabel, WatchCoin } from '@/lib/api'
 import { plainError } from '@/lib/errors'
@@ -60,11 +62,21 @@ export default function WatchlistScreen() {
 function CoinCard({ c, ok }: { c: WatchCoin; ok?: boolean }) {
   return (
     <Card>
-      <Text style={styles.h2}>
-        {ok ? <Text style={{ color: colors.success }}>✓ </Text> : null}
-        {c.symbol} <Text style={styles.muted}>{c.name}</Text>
-      </Text>
-      {ok ? <Bullets items={c.plain} /> : <Bullets items={c.failures.map((f) => f.plain)} color={colors.danger} />}
+      <View style={[styles.row, { flexWrap: 'nowrap' }]}>
+        <View>
+          <ChromeCoin symbol={c.symbol} size={40} finish={ok ? 'chrome' : 'dark'} />
+          {ok ? null : <LockBadge />}
+        </View>
+        <Text style={[styles.h2, { flexShrink: 1 }]}>
+          {ok ? <Text style={{ color: palette.text }}>✓ </Text> : null}
+          {c.symbol} <Text style={styles.muted}>{c.name}</Text>
+        </Text>
+      </View>
+      {ok ? (
+        <Bullets items={c.plain} color={colors.muted} />
+      ) : (
+        <Bullets items={c.failures.map((f) => f.plain)} color={colors.danger} />
+      )}
     </Card>
   )
 }

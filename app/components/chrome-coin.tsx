@@ -13,6 +13,8 @@ import Animated, {
 } from 'react-native-reanimated'
 import Svg, {
   Circle,
+  Path,
+  Rect,
   ClipPath,
   Defs,
   Image as SvgImage,
@@ -291,6 +293,33 @@ export function CoinStack({
           <Text style={{ color: '#F5F0F0', fontFamily: fonts.bodyBold, fontSize: 11 }}>{`+${extra}`}</Text>
         </View>
       ) : null}
+    </View>
+  )
+}
+
+/** A small padlock on a locked (dark) coin's corner. */
+export function LockBadge({ size = 18 }: { size?: number }) {
+  return (
+    <View
+      accessibilityLabel="Locked"
+      style={{
+        position: 'absolute',
+        right: -4,
+        bottom: -4,
+        width: size,
+        height: size,
+        borderRadius: size / 2,
+        backgroundColor: '#1A0A0C',
+        borderWidth: 1,
+        borderColor: 'rgba(255,255,255,0.14)',
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      <Svg width={size * 0.55} height={size * 0.6} viewBox="0 0 10 12">
+        <Path d="M2.5 5V3.5a2.5 2.5 0 0 1 5 0V5" stroke="#DCD7D7" strokeWidth={1.4} fill="none" />
+        <Rect x={1} y={5} width={8} height={6.5} rx={1.4} fill="#DCD7D7" />
+      </Svg>
     </View>
   )
 }

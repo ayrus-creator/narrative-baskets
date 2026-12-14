@@ -2,7 +2,8 @@ import { useQuery } from '@tanstack/react-query'
 import { Stack, useLocalSearchParams } from 'expo-router'
 import { FlatList, Text, View } from 'react-native'
 import { ErrorBox } from '@/components/error-box'
-import { Bullets, Card, LiveLoading, Muted, styles } from '@/components/ui'
+import { ChromeCoin, LockBadge } from '@/components/chrome-coin'
+import { Bullets, Card, LiveLoading, Muted, colors, styles } from '@/components/ui'
 import { api, RejectedToken } from '@/lib/api'
 import { plainError } from '@/lib/errors'
 import { rejectionReasons, stageLabel } from '@/lib/format'
@@ -48,12 +49,18 @@ function RejectedCard({ r }: { r: RejectedToken }) {
   return (
     <Card>
       <View style={styles.between}>
-        <Text style={[styles.h2, { flexShrink: 1 }]}>
-          {r.symbol} <Text style={styles.muted}>{r.name}</Text>
-        </Text>
+        <View style={[styles.row, { flexShrink: 1, flexWrap: 'nowrap' }]}>
+          <View>
+            <ChromeCoin symbol={r.symbol} image={r.image} size={40} finish="dark" />
+            <LockBadge />
+          </View>
+          <Text style={[styles.h2, { flexShrink: 1 }]}>
+            {r.symbol} <Text style={styles.muted}>{r.name}</Text>
+          </Text>
+        </View>
         <Muted>{stageLabel[r.stage]}</Muted>
       </View>
-      <Bullets items={rejectionReasons(r)} />
+      <Bullets items={rejectionReasons(r)} color={colors.muted} />
     </Card>
   )
 }

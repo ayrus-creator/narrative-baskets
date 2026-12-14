@@ -4,7 +4,9 @@ import { useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { ErrorBox } from '@/components/error-box'
 import { useMode } from '@/components/mode-provider'
-import { Button, colors, styles } from '@/components/ui'
+import { ChromeCoin } from '@/components/chrome-coin'
+import { fonts, palette } from '@/components/theme'
+import { Button, Glow, Label, colors, styles } from '@/components/ui'
 import { useWallet } from '@/components/wallet-provider'
 import { api } from '@/lib/api'
 import { plainError, type PlainError } from '@/lib/errors'
@@ -72,21 +74,42 @@ export function Welcome() {
   }
 
   return (
-    <View style={{ gap: 14, paddingVertical: 12 }}>
-      <Text style={[styles.title, { fontSize: 26 }]}>Buy a crypto theme as one safe basket</Text>
-      <Text style={styles.body}>
+    <View style={{ gap: 16, paddingVertical: 8 }}>
+      <View
+        style={{ height: 230, alignItems: 'center', justifyContent: 'center' }}
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+      >
+        <Glow opacity={0.85} style={{ left: -60, right: -60, top: -20, bottom: -20 }} />
+        <ChromeCoin symbol="SOL" size={74} spin delay={0} style={{ position: 'absolute', left: '12%', top: 28 }} />
+        <ChromeCoin symbol="AI" size={112} spin delay={1200} />
+        <ChromeCoin
+          symbol="MEME"
+          size={64}
+          spin
+          delay={2600}
+          style={{ position: 'absolute', right: '12%', bottom: 26 }}
+        />
+      </View>
+      <Label color={palette.warm2}>Solana themes · safety-checked</Label>
+      <Text style={[styles.title, { fontSize: 34, lineHeight: 38, letterSpacing: -1 }]}>
+        Buy a whole crypto theme. Only the safe coins.
+      </Text>
+      <Text style={[styles.body, { color: palette.text2 }]}>
         We pick today’s Solana themes from live market data, keep only coins that pass our safety checks, and let you
         buy the whole basket in one tap. This demo uses play money on Solana devnet.
       </Text>
       {instantAllowed ? (
-        <View style={{ gap: 6 }}>
+        <View style={{ gap: 8 }}>
           <Button
             title="Try it now (no wallet needed)"
             onPress={() => void tryNow()}
             loading={busy === 'try'}
             disabled={busy !== null}
           />
-          <Text style={styles.muted}>Creates a demo account on this phone with 10 demo USDC.</Text>
+          <Text style={[styles.muted, { textAlign: 'center' }]}>
+            Creates a demo account on this phone with 10 demo USDC.
+          </Text>
         </View>
       ) : null}
       <Button
@@ -97,8 +120,15 @@ export function Welcome() {
         disabled={busy !== null}
       />
       {error ? <ErrorBox error={error} /> : null}
-      <Pressable onPress={() => void done()} accessibilityRole="button" hitSlop={8}>
-        <Text style={{ color: colors.muted, textAlign: 'center' }}>Just look around first ›</Text>
+      <Pressable
+        onPress={() => void done()}
+        accessibilityRole="button"
+        hitSlop={8}
+        style={{ minHeight: 44, justifyContent: 'center' }}
+      >
+        <Text style={{ color: colors.muted, textAlign: 'center', fontFamily: fonts.bodyMedium }}>
+          Just look around first ›
+        </Text>
       </Pressable>
     </View>
   )

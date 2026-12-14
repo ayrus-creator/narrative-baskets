@@ -2,6 +2,8 @@ import { router } from 'expo-router'
 import { Linking, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
 import { BalanceCard } from '@/components/balance-card'
 import { BasketSparkline } from '@/components/charts'
+import { CoinStack } from '@/components/chrome-coin'
+import { fonts } from '@/components/theme'
 import { DemoBanner, DemoFeesNote, FaucetButton, TryInstantly } from '@/components/demo'
 import { ErrorBox } from '@/components/error-box'
 import { useDemoBook } from '@/components/guardian'
@@ -110,7 +112,9 @@ export default function PortfolioScreen() {
             <Muted>Prices updated {timeAgo(portfolio.data.snapshotUpdatedAt)}</Muted>
           ) : null}
           <Pressable onPress={() => Linking.openURL(solscanAccount(owner, true))} accessibilityRole="link">
-            <Text style={{ color: colors.primary, fontWeight: '600' }}>Wallet on Solscan (devnet) ›</Text>
+            <Text style={{ color: colors.primary, fontFamily: fonts.bodySemi, paddingVertical: 12 }}>
+              Wallet on Solscan (devnet) ›
+            </Text>
           </Pressable>
           <DemoFeesNote />
         </>
@@ -134,8 +138,18 @@ function PurchaseCard({
   return (
     <>
       {warnings.map((w) => (
-        <View key={w.key} style={{ backgroundColor: colors.warnBg, borderRadius: 10, padding: 12, gap: 6 }}>
-          <Text style={{ color: colors.warn, fontWeight: '700' }}>⚠ {w.text}</Text>
+        <View
+          key={w.key}
+          style={{
+            backgroundColor: colors.warnBg,
+            borderRadius: 18,
+            borderWidth: 1,
+            borderColor: 'rgba(239,153,88,0.3)',
+            padding: 14,
+            gap: 8,
+          }}
+        >
+          <Text style={{ color: colors.warn, fontFamily: fonts.bodyBold }}>⚠ {w.text}</Text>
           {w.detail ? <Text style={{ color: colors.warn }}>{w.detail}</Text> : null}
           <Button title={`Cash out ${p.categoryName}`} onPress={cashOut} />
         </View>
@@ -160,6 +174,7 @@ function PurchaseCard({
           </Muted>
           <PnL usd={v.pnlUsd} pct={v.pnlPct} />
         </View>
+        <CoinStack coins={p.coins} size={30} max={6} />
         <BasketSparkline categoryId={p.categoryId} />
         {v.coins.map((c) => (
           <View key={c.mainnetMint} style={styles.between}>

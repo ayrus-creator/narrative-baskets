@@ -6,6 +6,7 @@ import {
   Bullets,
   Button,
   Card,
+  Glow,
   LiveLoading,
   Muted,
   RiskPill,
@@ -15,6 +16,7 @@ import {
   styles,
 } from '@/components/ui'
 import { BasketVsSolCard } from '@/components/charts'
+import { ChromeCoin, CoinStack } from '@/components/chrome-coin'
 import { DemoBanner } from '@/components/demo'
 import { ErrorBox } from '@/components/error-box'
 import { useDemoBook } from '@/components/guardian'
@@ -47,7 +49,9 @@ export default function BasketScreen() {
         ) : (
           <>
             <Card>
-              <Text style={styles.h2}>{q.data.category.name}</Text>
+              <Glow opacity={0.5} style={{ left: 80, top: -60, right: -60, bottom: 40 }} />
+              <CoinStack coins={q.data.tokens} size={44} max={6} />
+              <Text style={[styles.title, { fontSize: 28 }]}>{q.data.category.name}</Text>
               <Trend heat={q.data.heat} />
               {q.data.riskometer ? (
                 <View style={styles.row}>
@@ -128,10 +132,14 @@ function TokenCard({ t }: { t: BasketToken }) {
       }
     >
       <View style={styles.between}>
-        <Text style={styles.h2}>
-          {t.symbol} <Text style={styles.muted}>{t.name}</Text>
-        </Text>
-        <Text style={[styles.h2, { color: colors.primary }]}>{pct(t.weight)} ›</Text>
+        <View style={[styles.row, { flexShrink: 1, flexWrap: 'nowrap' }]}>
+          <ChromeCoin symbol={t.symbol} image={t.image} size={40} />
+          <View style={{ flexShrink: 1 }}>
+            <Text style={styles.h2}>{t.symbol}</Text>
+            <Muted>{t.name}</Muted>
+          </View>
+        </View>
+        <Text style={[styles.h2, { fontSize: 22, color: colors.text }]}>{pct(t.weight)} ›</Text>
       </View>
       <View style={styles.row}>
         <Muted>Cost to cash out now: {costPct(sellCost(t))}</Muted>
@@ -142,7 +150,7 @@ function TokenCard({ t }: { t: BasketToken }) {
           </Muted>
         ) : null}
       </View>
-      <Bullets items={t.plain} />
+      <Bullets items={t.plain} color={colors.muted} />
     </Card>
   )
 }

@@ -2,16 +2,21 @@ import { useQuery } from '@tanstack/react-query'
 import { router } from 'expo-router'
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
+import { BasketSparkline } from '@/components/charts'
+import { CoinStack } from '@/components/chrome-coin'
+import { fonts } from '@/components/theme'
 import {
   Bullets,
   Button,
   Card,
+  Label,
   LiveLoading,
   Muted,
   RiskPill,
   SectionTitle,
   Trend,
   colors,
+  heatTone,
   styles,
 } from '@/components/ui'
 import { BalanceCard } from '@/components/balance-card'
@@ -44,7 +49,7 @@ export default function HomeScreen() {
             delayLongPress={800}
             accessibilityLabel="Narrative Baskets"
           >
-            <Text style={styles.title}>Narrative Baskets</Text>
+            <Text style={[styles.title, { fontSize: 22 }]}>Narrative Baskets</Text>
           </Pressable>
           <View style={styles.row}>
             <Pressable
@@ -53,18 +58,17 @@ export default function HomeScreen() {
               accessibilityLabel="Settings"
               hitSlop={10}
             >
-              <Text style={{ fontSize: 22, color: colors.primary }}>⚙</Text>
+              <Text style={{ fontSize: 22, color: colors.text, padding: 8 }}>⚙</Text>
             </Pressable>
             <WalletButton />
           </View>
         </View>
-        <CoinSearch />
         <IdentityBadge />
-        <Muted>Buy a Solana theme as one safety-checked basket of coins.</Muted>
+        {firstRun ? null : <BalanceCard onPress={() => router.push('/portfolio')} />}
+        <CoinSearch />
         <ModeSwitch />
         <DemoBanner />
         {firstRun ? null : <TryInstantly />}
-        <BalanceCard onPress={() => router.push('/portfolio')} />
         {isDemo && !firstRun ? (
           <View style={{ gap: 8 }}>
             <Muted>
@@ -118,13 +122,18 @@ export default function HomeScreen() {
 function ThemeCard({ n }: { n: Narrative }) {
   const coins = n.basket?.tokens ?? []
   return (
-    <Card onPress={() => router.push({ pathname: '/basket/[id]', params: { id: n.id, name: n.name } })}>
+    <Card
+      accent={heatTone[n.heat.label]}
+      onPress={() => router.push({ pathname: '/basket/[id]', params: { id: n.id, name: n.name } })}
+    >
       <View style={styles.between}>
-        <Text style={styles.h2}>{n.name}</Text>
+        <Text style={[styles.h2, { flexShrink: 1 }]}>{n.name}</Text>
+        <CoinStack coins={coins} size={28} max={4} />
       </View>
       <Trend heat={n.heat} />
+      <BasketSparkline categoryId={n.id} />
       <View style={styles.row}>
-        <Text style={styles.body}>{coins.length} coins</Text>
+        <Label>{coins.length} coins</Label>
         {n.riskometer ? <RiskPill level={n.riskometer.level} /> : null}
         {n.basketExitCost != null ? <Muted>Cost to cash out now: {costPct(n.basketExitCost)}</Muted> : null}
       </View>
@@ -136,16 +145,19 @@ function ThemeCard({ n }: { n: Narrative }) {
 function WatchCard({ n }: { n: Narrative }) {
   const passing = n.passingTokens?.length ?? n.gates.passed
   return (
-    <Card onPress={() => router.push({ pathname: '/watchlist/[id]', params: { id: n.id, name: n.name } })}>
+    <Card
+      accent={heatTone.COOLING}
+      onPress={() => router.push({ pathname: '/watchlist/[id]', params: { id: n.id, name: n.name } })}
+    >
       <Text style={styles.h2}>{n.name}</Text>
       <Trend heat={n.heat} />
       <Text style={styles.body}>
         Not buyable yet: needs {n.needed ?? 4} safe coins, has {passing}
         {n.passingTokens?.length ? ` (${n.passingTokens.join(', ')})` : ''}
       </Text>
-      <Text style={styles.muted}>Why the others don’t:</Text>
-      <Bullets items={n.gates.topFailureReasons.map((r) => r.plain)} />
-      <Text style={{ color: colors.primary, fontWeight: '600' }}>See every coin ›</Text>
+      <Label>Why the others don’t</Label>
+      <Bullets items={n.gates.topFailureReasons.map((r) => r.plain)} color={colors.muted} />
+      <Text style={{ color: colors.primary, fontFamily: fonts.bodySemi }}>See every coin ›</Text>
     </Card>
   )
 }

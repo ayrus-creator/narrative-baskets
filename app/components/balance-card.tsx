@@ -1,13 +1,15 @@
-import { Pressable, Text } from 'react-native'
+import { Pressable, Text, View } from 'react-native'
 import { useDemoBook } from '@/components/guardian'
 import { useSettings } from '@/components/settings-provider'
-import { Card, Muted, PnL, colors, styles } from '@/components/ui'
+import { fonts, palette } from '@/components/theme'
+import { Glow, Label, PnL, colors, styles } from '@/components/ui'
 import { usd } from '@/lib/format'
 import { secret } from '@/lib/money'
 import { untracked, valuePurchase } from '@/lib/purchases'
 
 /**
- * "Your money: 12.50 demo USDC + $9.80 in baskets (+3.1%)". On Home it opens My baskets.
+ * The glowing "Your money" hero: everything (demo USDC + baskets) as one big number, the split under it, and the
+ * baskets' profit or loss. Tap the number to hide amounts; on Home, "My baskets ›" opens My baskets.
  * Renders nothing outside Demo mode or without a wallet.
  */
 export function BalanceCard({ onPress }: { onPress?: () => void }) {
@@ -28,34 +30,44 @@ export function BalanceCard({ onPress }: { onPress?: () => void }) {
   const inBaskets = value + earlier
   const change = priced && paid > 0 ? (value - paid) / paid : null
   const usdc = portfolio.data.usdc
+  const empty = inBaskets === 0 && open.length === 0
   return (
-    <Card onPress={onPress}>
-      {inBaskets === 0 && open.length === 0 ? (
+    <View style={{ paddingVertical: 18, alignItems: 'center', gap: 6 }}>
+      <Glow opacity={0.7} style={{ left: -40, right: -40, top: -30, bottom: -30 }} />
+      <Label>Your money</Label>
+      <Pressable
+        onPress={toggleHidden}
+        accessibilityRole="button"
+        accessibilityLabel={hidden ? 'Show amounts' : 'Hide amounts'}
+        hitSlop={10}
+      >
+        <Text style={[styles.bigNumber, { textAlign: 'center' }]} adjustsFontSizeToFit numberOfLines={1}>
+          {usd(usdc + inBaskets)}
+        </Text>
+      </Pressable>
+      {empty ? (
         <>
-          <Pressable
-            onPress={toggleHidden}
-            accessibilityRole="button"
-            accessibilityLabel={hidden ? 'Show amounts' : 'Hide amounts'}
-          >
-            <Text style={styles.h2}>You have {secret(usdc)} demo USDC</Text>
-          </Pressable>
-          <Muted>Pick a theme below and buy it as one basket.</Muted>
+          <Text style={[styles.body, { color: palette.text2 }]}>You have {secret(usdc)} demo USDC</Text>
+          <Text style={styles.muted}>Pick a theme below and buy it as one basket.</Text>
         </>
       ) : (
-        <>
-          <Muted>Your money · tap to {hidden ? 'show' : 'hide'}</Muted>
-          <Pressable
-            onPress={toggleHidden}
-            accessibilityRole="button"
-            accessibilityLabel={hidden ? 'Show amounts' : 'Hide amounts'}
-          >
-            <Text style={styles.h2}>
-              {secret(usdc)} demo USDC + {usd(inBaskets)} in baskets {change != null ? <PnL pct={change} /> : null}
-            </Text>
-          </Pressable>
-        </>
+        <View style={[styles.row, { justifyContent: 'center' }]}>
+          <Text style={[styles.body, { color: palette.text2 }]}>
+            {secret(usdc)} demo USDC + {usd(inBaskets)} in baskets
+          </Text>
+          {change != null ? <PnL pct={change} /> : null}
+        </View>
       )}
-      {onPress ? <Text style={{ color: colors.primary, fontWeight: '600' }}>My baskets ›</Text> : null}
-    </Card>
+      {onPress ? (
+        <Pressable
+          onPress={onPress}
+          accessibilityRole="button"
+          hitSlop={8}
+          style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 16 }}
+        >
+          <Text style={{ color: colors.primary, fontFamily: fonts.bodySemi, letterSpacing: 0.4 }}>My baskets ›</Text>
+        </Pressable>
+      ) : null}
+    </View>
   )
 }

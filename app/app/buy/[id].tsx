@@ -22,6 +22,7 @@ import {
 import { WalletTimeoutError } from '@/lib/mwa'
 import { plainError, walletError, type PlainError } from '@/lib/errors'
 import { ErrorBox } from '@/components/error-box'
+import { fonts } from '@/components/theme'
 import { BuyModePref, buyPerCoin, CoinStep, isExpiry, loadBuyMode, saveBuyMode } from '@/lib/per-coin'
 
 const POLL_MS = 2_500
@@ -441,7 +442,7 @@ function BuyingProgress({ build, steps, walletName }: { build: SwapBuild; steps:
             <Text style={styles.h2}>{s.symbol}</Text>
             <Text
               style={{
-                fontWeight: '700',
+                fontFamily: fonts.bodyBold,
                 color:
                   s.state === 'sent'
                     ? colors.success
@@ -559,7 +560,7 @@ function Results({
             <Text style={styles.h2}>{r.leg.symbol}</Text>
             <Text
               style={{
-                fontWeight: '700',
+                fontFamily: fonts.bodyBold,
                 color:
                   r.state === 'confirmed'
                     ? colors.success
@@ -583,7 +584,7 @@ function Results({
           {'error' in r && r.error ? <Text style={{ color: colors.danger }}>{r.error}</Text> : null}
           {'signature' in r ? (
             <Pressable onPress={() => Linking.openURL(solscanTx(r.signature))} accessibilityRole="link">
-              <Text style={{ color: colors.primary, fontWeight: '600' }}>View on Solscan ›</Text>
+              <Text style={{ color: colors.primary, fontFamily: fonts.bodySemi }}>View on Solscan ›</Text>
             </Pressable>
           ) : null}
         </Card>

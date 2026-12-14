@@ -6,6 +6,7 @@ import { useMode } from '@/components/mode-provider'
 import { Banner, Button, Card, Muted, colors, styles } from '@/components/ui'
 import { WalletButton } from '@/components/wallet-button'
 import { useWallet } from '@/components/wallet-provider'
+import { fonts } from '@/components/theme'
 import { solscanTx } from '@/lib/format'
 import { describeMwaError, loadExperiments, MwaExperiments, saveExperiments } from '@/lib/mwa'
 import { BuyModePref, loadBuyMode, saveBuyMode } from '@/lib/per-coin'
@@ -151,7 +152,7 @@ export default function DebugScreen() {
         ) : null}
         {result?.ok ? (
           <Pressable onPress={() => Linking.openURL(solscanTx(result.signature, isDemo))} accessibilityRole="link">
-            <Text style={{ color: colors.primary, fontWeight: '600' }}>View on Solscan ›</Text>
+            <Text style={{ color: colors.primary, fontFamily: fonts.bodySemi }}>View on Solscan ›</Text>
           </Pressable>
         ) : null}
         {lines.length ? (

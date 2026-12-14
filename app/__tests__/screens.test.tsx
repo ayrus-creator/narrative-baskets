@@ -186,6 +186,9 @@ describe('Home', () => {
     expect(s.getAllByText('Fading').length).toBeGreaterThan(0)
     expect(s.queryByText('COOLING')).toBeNull()
     expect(s.getByText('2 coins')).toBeTruthy()
+    // The basket's coins as a chrome coin stack.
+    expect(s.getByLabelText('Coins: WIF, BONK')).toBeTruthy()
+    expect(s.getByLabelText('WIF coin')).toBeTruthy()
     expect(s.getByText('High risk')).toBeTruthy()
     expect(s.getByText('Cat-Themed')).toBeTruthy()
     expect(s.getByText(/Not buyable yet: needs 4 safe coins, has 3/)).toBeTruthy()

@@ -31,7 +31,7 @@ export interface Narrative {
   solanaTokenCount: number
   heat: Heat
   gates: { passed: number; failed: number; topFailureReasons: FailureReason[] }
-  basket?: { tokens: { coinId: string; symbol: string; weight: number }[] } | null
+  basket?: { tokens: { coinId: string; symbol: string; image?: string | null; weight: number }[] } | null
   riskometer?: { level: RiskLevel; basketVolatility: number } | null
   basketExitCost?: number | null
   duplicate_of?: string
@@ -70,6 +70,8 @@ export interface BasketToken {
   symbol: string
   name: string
   mint: string
+  /** CoinGecko logo URL. */
+  image?: string | null
   weight: number
   authority: { label: 'revoked' | 'bridged' | 'multisig'; via?: string; maxWeight?: number }
   checks: CheckResult[]
@@ -82,6 +84,7 @@ export interface RejectedToken {
   coinId: string
   symbol: string
   name: string
+  image?: string | null
   stage: 'safety' | 'history' | 'exit' | 'not_selected'
   reasons: string[]
   checks: CheckResult[]

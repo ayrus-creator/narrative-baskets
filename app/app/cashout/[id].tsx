@@ -14,6 +14,7 @@ import { demoBuyError } from '@/lib/demo'
 import type { PlainError } from '@/lib/errors'
 import { amount, base64ToBytes, solscanTx, usd, usdcAmount } from '@/lib/format'
 import { useSettings } from '@/components/settings-provider'
+import { fonts } from '@/components/theme'
 import { WalletTimeoutError } from '@/lib/mwa'
 import { EARLIER, untracked, updatePurchases } from '@/lib/purchases'
 
@@ -170,7 +171,7 @@ export default function CashOutScreen() {
             ))}
             <Card>
               <Text style={styles.body}>
-                You get <Text style={{ fontWeight: '700' }}>{usdcAmount(phase.build.usdcOut)} demo USDC</Text>
+                You get <Text style={{ fontFamily: fonts.bodyBold }}>{usdcAmount(phase.build.usdcOut)} demo USDC</Text>
                 {purchase ? (
                   <>
                     {' '}
@@ -226,7 +227,7 @@ export default function CashOutScreen() {
                 />
               ) : null}
               <Pressable onPress={() => Linking.openURL(solscanTx(phase.signature, true))} accessibilityRole="link">
-                <Text style={{ color: colors.primary, fontWeight: '600' }}>View on Solscan (devnet) ›</Text>
+                <Text style={{ color: colors.primary, fontFamily: fonts.bodySemi }}>View on Solscan (devnet) ›</Text>
               </Pressable>
             </Card>
             <Button title="My baskets" onPress={() => router.replace('/portfolio')} />

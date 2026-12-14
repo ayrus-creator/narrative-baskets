@@ -236,6 +236,9 @@ describe('Hide amounts and currency', () => {
     stubFetch({ '/narratives': () => ({ body: NARRATIVES }), ...book })
     const s = await render(withApp(<HomeScreen />))
     await waitFor(() => expect(s.getByText(/12 demo USDC \+ \$5\.00 in baskets/)).toBeTruthy())
+    // The hero: everything as one number.
+    expect(s.getByText('Your money')).toBeTruthy()
+    expect(s.getByText('$17.00')).toBeTruthy()
     await fireEvent.press(s.getByLabelText('Hide amounts'))
     await waitFor(() => expect(s.getByText(/\*\*\*\* demo USDC \+ \*\*\*\* in baskets/)).toBeTruthy())
     expect(JSON.parse((await AsyncStorage.getItem(SETTINGS_KEY))!)).toMatchObject({ hidden: true })

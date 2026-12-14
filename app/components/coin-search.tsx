@@ -1,9 +1,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { router } from 'expo-router'
 import { useEffect, useState } from 'react'
-import { ActivityIndicator, Image, Pressable, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native'
+import { ChromeCoin } from '@/components/chrome-coin'
 import { useSettings } from '@/components/settings-provider'
 import { Muted, PnL, colors, styles } from '@/components/ui'
+import { fonts } from '@/components/theme'
 import { api, SearchHit } from '@/lib/api'
 import { price } from '@/lib/chart-math'
 import { plainError } from '@/lib/errors'
@@ -28,12 +30,9 @@ function openCoin(c: RecentCoin & { mint?: string | null }) {
   })
 }
 
-const Logo = ({ uri }: { uri: string | null }) =>
-  uri ? (
-    <Image source={{ uri }} style={{ width: 28, height: 28, borderRadius: 14 }} accessibilityIgnoresInvertColors />
-  ) : (
-    <View style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: colors.border }} />
-  )
+const Logo = ({ uri, symbol, dark }: { uri: string | null; symbol: string; dark?: boolean }) => (
+  <ChromeCoin symbol={symbol} image={uri} size={34} shine={false} finish={dark ? 'dark' : 'chrome'} />
+)
 
 /** "Search any coin…" on Home: CoinGecko search through the server, recent searches kept on the phone. */
 export function CoinSearch({ debounceMs = SEARCH_DEBOUNCE_MS }: { debounceMs?: number }) {
@@ -109,7 +108,7 @@ export function CoinSearch({ debounceMs = SEARCH_DEBOUNCE_MS }: { debounceMs?: n
               accessibilityRole="button"
               hitSlop={8}
             >
-              <Text style={{ color: colors.primary, fontWeight: '600' }}>Clear</Text>
+              <Text style={{ color: colors.primary, fontFamily: fonts.bodySemi }}>Clear</Text>
             </Pressable>
           </View>
           {recent.data!.map((c) => (
@@ -119,7 +118,7 @@ export function CoinSearch({ debounceMs = SEARCH_DEBOUNCE_MS }: { debounceMs?: n
               accessibilityRole="button"
               style={[styles.row, { paddingVertical: 4 }]}
             >
-              <Logo uri={c.thumb} />
+              <Logo uri={c.thumb} symbol={c.symbol} />
               <Text style={styles.body}>
                 {c.symbol} <Text style={styles.muted}>{c.name}</Text>
               </Text>
@@ -143,7 +142,7 @@ function ResultRow({ hit, onPress }: { hit: SearchHit; onPress: () => void }) {
       style={({ pressed }) => [styles.between, { paddingVertical: 6, opacity: off ? 0.45 : pressed ? 0.7 : 1 }]}
     >
       <View style={[styles.row, { flexShrink: 1, flexWrap: 'nowrap' }]}>
-        <Logo uri={hit.thumb} />
+        <Logo uri={hit.thumb} symbol={hit.symbol} dark={off} />
         <View style={{ flexShrink: 1 }}>
           <Text style={styles.body} numberOfLines={1}>
             {hit.name}
