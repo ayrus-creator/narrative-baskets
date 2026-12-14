@@ -51,8 +51,11 @@ on-disk cache. The app never calls CoinGecko itself.
 | `GET /onchain/networks/solana/tokens/{mint}/info` | Mint and freeze authority as CoinGecko reports them (both "no" skips the RPC lookup), honeypot flag | 6 h |
 | `GET /onchain/networks/solana/tokens/{mint}/pools` | Best-pool liquidity, DEX volume vs liquidity (wash trading), oldest major pool's age | 1 h |
 | `GET /onchain/networks/solana/tokens/{mint}/top_holders` | Top-10 holder concentration (pools, AMMs, exchanges and burn addresses excluded) | 6 h |
+| `GET /onchain/networks/solana/pools/{pool}/ohlcv/{hour\|day}?aggregate=…&limit=…&token={mint}` | Price charts, on request: candles of the coin's most liquid pool (from `…/tokens/{mint}/pools`). 1D = 24 hourly candles, 7D = 42 four-hour candles, 30D = 30 daily candles. `token` makes the candles price our coin whichever side of the pool it is on. The same candles build the basket index for "This basket vs SOL" and the sparklines in My baskets | 5 min (1D), 1 h (7D, 30D) |
 
-Budget: about 75k calls a month for the background refresh (details under [API](#api)).
+Budget: about 75k calls a month for the background refresh (details under [API](#api)). Charts cost calls only
+when someone opens one and the cache is cold: at most 2 per coin chart (pools, OHLCV) and 2 per coin plus 2 for SOL
+per basket chart, per time range per cache period.
 
 ## How Solana Mobile is used
 
@@ -157,7 +160,7 @@ npm install
 
 ### API
 
-The API serves a snapshot; requests make no upstream calls. On start, and every 15 minutes after, the server rebuilds the full basket of every basketable theme, Jupiter exit quotes included (about 1 RPC call and a few dozen CoinGecko calls). Every 3 hours it first rescans every category to find which themes are basketable (about 265 CoinGecko calls; blocklisted categories are not fetched). The snapshot is kept in memory and written to `server/.cache/snapshot.json` (`SNAPSHOT_FILE`), and is reloaded from there on restart. Until the first snapshot exists, `/narratives` and `/baskets/:id` return 503 with `Retry-After: 60`. CORS is open to every origin unless `CORS_ORIGIN` lists the allowed ones.
+The API serves a snapshot; requests make no upstream calls, except the chart endpoints (cached, below). On start, and every 15 minutes after, the server rebuilds the full basket of every basketable theme, Jupiter exit quotes included (about 1 RPC call and a few dozen CoinGecko calls). Every 3 hours it first rescans every category to find which themes are basketable (about 265 CoinGecko calls; blocklisted categories are not fetched). The snapshot is kept in memory and written to `server/.cache/snapshot.json` (`SNAPSHOT_FILE`), and is reloaded from there on restart. Until the first snapshot exists, `/narratives` and `/baskets/:id` return 503 with `Retry-After: 60`. CORS is open to every origin unless `CORS_ORIGIN` lists the allowed ones.
 
 At those intervals, background refreshes use about 75k CoinGecko calls a month (25k for the rescans, 50k for the 15-minute rebuilds). Check that against your plan's monthly credits.
 
@@ -173,6 +176,9 @@ At those intervals, background refreshes use about 75k CoinGecko calls a month (
   - 404: a category that isn't basketable in the snapshot, or an unknown one.
   - 400: a `size` other than the snapshot's ($100).
   - With `ALLOW_LIVE_BASKETS=1`, any theme and size is built on request instead (this costs API calls).
+
+- `GET /chart/coin/:mint?tf=1d|7d|30d`: OHLCV candles `{ t, o, h, l, c, v }` (unix ms, USD) of the coin's most liquid Solana pool, oldest first, with `change` (first open to last close). No pool or no history gives `candles: []` and a plain `message`. Rate-limited per IP.
+- `GET /chart/basket/:categoryId?tf=7d|30d`: the snapshot basket as an index that starts at 100. At each candle time it is the weighted average of every coin's close divided by its first close (weights as in the basket today; a missing candle carries the last close forward; the line starts once every coin has a price). `points` also carries SOL re-based to 100 on the same times, and `change` gives both. Coins with no history are listed with `included: false` and the others re-weighted; under half the weight with history gives `points: []` and a `message`. 404 for themes without a basket.
 
 #### Watchlist
 
@@ -252,10 +258,11 @@ each new mock mint ≈0.003 SOL. Paste the printed value into Render as `DEVNET_
 
 An Android app (Expo, from the official Solana Mobile `expo-kit-minimal` template) with these screens:
 - Home: buyable themes and the watchlist.
-- Basket factsheet.
+- Basket factsheet, with a "This basket vs SOL" line chart (7D / 30D). Tap a coin for its candlestick chart (1D /
+  7D / 30D, volume bars, press and hold for O/H/L/C and time).
 - Buy: signs all of a basket's swaps in one Mobile Wallet Adapter request.
 - Mode switch: **Demo (devnet)**, the default, or **Real (mainnet)**. Demo adds a faucet, a one-transaction
-  demo buy and **My baskets**.
+  demo buy and **My baskets** (with a 7-day sparkline per basket).
 
 It reads the server URL from `EXPO_PUBLIC_API_URL` and holds no keys. See `app/README.md`.
 

@@ -5,6 +5,7 @@ import { JupiterBuildClient } from "./clients/jupiterBuild.js";
 import { SolanaRpcClient } from "./clients/solanaRpc.js";
 import type { ChainSource, MarketDataSource, QuoteSource } from "./clients/types.js";
 import { config } from "./config.js";
+import { ChartService } from "./engine/charts.js";
 import { DemoService, parseSecretKey } from "./demo/devnet.js";
 import type { SwapDeps } from "./swap/build.js";
 import { IdentityService, mainnetLookup } from "./identity/seeker.js";
@@ -23,6 +24,8 @@ export interface Deps {
   identity?: IdentityService;
   /** Units of each display currency per 1 USD (CoinGecko /exchange_rates). */
   fxRates?: () => Promise<Record<string, number>>;
+  /** Price charts from CoinGecko onchain OHLCV (GET /chart/*). */
+  charts?: ChartService;
 }
 
 /** Real clients sharing one disk-backed cache in server/.cache. */
@@ -38,6 +41,7 @@ export function liveDeps(): Deps & { cg: CoinGeckoClient; rpc: SolanaRpcClient; 
     swap: { jupiter: new JupiterBuildClient(), chain: rpc, prices: cg },
     identity: new IdentityService(mainnetLookup()),
     fxRates: () => cg.fxPerUsd(),
+    charts: new ChartService(cg),
   };
 }
 

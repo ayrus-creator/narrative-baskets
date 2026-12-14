@@ -129,6 +129,18 @@ export interface OnchainTopHolders {
   };
 }
 
+/** GET /onchain/networks/solana/pools/{pool}/ohlcv/{timeframe}: [unix s, open, high, low, close, volume USD], newest first. */
+export interface OnchainOhlcv {
+  data: { attributes: { ohlcv_list: [number, number, number, number, number, number][] } };
+}
+
+/** Price charts (GET /chart/*): CoinGecko onchain OHLCV of a token's pools. */
+export interface ChartSource {
+  tokenPools(mint: string): Promise<OnchainPools>;
+  /** `token`: the mint to chart (the pool's base or quote side). */
+  poolOhlcv(pool: string, timeframe: "day" | "hour" | "minute", aggregate: number, limit: number, token: string, ttlSec: number): Promise<OnchainOhlcv>;
+}
+
 /** Jupiter GET /swap/v1/quote (priceImpactPct is a fraction: "0.01" = 1%). */
 export interface JupiterQuote {
   inputMint: string;

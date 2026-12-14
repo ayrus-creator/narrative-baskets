@@ -260,7 +260,13 @@ describe('Basket factsheet', () => {
       }),
     })
     const s = await render(withQuery(<BasketScreen />))
-    await waitFor(() => expect(s.getByText('20.7%')).toBeTruthy())
+    await waitFor(() => expect(s.getByText('20.7% ›')).toBeTruthy())
+    // The basket-vs-SOL chart card is there (its data isn't stubbed: a plain-English empty state).
+    expect(s.getByText('This basket vs SOL')).toBeTruthy()
+    await waitFor(() => expect(s.getByText(/couldn't load this chart/)).toBeTruthy())
+    // Tapping a coin opens its price chart.
+    await fireEvent.press(s.getByText('20.7% ›'))
+    expect(push).toHaveBeenCalledWith(expect.objectContaining({ pathname: '/coin/[id]' }))
     expect(s.getByText('• Top 10 holders own 35% (under 50%).')).toBeTruthy()
     expect(s.getByText('Cost to cash out now: 0.27%')).toBeTruthy()
     expect(s.getByText(/Cost to cash out now: 0.39%/)).toBeTruthy()

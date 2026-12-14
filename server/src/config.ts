@@ -115,7 +115,13 @@ export const config = {
     accountOwner: 86_400,
     signatures: 86_400,
     transaction: 30 * 86_400,
+    /** OHLCV candles: the 1-day chart moves fast, 7- and 30-day charts slowly. */
+    chart1d: 300,
+    chartLong: 3_600,
   },
+
+  /** Requests per client IP per minute for the public chart endpoints. */
+  publicLimits: { chartsPerMinute: 60 },
 
   universe: {
     marketsPerPage: 250,

@@ -14,6 +14,7 @@ import {
   colors,
   styles,
 } from '@/components/ui'
+import { BasketVsSolCard } from '@/components/charts'
 import { DemoBanner } from '@/components/demo'
 import { ErrorBox } from '@/components/error-box'
 import { useDemoBook } from '@/components/guardian'
@@ -94,7 +95,10 @@ export default function BasketScreen() {
               />
             ) : null}
 
+            {q.data.status === 'ok' ? <BasketVsSolCard categoryId={id} /> : null}
+
             <SectionTitle>Coins ({q.data.tokens.length})</SectionTitle>
+            {q.data.tokens.length ? <Muted>Tap a coin for its price chart.</Muted> : null}
             {q.data.tokens.map((t) => (
               <TokenCard key={t.coinId} t={t} />
             ))}
@@ -118,12 +122,16 @@ export default function BasketScreen() {
 
 function TokenCard({ t }: { t: BasketToken }) {
   return (
-    <Card>
+    <Card
+      onPress={() =>
+        router.push({ pathname: '/coin/[id]', params: { id: t.coinId, mint: t.mint, symbol: t.symbol, name: t.name } })
+      }
+    >
       <View style={styles.between}>
         <Text style={styles.h2}>
           {t.symbol} <Text style={styles.muted}>{t.name}</Text>
         </Text>
-        <Text style={[styles.h2, { color: colors.primary }]}>{pct(t.weight)}</Text>
+        <Text style={[styles.h2, { color: colors.primary }]}>{pct(t.weight)} ›</Text>
       </View>
       <View style={styles.row}>
         <Muted>Cost to cash out now: {costPct(sellCost(t))}</Muted>

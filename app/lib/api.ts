@@ -1,4 +1,5 @@
 import { AppConfig } from '@/constants/app-config'
+import type { Candle } from '@/lib/chart-math'
 
 /** Mints the server accepts as input for a buy. */
 export const USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
@@ -330,6 +331,33 @@ export interface WatchlistDetail {
   failedGroups: { check: string; title: string; coins: WatchCoin[] }[]
 }
 
+// --- Charts (server src/engine/charts.ts; CoinGecko onchain OHLCV) ---
+
+export type CoinTf = '1d' | '7d' | '30d'
+export type BasketTf = '7d' | '30d'
+
+export interface CoinChart {
+  mint: string
+  tf: CoinTf
+  pool: string | null
+  candles: Candle[]
+  /** First open to last close, as a fraction. */
+  change: number | null
+  /** Plain-English reason when there are no candles. */
+  message?: string
+}
+
+export interface BasketChart {
+  categoryId: string
+  name: string
+  tf: BasketTf
+  /** The basket and SOL, both starting at 100. */
+  points: { t: number; basket: number; sol: number | null }[]
+  change: { basket: number | null; sol: number | null }
+  coins: { symbol: string; mint: string; weight: number; included: boolean }[]
+  message?: string
+}
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -408,6 +436,10 @@ export const api = {
     request<SignInVerified>('/siws/verify', { method: 'POST', body: JSON.stringify(body) }, fetcher),
   /** Units of USD / INR / EUR per 1 USD (CoinGecko /exchange_rates). */
   fx: (fetcher?: typeof fetch) => request<{ base: 'usd'; rates: Record<string, number> }>('/fx', undefined, fetcher),
+  coinChart: (mint: string, tf: CoinTf, fetcher?: typeof fetch) =>
+    request<CoinChart>(`/chart/coin/${encodeURIComponent(mint)}?tf=${tf}`, undefined, fetcher),
+  basketChart: (categoryId: string, tf: BasketTf, fetcher?: typeof fetch) =>
+    request<BasketChart>(`/chart/basket/${encodeURIComponent(categoryId)}?tf=${tf}`, undefined, fetcher),
   swapStatus: (signatures: string[], fetcher?: typeof fetch) =>
     request<{ statuses: SwapStatus[] }>(
       '/swap/status',

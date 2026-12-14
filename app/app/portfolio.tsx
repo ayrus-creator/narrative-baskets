@@ -1,6 +1,7 @@
 import { router } from 'expo-router'
 import { Linking, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
 import { BalanceCard } from '@/components/balance-card'
+import { BasketSparkline } from '@/components/charts'
 import { DemoBanner, DemoFeesNote, FaucetButton, TryInstantly } from '@/components/demo'
 import { ErrorBox } from '@/components/error-box'
 import { useDemoBook } from '@/components/guardian'
@@ -159,6 +160,7 @@ function PurchaseCard({
           </Muted>
           <PnL usd={v.pnlUsd} pct={v.pnlPct} />
         </View>
+        <BasketSparkline categoryId={p.categoryId} />
         {v.coins.map((c) => (
           <View key={c.mainnetMint} style={styles.between}>
             <Text style={styles.body}>

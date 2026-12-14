@@ -13,6 +13,7 @@ export default function RootLayout() {
       <Stack>
         <Stack.Screen name="index" options={{ headerShown: false }} />
         <Stack.Screen name="basket/[id]" options={{ title: 'Basket' }} />
+        <Stack.Screen name="coin/[id]" options={{ title: 'Coin' }} />
         <Stack.Screen name="buy/[id]" options={{ title: 'Buy' }} />
         <Stack.Screen name="demo-buy/[id]" options={{ title: 'Buy (demo)' }} />
         <Stack.Screen name="portfolio" options={{ title: 'My baskets' }} />

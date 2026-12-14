@@ -4,6 +4,7 @@ import { cors } from "hono/cors";
 import { config } from "./config.js";
 import type { Deps } from "./context.js";
 import { buildBasket } from "./engine/basket.js";
+import { isBasketTf, isCoinTf } from "./engine/charts.js";
 import { UnknownCategoryError } from "./engine/universe.js";
 import { HttpError } from "./lib/http.js";
 import { type CoinInfo, DemoError } from "./demo/devnet.js";
@@ -224,6 +225,42 @@ export function createApp(deps: Deps, snapshots: SnapshotService, opts: AppOptio
     } catch {
       return c.json({ error: "exchange rates unavailable right now" }, 503);
     }
+  });
+
+  // --- Price charts (CoinGecko onchain OHLCV) ---
+  const chartLimit = new IpRateLimit(config.publicLimits.chartsPerMinute);
+  const limited = (limit: IpRateLimit, h: (n: string) => string | undefined) => {
+    const wait = limit.take(clientIp(h));
+    return wait ? ({ error: `too many requests; try again in ${wait}s` } as const) : null;
+  };
+  const MINT = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+
+  /** OHLCV candles of the coin's most liquid Solana pool. ?tf=1d|7d|30d (default 1d). */
+  app.get("/chart/coin/:mint", async (c) => {
+    if (!deps.charts) return c.json({ error: "charts are off on this server" }, 501);
+    const mint = c.req.param("mint");
+    const tf = c.req.query("tf") ?? "1d";
+    if (!MINT.test(mint)) return c.json({ error: "mint must be a Solana address" }, 400);
+    if (!isCoinTf(tf)) return c.json({ error: "tf must be 1d, 7d or 30d" }, 400);
+    const busy = limited(chartLimit, (n) => c.req.header(n));
+    if (busy) return c.json(busy, 429);
+    return c.json(await deps.charts.coin(mint, tf), 200, { "cache-control": `public, max-age=${tf === "1d" ? 300 : 3600}` });
+  });
+
+  /** The basket as an index (start = 100) of its coins' weighted closes, with SOL for comparison. ?tf=7d|30d. */
+  app.get("/chart/basket/:categoryId", async (c) => {
+    if (!deps.charts) return c.json({ error: "charts are off on this server" }, 501);
+    const tf = c.req.query("tf") ?? "7d";
+    if (!isBasketTf(tf)) return c.json({ error: "tf must be 7d or 30d" }, 400);
+    const s = snapshots.current;
+    if (!s) return c.json(warmingUp, 503, { "Retry-After": "60" });
+    const id = c.req.param("categoryId");
+    const basket = s.baskets[id];
+    if (!basket || basket.status !== "ok") return c.json({ error: "This theme has no basket right now." }, 404);
+    const busy = limited(chartLimit, (n) => c.req.header(n));
+    if (busy) return c.json(busy, 429);
+    const coins = basket.tokens.map((t) => ({ symbol: t.symbol, mint: t.mint, weight: t.weight }));
+    return c.json(await deps.charts.basket(id, basket.category.name, coins, tf), 200, { "cache-control": "public, max-age=3600" });
   });
 
   // --- Devnet demo mode: play money on devnet, same mainnet selection (src/demo/devnet.ts) ---

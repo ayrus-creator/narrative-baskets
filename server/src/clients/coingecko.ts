@@ -5,6 +5,8 @@ import { RateLimiter } from "../lib/rateLimiter.js";
 import type {
   CgCategory,
   CgCoinListEntry,
+  ChartSource,
+  OnchainOhlcv,
   CgGlobalMarketCapChart,
   CgMarket,
   CgMarketChart,
@@ -15,7 +17,7 @@ import type {
   OnchainTopHolders,
 } from "./types.js";
 
-export class CoinGeckoClient implements MarketDataSource, PriceSource {
+export class CoinGeckoClient implements MarketDataSource, PriceSource, ChartSource {
   private readonly limiter = new RateLimiter(config.coingecko.requestsPerMinute, config.coingecko.maxConcurrency);
   /** Number of real HTTP requests made (cache misses). */
   requestCount = 0;
@@ -112,6 +114,14 @@ export class CoinGeckoClient implements MarketDataSource, PriceSource {
       `/onchain/networks/solana/tokens/${mint}/top_holders`,
       { holders: count },
       config.cacheTtlSec.onchainHolders,
+    );
+  }
+
+  poolOhlcv(pool: string, timeframe: "day" | "hour" | "minute", aggregate: number, limit: number, token: string, ttlSec: number) {
+    return this.get<OnchainOhlcv>(
+      `/onchain/networks/solana/pools/${encodeURIComponent(pool)}/ohlcv/${timeframe}`,
+      { aggregate, limit, currency: "usd", token },
+      ttlSec,
     );
   }
 }
