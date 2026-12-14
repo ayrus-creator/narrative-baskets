@@ -358,6 +358,45 @@ export interface BasketChart {
   message?: string
 }
 
+// --- Check any coin (server src/engine/coinCheck.ts) ---
+
+export interface SearchHit {
+  id: string
+  name: string
+  symbol: string
+  thumb: string | null
+  marketCapRank: number | null
+  priceUsd: number | null
+  change24h: number | null
+  /** null: not on Solana (shown greyed). */
+  mint: string | null
+  onSolana: boolean
+}
+
+export interface CoinCheck {
+  id: string
+  name: string
+  symbol: string
+  image: string | null
+  mint: string | null
+  onSolana: boolean
+  priceUsd: number | null
+  /** Fractions. */
+  change: { h24: number | null; d7: number | null; d30: number | null }
+  marketCapUsd: number | null
+  volume24hUsd: number | null
+  verdict: {
+    basketSafe: boolean
+    title: string
+    summary: string
+    checks: (CheckResult & { plain: string })[]
+    exitTestUsd: number
+  } | null
+  themes: { id: string; name: string }[]
+  checkedAt: string
+  message?: string
+}
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -440,6 +479,10 @@ export const api = {
     request<CoinChart>(`/chart/coin/${encodeURIComponent(mint)}?tf=${tf}`, undefined, fetcher),
   basketChart: (categoryId: string, tf: BasketTf, fetcher?: typeof fetch) =>
     request<BasketChart>(`/chart/basket/${encodeURIComponent(categoryId)}?tf=${tf}`, undefined, fetcher),
+  search: (q: string, fetcher?: typeof fetch) =>
+    request<{ query: string; results: SearchHit[] }>(`/search?q=${encodeURIComponent(q)}`, undefined, fetcher),
+  coin: (id: string, fetcher?: typeof fetch) =>
+    request<CoinCheck>(`/coin/${encodeURIComponent(id)}`, undefined, fetcher),
   swapStatus: (signatures: string[], fetcher?: typeof fetch) =>
     request<{ statuses: SwapStatus[] }>(
       '/swap/status',

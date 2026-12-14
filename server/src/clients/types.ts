@@ -40,6 +40,8 @@ export interface CgMarket {
   price_change_percentage_24h_in_currency?: number | null;
   price_change_percentage_7d_in_currency?: number | null;
   price_change_percentage_30d_in_currency?: number | null;
+  /** Logo URL. */
+  image?: string | null;
 }
 
 /** GET /coins/{id}/market_chart — [unix ms, value] pairs. */
@@ -134,11 +136,23 @@ export interface OnchainOhlcv {
   data: { attributes: { ohlcv_list: [number, number, number, number, number, number][] } };
 }
 
+/** GET /search?query= (coins only; exchanges, categories and NFTs are ignored). */
+export interface CgSearch {
+  coins: Array<{ id: string; name: string; symbol: string; market_cap_rank: number | null; thumb: string | null; large: string | null }>;
+}
+
 /** Price charts (GET /chart/*): CoinGecko onchain OHLCV of a token's pools. */
 export interface ChartSource {
   tokenPools(mint: string): Promise<OnchainPools>;
   /** `token`: the mint to chart (the pool's base or quote side). */
   poolOhlcv(pool: string, timeframe: "day" | "hour" | "minute", aggregate: number, limit: number, token: string, ttlSec: number): Promise<OnchainOhlcv>;
+}
+
+/** Coin search and lookup (GET /search, GET /coin/:id). */
+export interface CoinLookupSource {
+  search(query: string): Promise<CgSearch>;
+  /** /coins/markets for these ids (with 24h, 7d and 30d change). */
+  marketsByIds(ids: string[]): Promise<CgMarket[]>;
 }
 
 /** Jupiter GET /swap/v1/quote (priceImpactPct is a fraction: "0.01" = 1%). */

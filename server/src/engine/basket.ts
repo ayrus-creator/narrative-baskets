@@ -88,7 +88,7 @@ export interface BasketResult {
 const W = config.weights;
 
 /** Multisig-controlled tokens need the exit test to pass with margin too. */
-const maxImpactFor = (s: SafetyResult) =>
+export const maxImpactFor = (s: SafetyResult) =>
   s.metrics.authority?.label === "multisig" ? config.exitTest.maxPriceImpact / config.authority.multisigMargin : config.exitTest.maxPriceImpact;
 
 export function exitCheck(exit: ExitTestResult, maxImpact: number): CheckResult {

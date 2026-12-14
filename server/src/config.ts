@@ -115,13 +115,16 @@ export const config = {
     accountOwner: 86_400,
     signatures: 86_400,
     transaction: 30 * 86_400,
+    /** GET /search results, and the single-coin check (GET /coin/:id). */
+    search: 600,
+    coinLookup: 300,
     /** OHLCV candles: the 1-day chart moves fast, 7- and 30-day charts slowly. */
     chart1d: 300,
     chartLong: 3_600,
   },
 
-  /** Requests per client IP per minute for the public chart endpoints. */
-  publicLimits: { chartsPerMinute: 60 },
+  /** Requests per client IP per minute for the public chart, search and coin-check endpoints. */
+  publicLimits: { chartsPerMinute: 60, searchesPerMinute: 60, coinChecksPerMinute: 15 },
 
   universe: {
     marketsPerPage: 250,

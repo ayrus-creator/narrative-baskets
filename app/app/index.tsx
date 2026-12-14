@@ -15,6 +15,7 @@ import {
   styles,
 } from '@/components/ui'
 import { BalanceCard } from '@/components/balance-card'
+import { CoinSearch } from '@/components/coin-search'
 import { DemoBanner, DemoFeesNote, FaucetButton, ModeSwitch, TryInstantly } from '@/components/demo'
 import { ErrorBox } from '@/components/error-box'
 import { IdentityBadge } from '@/components/identity'
@@ -57,6 +58,7 @@ export default function HomeScreen() {
             <WalletButton />
           </View>
         </View>
+        <CoinSearch />
         <IdentityBadge />
         <Muted>Buy a Solana theme as one safety-checked basket of coins.</Muted>
         <ModeSwitch />

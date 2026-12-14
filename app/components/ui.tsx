@@ -229,6 +229,13 @@ export const styles = StyleSheet.create({
   buttonSecondary: { backgroundColor: '#fff', borderWidth: 1, borderColor: colors.primary },
   buttonText: { color: '#fff', fontWeight: '700', fontSize: 16 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8, padding: 24 },
+  searchBox: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    backgroundColor: '#fff',
+  },
   input: {
     borderWidth: 1,
     borderColor: colors.border,

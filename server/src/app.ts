@@ -5,6 +5,7 @@ import { config } from "./config.js";
 import type { Deps } from "./context.js";
 import { buildBasket } from "./engine/basket.js";
 import { isBasketTf, isCoinTf } from "./engine/charts.js";
+import { CoinNotFoundError } from "./engine/coinCheck.js";
 import { UnknownCategoryError } from "./engine/universe.js";
 import { HttpError } from "./lib/http.js";
 import { type CoinInfo, DemoError } from "./demo/devnet.js";
@@ -227,8 +228,10 @@ export function createApp(deps: Deps, snapshots: SnapshotService, opts: AppOptio
     }
   });
 
-  // --- Price charts (CoinGecko onchain OHLCV) ---
+  // --- Charts, search and "check any coin" (CoinGecko) ---
   const chartLimit = new IpRateLimit(config.publicLimits.chartsPerMinute);
+  const searchLimit = new IpRateLimit(config.publicLimits.searchesPerMinute);
+  const coinLimit = new IpRateLimit(config.publicLimits.coinChecksPerMinute);
   const limited = (limit: IpRateLimit, h: (n: string) => string | undefined) => {
     const wait = limit.take(clientIp(h));
     return wait ? ({ error: `too many requests; try again in ${wait}s` } as const) : null;
@@ -261,6 +264,31 @@ export function createApp(deps: Deps, snapshots: SnapshotService, opts: AppOptio
     if (busy) return c.json(busy, 429);
     const coins = basket.tokens.map((t) => ({ symbol: t.symbol, mint: t.mint, weight: t.weight }));
     return c.json(await deps.charts.basket(id, basket.category.name, coins, tf), 200, { "cache-control": "public, max-age=3600" });
+  });
+
+  /** CoinGecko search: coins with a Solana address have `mint`; the others are "not on Solana". ?q= (2-50 chars). */
+  app.get("/search", async (c) => {
+    if (!deps.coins) return c.json({ error: "search is off on this server" }, 501);
+    const q = (c.req.query("q") ?? "").trim();
+    if (q.length < 2 || q.length > 50) return c.json({ error: "q must be 2-50 characters" }, 400);
+    const busy = limited(searchLimit, (n) => c.req.header(n));
+    if (busy) return c.json(busy, 429);
+    return c.json({ query: q, results: await deps.coins.search(q) }, 200, { "cache-control": "public, max-age=600" });
+  });
+
+  /** One coin: price, changes, market value, volume, and the basket safety gates run on it. */
+  app.get("/coin/:id", async (c) => {
+    if (!deps.coins) return c.json({ error: "coin checks are off on this server" }, 501);
+    const id = c.req.param("id");
+    if (!/^[a-z0-9][a-z0-9._-]{0,99}$/i.test(id)) return c.json({ error: "not a CoinGecko coin id" }, 400);
+    const busy = limited(coinLimit, (n) => c.req.header(n));
+    if (busy) return c.json(busy, 429);
+    try {
+      return c.json(await deps.coins.check(id, snapshots.current), 200, { "cache-control": "public, max-age=300" });
+    } catch (e) {
+      if (e instanceof CoinNotFoundError) return c.json({ error: e.message }, 404);
+      throw e;
+    }
   });
 
   // --- Devnet demo mode: play money on devnet, same mainnet selection (src/demo/devnet.ts) ---

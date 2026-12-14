@@ -6,6 +6,7 @@ import { SolanaRpcClient } from "./clients/solanaRpc.js";
 import type { ChainSource, MarketDataSource, QuoteSource } from "./clients/types.js";
 import { config } from "./config.js";
 import { ChartService } from "./engine/charts.js";
+import { CoinService } from "./engine/coinCheck.js";
 import { DemoService, parseSecretKey } from "./demo/devnet.js";
 import type { SwapDeps } from "./swap/build.js";
 import { IdentityService, mainnetLookup } from "./identity/seeker.js";
@@ -26,6 +27,8 @@ export interface Deps {
   fxRates?: () => Promise<Record<string, number>>;
   /** Price charts from CoinGecko onchain OHLCV (GET /chart/*). */
   charts?: ChartService;
+  /** Coin search and the single-coin safety check (GET /search, GET /coin/:id). */
+  coins?: CoinService;
 }
 
 /** Real clients sharing one disk-backed cache in server/.cache. */
@@ -33,15 +36,17 @@ export function liveDeps(): Deps & { cg: CoinGeckoClient; rpc: SolanaRpcClient; 
   const cache = new TtlCache(process.env.NARRATIVE_BASKETS_CACHE_DIR ?? join(import.meta.dirname, "..", ".cache"));
   const cg = new CoinGeckoClient(getCoinGeckoApiKey(), cache);
   const rpc = new SolanaRpcClient(cache);
+  const jup = new JupiterClient(cache);
   return {
     src: cg,
-    jup: new JupiterClient(cache),
+    jup,
     rpc,
     cg,
     swap: { jupiter: new JupiterBuildClient(), chain: rpc, prices: cg },
     identity: new IdentityService(mainnetLookup()),
     fxRates: () => cg.fxPerUsd(),
     charts: new ChartService(cg),
+    coins: new CoinService(cg, cg, jup, rpc),
   };
 }
 

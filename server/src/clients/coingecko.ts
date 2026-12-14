@@ -5,7 +5,9 @@ import { RateLimiter } from "../lib/rateLimiter.js";
 import type {
   CgCategory,
   CgCoinListEntry,
+  CgSearch,
   ChartSource,
+  CoinLookupSource,
   OnchainOhlcv,
   CgGlobalMarketCapChart,
   CgMarket,
@@ -17,7 +19,7 @@ import type {
   OnchainTopHolders,
 } from "./types.js";
 
-export class CoinGeckoClient implements MarketDataSource, PriceSource, ChartSource {
+export class CoinGeckoClient implements MarketDataSource, PriceSource, ChartSource, CoinLookupSource {
   private readonly limiter = new RateLimiter(config.coingecko.requestsPerMinute, config.coingecko.maxConcurrency);
   /** Number of real HTTP requests made (cache misses). */
   requestCount = 0;
@@ -122,6 +124,18 @@ export class CoinGeckoClient implements MarketDataSource, PriceSource, ChartSour
       `/onchain/networks/solana/pools/${encodeURIComponent(pool)}/ohlcv/${timeframe}`,
       { aggregate, limit, currency: "usd", token },
       ttlSec,
+    );
+  }
+
+  search(query: string) {
+    return this.get<CgSearch>("/search", { query }, config.cacheTtlSec.search);
+  }
+
+  marketsByIds(ids: string[]) {
+    return this.get<CgMarket[]>(
+      "/coins/markets",
+      { vs_currency: "usd", ids: ids.join(","), price_change_percentage: config.universe.priceChangeWindows },
+      config.cacheTtlSec.coinLookup,
     );
   }
 }
