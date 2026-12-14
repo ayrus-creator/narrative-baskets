@@ -1,9 +1,10 @@
 import { Pressable, Text, View } from 'react-native'
 import { useDemoBook } from '@/components/guardian'
+import { CoinRing3D } from '@/components/coin-ring'
 import { CountUp } from '@/components/motion'
 import { useSettings } from '@/components/settings-provider'
 import { fonts, palette } from '@/components/theme'
-import { Glow, Label, PnL, colors, styles } from '@/components/ui'
+import { Label, PnL, colors, styles } from '@/components/ui'
 import { usd } from '@/lib/format'
 import { secret } from '@/lib/money'
 import { untracked, valuePurchase } from '@/lib/purchases'
@@ -13,6 +14,14 @@ import { untracked, valuePurchase } from '@/lib/purchases'
  * baskets' profit or loss. Tap the number to hide amounts; on Home, "My baskets ›" opens My baskets.
  * Renders nothing outside Demo mode or without a wallet.
  */
+const HERO_H = 260
+/** Keeps the number legible over the coins (a text shadow, not a view blur). */
+const HERO_SHADOW = {
+  textShadowColor: 'rgba(0,0,0,0.9)',
+  textShadowOffset: { width: 0, height: 2 },
+  textShadowRadius: 14,
+}
+
 export function BalanceCard({ onPress }: { onPress?: () => void }) {
   const { on, purchases, portfolio, prices } = useDemoBook()
   const { hidden, toggleHidden } = useSettings()
@@ -33,8 +42,13 @@ export function BalanceCard({ onPress }: { onPress?: () => void }) {
   const usdc = portfolio.data.usdc
   const empty = inBaskets === 0 && open.length === 0
   return (
-    <View style={{ paddingVertical: 18, alignItems: 'center', gap: 6 }}>
-      <Glow opacity={0.7} style={{ left: -40, right: -40, top: -30, bottom: -30 }} />
+    <View style={{ minHeight: HERO_H, paddingVertical: 18, alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+      {/* The coin wheel behind the total, dimmed so the number stays readable. */}
+      <CoinRing3D
+        height={HERO_H}
+        dim={0.4}
+        style={{ position: 'absolute', left: -16, right: -16, top: 0, borderRadius: 24 }}
+      />
       <Label>Your money</Label>
       <Pressable
         onPress={toggleHidden}
@@ -42,7 +56,11 @@ export function BalanceCard({ onPress }: { onPress?: () => void }) {
         accessibilityLabel={hidden ? 'Show amounts' : 'Hide amounts'}
         hitSlop={10}
       >
-        <CountUp value={usdc + inBaskets} format={usd} style={[styles.bigNumber, { textAlign: 'center' }]} />
+        <CountUp
+          value={usdc + inBaskets}
+          format={usd}
+          style={[styles.bigNumber, HERO_SHADOW, { textAlign: 'center' }]}
+        />
       </Pressable>
       {empty ? (
         <>

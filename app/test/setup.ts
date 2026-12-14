@@ -40,6 +40,21 @@ vi.mock('expo-sharing', () => ({
 
 // Animation and effects libraries (installed for the design pass): render children, or nothing, without native code.
 vi.mock('lottie-react-native', () => ({ default: () => null }))
+// The vendored React Navigation pulls native Expo modules in; screens are rendered without a navigator here.
+vi.mock('expo-router/react-navigation', async () => {
+  const { createContext } = await import('react')
+  return { NavigationContext: createContext(undefined) }
+})
+vi.mock('expo-image', async () => {
+  const { Image: RNImage } = await import('react-native')
+  const { createElement } = await import('react')
+  const Image = Object.assign(
+    ({ source, ...p }: { source?: unknown; [k: string]: unknown }) =>
+      createElement(RNImage, { ...p, source: typeof source === 'string' ? { uri: source } : source } as never),
+    { prefetch: vi.fn(async () => true) },
+  )
+  return { Image }
+})
 vi.mock('@rive-app/react-native', () => {
   const names = new Proxy({}, { get: (_t, k) => k })
   return {

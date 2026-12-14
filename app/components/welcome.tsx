@@ -4,9 +4,9 @@ import { useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { ErrorBox } from '@/components/error-box'
 import { useMode } from '@/components/mode-provider'
-import { ChromeCoin } from '@/components/chrome-coin'
 import { fonts, palette } from '@/components/theme'
-import { Button, Glow, Label, colors, styles } from '@/components/ui'
+import { Button, Label, colors, styles } from '@/components/ui'
+import { CoinRing3D } from '@/components/coin-ring'
 import { useWallet } from '@/components/wallet-provider'
 import { api } from '@/lib/api'
 import { plainError, type PlainError } from '@/lib/errors'
@@ -75,22 +75,7 @@ export function Welcome() {
 
   return (
     <View style={{ gap: 16, paddingVertical: 8 }}>
-      <View
-        style={{ height: 230, alignItems: 'center', justifyContent: 'center' }}
-        accessibilityElementsHidden
-        importantForAccessibility="no-hide-descendants"
-      >
-        <Glow opacity={0.85} style={{ left: -60, right: -60, top: -20, bottom: -20 }} />
-        <ChromeCoin symbol="SOL" size={74} spin delay={0} style={{ position: 'absolute', left: '12%', top: 28 }} />
-        <ChromeCoin symbol="AI" size={112} spin delay={1200} />
-        <ChromeCoin
-          symbol="MEME"
-          size={64}
-          spin
-          delay={2600}
-          style={{ position: 'absolute', right: '12%', bottom: 26 }}
-        />
-      </View>
+      <CoinRing3D height={300} style={{ marginHorizontal: -16, borderRadius: 24 }} />
       <Label color={palette.warm2}>Solana themes · safety-checked</Label>
       <Text style={[styles.title, { fontSize: 34, lineHeight: 38, letterSpacing: -1 }]}>
         Buy a whole crypto theme. Only the safe coins.

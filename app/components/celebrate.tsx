@@ -28,6 +28,7 @@ import { ChromeCoin, CoinStack, LockBadge } from '@/components/chrome-coin'
 import { fonts, palette } from '@/components/theme'
 import { Glow, styles } from '@/components/ui'
 import { useMotion } from '@/lib/motion'
+import { useHoldRings } from '@/lib/ring-pause'
 import confetti from '@/assets/lottie/confetti.json'
 
 /** Celebrations: the preview's "achievement badge" reveal, and coins flying into (or out of) the basket. */
@@ -176,6 +177,7 @@ export function BadgeReveal({
   size?: number
 }) {
   const motion = useMotion()
+  useHoldRings(motion)
   return (
     <View style={{ gap: 14 }}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', rowGap: 4 }}>
@@ -357,6 +359,7 @@ export function CoinFlight({
   direction?: 'in' | 'out'
 }) {
   const motion = useMotion()
+  useHoldRings(motion)
   const [width, setWidth] = useState(0)
   const [landed, setLanded] = useState(motion ? 0 : coins.length)
   const bounce = useSharedValue(1)
