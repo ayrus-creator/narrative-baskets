@@ -76,13 +76,13 @@ export function Welcome() {
   return (
     <View style={{ gap: 16, paddingVertical: 8 }}>
       <CoinRing3D height={300} style={{ marginHorizontal: -16, borderRadius: 24 }} />
-      <Label color={palette.warm2}>Solana themes · safety-checked</Label>
+      <Label color={palette.warm2}>Orbit · Solana themes, safety-checked</Label>
       <Text style={[styles.title, { fontSize: 34, lineHeight: 38, letterSpacing: -1 }]}>
-        Buy a whole crypto theme. Only the safe coins.
+        Put your money in orbit, only around safe coins.
       </Text>
       <Text style={[styles.body, { color: palette.text2 }]}>
-        We pick today’s Solana themes from live market data, keep only coins that pass our safety checks, and let you
-        buy the whole basket in one tap. This demo uses play money on Solana devnet.
+        Each Solana theme is a planet. We pick today’s from live market data, keep only the coins that pass our safety
+        checks as its moons, and launch you into that orbit in one tap. This demo uses play money on Solana devnet.
       </Text>
       {instantAllowed ? (
         <View style={{ gap: 8 }}>

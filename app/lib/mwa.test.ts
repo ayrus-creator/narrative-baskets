@@ -34,9 +34,9 @@ import {
 } from '@/lib/mwa'
 
 const CHAIN = 'solana:mainnet'
-const IDENTITY = { name: 'Narrative Baskets', uri: 'https://ayrus-creator.github.io', icon: '/icon.png' }
-const OLD_IDENTITY = { name: 'Narrative Baskets', uri: 'https://narrative-baskets.onrender.com', icon: 'icon.png' }
-const GITHUB_REPO_IDENTITY = { name: 'Narrative Baskets', uri: 'https://github.com/ayrus-creator/narrative-baskets' }
+const IDENTITY = { name: 'Orbit', uri: 'https://ayrus-creator.github.io', icon: '/icon.png' }
+const OLD_IDENTITY = { name: 'Orbit', uri: 'https://narrative-baskets.onrender.com', icon: 'icon.png' }
+const GITHUB_REPO_IDENTITY = { name: 'Orbit', uri: 'https://github.com/ayrus-creator/narrative-baskets' }
 const KEY_A = new Uint8Array(32).fill(1)
 const KEY_B = new Uint8Array(32).fill(2)
 const b58 = (b: Uint8Array) => getBase58Decoder().decode(b)
@@ -578,7 +578,7 @@ describe('MWA helpers', () => {
 
   it('the app identity is the verified GitHub Pages site with its icon; the API stays on Render', () => {
     expect(AppConfig.identity).toEqual({
-      name: 'Narrative Baskets',
+      name: 'Orbit',
       uri: 'https://ayrus-creator.github.io',
       icon: '/icon.png',
     })

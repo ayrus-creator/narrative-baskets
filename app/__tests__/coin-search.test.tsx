@@ -167,7 +167,7 @@ describe('Coin screen', () => {
       }),
     })
     const s = await render(withQuery(<CoinScreen />))
-    await waitFor(() => expect(s.getByText('Basket-safe ✓')).toBeTruthy())
+    await waitFor(() => expect(s.getByText('Orbit-safe ✓')).toBeTruthy())
     expect(s.getByText('$0.1101')).toBeTruthy()
     expect(s.getByText('(−11.7%)')).toBeTruthy()
     expect(s.getByText('(+20.0%)')).toBeTruthy()
@@ -176,7 +176,7 @@ describe('Coin screen', () => {
     expect(s.getByText('Selling your share now costs 0.05%.')).toBeTruthy()
     await waitFor(() => expect(s.getByText('No history.')).toBeTruthy())
     expect(urls.some((u) => u.includes(`/chart/coin/${WIF_MINT}?tf=1d`))).toBe(true)
-    await fireEvent.press(s.getByText('Solana Meme basket ›'))
+    await fireEvent.press(s.getByText('Solana Meme orbit ›'))
     expect(push).toHaveBeenCalledWith({
       pathname: '/basket/[id]',
       params: { id: 'solana-meme-coins', name: 'Solana Meme' },
@@ -214,10 +214,10 @@ describe('Coin screen', () => {
       }),
     })
     const s = await render(withQuery(<CoinScreen />))
-    await waitFor(() => expect(s.getByText('Not basket-safe ✗')).toBeTruthy())
+    await waitFor(() => expect(s.getByText('Can’t hold orbit ✗')).toBeTruthy())
     expect(s.getByText("1 of 2 checks doesn't pass.")).toBeTruthy()
     expect(s.getByText('Its biggest trading pool holds only $90k (minimum $250k).')).toBeTruthy()
-    expect(s.getByText('Not in any basket.')).toBeTruthy()
+    expect(s.getByText('Not in any orbit.')).toBeTruthy()
   })
 
   it('explains coins that are not on Solana, and unknown coins', async () => {

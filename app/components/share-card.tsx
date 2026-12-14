@@ -17,12 +17,12 @@ export interface ShareCardData {
   coins: string[]
   rejected: number | null
   trend?: string | null
-  /** "I bought …" (My baskets) or "Check out …" (a factsheet before buying). */
+  /** "I bought …" (My orbits) or "Check out …" (a factsheet before buying). */
   bought: boolean
 }
 
 export const shareMessage = (d: ShareCardData) =>
-  `${shareHeadline(d.themeName, d.coins.length, d.rejected, d.bought)} · Narrative Baskets`
+  `${shareHeadline(d.themeName, d.coins.length, d.rejected, d.bought)} · Orbit`
 
 /** The image: 1080×1080 when captured (rendered at 360 dp, pixel ratio 3). */
 export function ShareCardView({ d }: { d: ShareCardData }) {

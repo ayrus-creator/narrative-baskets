@@ -21,11 +21,11 @@ export default function ExploreScreen() {
         keyboardShouldPersistTaps="handled"
       >
         <Text style={[styles.title, { fontSize: 28 }]}>Explore</Text>
-        <Muted>Search any coin for its price, chart and our safety verdict.</Muted>
+        <Muted>Search any coin for its price, chart and whether it can hold orbit.</Muted>
         <CoinSearch />
-        <SectionTitle>Trending themes</SectionTitle>
+        <SectionTitle>Trending planets</SectionTitle>
         {q.isPending ? <LiveLoading failures={q.failureCount} /> : null}
-        {q.data && trending.length === 0 ? <Muted>No themes right now.</Muted> : null}
+        {q.data && trending.length === 0 ? <Muted>No planets right now.</Muted> : null}
         {trending.map((n, i) => (
           <Stagger key={n.id} index={i}>
             {n.flag === 'basketable' ? <ThemeCard n={n} /> : <WatchCard n={n} />}

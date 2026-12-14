@@ -209,9 +209,9 @@ describe('Basket factsheet (Demo mode)', () => {
       }),
     })
     const s = await render(withQuery(<BasketScreen />))
-    await waitFor(() => expect(s.getByText('Buy with demo USDC (devnet)')).toBeTruthy())
+    await waitFor(() => expect(s.getByText('Launch into orbit (demo USDC, devnet)')).toBeTruthy())
     expect(s.getByText('Demo mode: devnet play money')).toBeTruthy()
-    await fireEvent.press(s.getByText('Buy with demo USDC (devnet)'))
+    await fireEvent.press(s.getByText('Launch into orbit (demo USDC, devnet)'))
     expect(push).toHaveBeenCalledWith({ pathname: '/demo-buy/[id]', params: { id: 'meme-token' } })
   })
 })
@@ -239,8 +239,8 @@ describe('Demo buy', () => {
       amountUsd: 5,
     })
 
-    await fireEvent.press(s.getByText('Buy for 5 demo USDC'))
-    await waitFor(() => expect(s.getByText('Basket bought (devnet)')).toBeTruthy(), { timeout: 5000 })
+    await fireEvent.press(s.getByText('Launch into orbit for 5 demo USDC'))
+    await waitFor(() => expect(s.getByText('Launched into orbit (devnet)')).toBeTruthy(), { timeout: 5000 })
     // The celebration: the coins land in the basket.
     await fireEvent(s.getByTestId('orbit-launch'), 'layout', { nativeEvent: { layout: { width: 360, height: 400 } } })
     expect(s.getByText(/^You’re in orbit: (Meme, )?\d moons?$/)).toBeTruthy()
@@ -279,10 +279,10 @@ describe('Demo buy', () => {
     const s = await render(withQuery(<DemoBuyScreen />))
     await act(async () => {})
     await fireEvent.press(s.getByText('Preview'))
-    await waitFor(() => expect(s.getByText('Buy for 5 demo USDC')).toBeTruthy())
-    await fireEvent.press(s.getByText('Buy for 5 demo USDC'))
+    await waitFor(() => expect(s.getByText('Launch into orbit for 5 demo USDC')).toBeTruthy())
+    await fireEvent.press(s.getByText('Launch into orbit for 5 demo USDC'))
     await waitFor(() => expect(s.getByText(/You declined/)).toBeTruthy())
-    expect(s.getByText('Buy for 5 demo USDC')).toBeTruthy()
+    expect(s.getByText('Launch into orbit for 5 demo USDC')).toBeTruthy()
   })
 })
 
@@ -347,7 +347,7 @@ const PORTFOLIO_HELD = {
   ],
 }
 
-describe('My baskets', () => {
+describe('My orbits', () => {
   it('shows each basket bought: date, coins, value now, profit or loss, and a guardian warning', async () => {
     await AsyncStorage.setItem(purchasesKey(ADDRESS), JSON.stringify([PURCHASE]))
     const calls = stubFetch({
@@ -361,7 +361,7 @@ describe('My baskets', () => {
     expect(s.getByText(/Bought Dec 10, 2026 for \$4\.00/)).toBeTruthy()
     expect(s.getAllByText('−$0.47 (−11.8%)').length).toBeGreaterThan(0)
     expect(s.getByText('5.1 NOS')).toBeTruthy()
-    expect(s.getByText('⚠ GRIFFAIN no longer passes: pool too small. Consider cashing out.')).toBeTruthy()
+    expect(s.getByText('⚠ GRIFFAIN no longer passes: pool too small. Consider leaving orbit.')).toBeTruthy()
     expect(calls.find((c) => c.path === '/demo/check')?.body).toEqual({
       categoryIds: ['artificial-intelligence'],
       mints: ['nos', 'grif'],
@@ -369,7 +369,7 @@ describe('My baskets', () => {
     // The extra 1 NOS no purchase accounts for.
     expect(s.getByText('Earlier coins')).toBeTruthy()
     expect(s.getByText(/^1 NOS/)).toBeTruthy()
-    await fireEvent.press(s.getByText('Cash out AI'))
+    await fireEvent.press(s.getByText('Leave the AI orbit'))
     expect(push).toHaveBeenCalledWith({ pathname: '/cashout/[id]', params: { id: 'buysig1' } })
   })
 
@@ -377,7 +377,7 @@ describe('My baskets', () => {
     wallet.account = undefined
     stubFetch({})
     const s = await render(withQuery(<PortfolioScreen />))
-    expect(s.getByText('Connect a wallet to see your demo baskets.')).toBeTruthy()
+    expect(s.getByText('Connect a wallet to see your demo orbits.')).toBeTruthy()
     expect(s.getByText('No wallet? Try instantly ›')).toBeTruthy()
   })
 })
@@ -427,7 +427,7 @@ describe('Cash out', () => {
       '/demo/swap/status': () => ({ body: { statuses: [{ signature: 'demosig1', state: 'confirmed', err: null }] } }),
     })
     const s = await render(withQuery(<CashOutScreen />))
-    await waitFor(() => expect(s.getByText('Cash out for $3.50')).toBeTruthy())
+    await waitFor(() => expect(s.getByText('Leave orbit for $3.50')).toBeTruthy())
     expect(calls.find((c) => c.path === '/demo/cashout/build')?.body).toEqual({
       userPublicKey: ADDRESS,
       coins: [
@@ -436,7 +436,7 @@ describe('Cash out', () => {
       ],
     })
     expect(s.getByText('−$0.50 (−12.5%)')).toBeTruthy()
-    await fireEvent.press(s.getByText('Cash out for $3.50'))
+    await fireEvent.press(s.getByText('Leave orbit for $3.50'))
     await waitFor(() => expect(s.getByText('Cashed out (devnet)')).toBeTruthy(), { timeout: 5_000 })
     // The second (fresh) build is the one signed, with a summary for the approval sheet.
     const [txs, summary] = wallet.signAndSendSerialized.mock.calls[0]!
@@ -459,7 +459,7 @@ describe('Guardian', () => {
     await render(withQuery(<GuardianNotifier />))
     await waitFor(() => expect(schedule).toHaveBeenCalledTimes(1))
     expect(schedule.mock.calls[0]![0]).toMatchObject({
-      content: { title: 'Basket warning', body: 'GRIFFAIN no longer passes: pool too small. Consider cashing out.' },
+      content: { title: 'Orbit warning', body: 'GRIFFAIN no longer passes: pool too small. Consider leaving orbit.' },
     })
     await cleanup()
     // Opened again: the same warning isn't sent twice.
@@ -482,7 +482,7 @@ describe('Watchlist theme', () => {
           vsSolana7d: -0.021,
           needed: 4,
           passing: 3,
-          banner: 'Not buyable yet: needs 4 safe coins, has 3',
+          banner: 'Can’t hold an orbit yet: needs 4 moons, has 3',
           passed: [
             {
               coinId: 'popcat',
@@ -519,7 +519,7 @@ describe('Watchlist theme', () => {
       }),
     })
     const s = await render(withQuery(<WatchlistScreen />))
-    await waitFor(() => expect(s.getByText('Not buyable yet: needs 4 safe coins, has 3')).toBeTruthy())
+    await waitFor(() => expect(s.getByText('Can’t hold an orbit yet: needs 4 moons, has 3')).toBeTruthy())
     expect(s.getByText('Fading')).toBeTruthy()
     expect(s.getByText('−2.1% vs Solana this week')).toBeTruthy()
     expect(s.getByText('• Has traded for 400 days (minimum 30).')).toBeTruthy()
@@ -551,7 +551,7 @@ describe('First run', () => {
     await AsyncStorage.setItem(WELCOMED_KEY, '1')
     stubFetch({ '/narratives': () => ({ body: NARRATIVES }) })
     const s = await render(withQuery(<HomeScreen />))
-    await waitFor(() => expect(s.getByText('Buyable themes')).toBeTruthy())
+    await waitFor(() => expect(s.getByText('Planets you can orbit')).toBeTruthy())
     expect(s.queryByText('Try it now (no wallet needed)')).toBeNull()
     expect(s.getByText('No wallet? Try instantly ›')).toBeTruthy()
   })

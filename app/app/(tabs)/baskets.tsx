@@ -46,13 +46,13 @@ export default function PortfolioScreen() {
         contentContainerStyle={[styles.content, { paddingBottom: TAB_CLEARANCE }]}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
       >
-        <Text style={[styles.title, { fontSize: 28 }]}>My baskets</Text>
+        <Text style={[styles.title, { fontSize: 28 }]}>My orbits</Text>
         <DemoBanner />
         {!isDemo ? (
-          <Banner kind="info">My baskets shows Demo mode baskets. Switch to Demo (devnet) on the home screen.</Banner>
+          <Banner kind="info">My orbits shows Demo mode orbits. Switch to Demo (devnet) on the Profile tab.</Banner>
         ) : !owner ? (
           <Card>
-            <Text style={styles.body}>Connect a wallet to see your demo baskets.</Text>
+            <Text style={styles.body}>Connect a wallet to see your demo orbits.</Text>
             <WalletButton />
             <TryInstantly />
           </Card>
@@ -67,9 +67,9 @@ export default function PortfolioScreen() {
             <BalanceCard />
             <FaucetButton />
 
-            <SectionTitle>Your baskets ({open.length})</SectionTitle>
+            <SectionTitle>Your orbits ({open.length})</SectionTitle>
             {open.length === 0 && earlier.length === 0 ? (
-              <Muted>No demo baskets yet: pick a theme on the home screen and buy it.</Muted>
+              <Muted>No orbits yet: pick a planet on Home and launch into its orbit.</Muted>
             ) : null}
             {open.map((p, i) => (
               <Stagger key={p.id} index={i} style={{ gap: 12 }}>
@@ -93,7 +93,7 @@ export default function PortfolioScreen() {
                   </Text>
                 ))}
                 <Button
-                  title="Cash out"
+                  title="Leave orbit"
                   variant="secondary"
                   onPress={() => router.push({ pathname: '/cashout/[id]', params: { id: EARLIER } })}
                 />
@@ -158,7 +158,7 @@ function PurchaseCard({
         >
           <Text style={{ color: colors.warn, fontFamily: fonts.bodyBold }}>⚠ {w.text}</Text>
           {w.detail ? <Text style={{ color: colors.warn }}>{w.detail}</Text> : null}
-          <Button title={`Cash out ${p.categoryName}`} onPress={cashOut} />
+          <Button title={`Leave the ${p.categoryName} orbit`} onPress={cashOut} />
         </View>
       ))}
       <Card>
@@ -193,7 +193,7 @@ function PurchaseCard({
         ))}
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <View style={{ flex: 1 }}>
-            <Button title="Cash out" variant="secondary" onPress={cashOut} disabled={p.pending} />
+            <Button title="Leave orbit" variant="secondary" onPress={cashOut} disabled={p.pending} />
           </View>
           <View style={{ flex: 1 }}>
             <ShareButton

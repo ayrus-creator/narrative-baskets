@@ -169,7 +169,7 @@ describe('basket charts', () => {
     await waitFor(() => expect(s.getByText('(+12.0%)')).toBeTruthy())
     expect(s.getByText('(+3.0%)')).toBeTruthy()
     expect(s.getByText(/Left out \(no price history\): NEW/)).toBeTruthy()
-    expect(s.getByLabelText('Over 7 days this basket +12.0%, SOL +3.0%')).toBeTruthy()
+    expect(s.getByLabelText('Over 7 days this orbit +12.0%, SOL +3.0%')).toBeTruthy()
     await fireEvent.press(s.getByText('30D'))
     await waitFor(() => expect(urls.at(-1)).toMatch(/\?tf=30d$/))
   })

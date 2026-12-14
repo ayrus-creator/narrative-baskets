@@ -39,7 +39,7 @@ function fromApi(e: ApiError): PlainError {
   if (e.status === 0) return { text: "Can't reach the server. Check your internet connection and try again.", detail }
   if (e.status === 429) return { text: "You're going a bit fast. Please wait a minute and try again.", detail }
   if (e.status === 503) return { text: 'The server is still loading the latest prices. Try again in a minute.', detail }
-  if (e.status === 404) return { text: "This basket isn't available right now.", detail }
+  if (e.status === 404) return { text: "This orbit isn't available right now.", detail }
   if (e.status >= 500) return { text: 'Something went wrong on the server. Please try again.', detail }
   return { text: 'That request was turned down. Please try again.', detail }
 }

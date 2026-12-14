@@ -44,13 +44,13 @@ export default function RootLayout() {
         }}
       >
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="basket/[id]" options={{ title: 'Basket' }} />
+        <Stack.Screen name="basket/[id]" options={{ title: 'Orbit' }} />
         <Stack.Screen name="coin/[id]" options={{ title: 'Coin' }} />
-        <Stack.Screen name="buy/[id]" options={{ title: 'Buy' }} />
-        <Stack.Screen name="demo-buy/[id]" options={{ title: 'Buy (demo)' }} />
-        <Stack.Screen name="cashout/[id]" options={{ title: 'Cash out (demo)' }} />
-        <Stack.Screen name="rejected/[id]" options={{ title: 'Coins left out' }} />
-        <Stack.Screen name="watchlist/[id]" options={{ title: 'Watchlist theme' }} />
+        <Stack.Screen name="buy/[id]" options={{ title: 'Launch into orbit' }} />
+        <Stack.Screen name="demo-buy/[id]" options={{ title: 'Launch (demo)' }} />
+        <Stack.Screen name="cashout/[id]" options={{ title: 'Leave orbit (demo)' }} />
+        <Stack.Screen name="rejected/[id]" options={{ title: 'Couldn’t hold orbit' }} />
+        <Stack.Screen name="watchlist/[id]" options={{ title: 'Watchlist planet' }} />
         <Stack.Screen name="debug" options={{ title: 'Wallet test' }} />
       </Stack>
       <StatusBar style="light" />

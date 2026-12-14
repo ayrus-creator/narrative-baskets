@@ -23,7 +23,7 @@ import {
 import { api, CoinCheck } from '@/lib/api'
 import { compactMoney, price } from '@/lib/chart-math'
 import { plainError } from '@/lib/errors'
-import { timeAgo } from '@/lib/format'
+import { timeAgo, verdictTitle } from '@/lib/format'
 
 /**
  * A coin: price and changes, its candlestick chart, and the basket safety verdict (every gate run on this coin,
@@ -125,7 +125,7 @@ function VerdictCard({ v }: { v: NonNullable<CoinCheck['verdict']> }) {
         styles.card,
         { borderColor: v.basketSafe ? 'rgba(255,255,255,0.22)' : 'rgba(255,107,129,0.45)', borderWidth: 1.5 },
       ]}
-      accessibilityLabel={`${v.title}. ${v.summary}`}
+      accessibilityLabel={`${verdictTitle(v.basketSafe)}. ${v.summary}`}
     >
       <View
         style={{
@@ -139,7 +139,7 @@ function VerdictCard({ v }: { v: NonNullable<CoinCheck['verdict']> }) {
         <Glow opacity={v.basketSafe ? 0.6 : 0.8} style={{ left: -40, right: 60, top: -40, bottom: -40 }} />
         <Label>Our verdict</Label>
         <Text style={{ color: fg, fontSize: 28, fontFamily: fonts.display, letterSpacing: -0.6 }}>
-          {v.title} {v.basketSafe ? '✓' : '✗'}
+          {verdictTitle(v.basketSafe)} {v.basketSafe ? '✓' : '✗'}
         </Text>
         <Text style={{ color: fg, fontFamily: fonts.bodySemi }}>{v.summary}</Text>
       </View>
@@ -159,7 +159,7 @@ function VerdictCard({ v }: { v: NonNullable<CoinCheck['verdict']> }) {
           </Text>
         </Stagger>
       ))}
-      <Muted>The same checks every basket coin passes. Selling was tested with a ${v.exitTestUsd} quote.</Muted>
+      <Muted>The same checks every moon passes. Selling was tested with a ${v.exitTestUsd} quote.</Muted>
     </View>
   )
 }
@@ -171,8 +171,8 @@ function FoundIn({ c }: { c: CoinCheck }) {
       {c.themes.length === 0 ? (
         <Muted>
           {c.verdict?.basketSafe
-            ? 'Not in a basket right now. A basket also needs 30 days of price history and at least 4 safe coins in the theme.'
-            : 'Not in any basket.'}
+            ? 'Not a moon of any planet right now. An orbit also needs 30 days of price history and at least 4 safe coins in the theme.'
+            : 'Not in any orbit.'}
         </Muted>
       ) : (
         c.themes.map((t) => (
@@ -182,7 +182,7 @@ function FoundIn({ c }: { c: CoinCheck }) {
             accessibilityRole="link"
           >
             <Text style={{ color: colors.primary, fontFamily: fonts.display, fontSize: 17, paddingVertical: 10 }}>
-              {t.name} basket ›
+              {t.name} orbit ›
             </Text>
           </Pressable>
         ))

@@ -49,7 +49,7 @@ export class SiwsService {
     this.nonces.set(nonce, now + TTL_MS);
     return {
       domain: SIWS_DOMAIN,
-      statement: "Sign in to Narrative Baskets. This signs a message only: no transaction, no fee.",
+      statement: "Sign in to Orbit. This signs a message only: no transaction, no fee.",
       uri: SIWS_URI,
       version: "1",
       nonce,

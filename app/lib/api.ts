@@ -426,7 +426,7 @@ async function request<T>(path: string, init?: RequestInit, fetcher: typeof fetc
     const msg = body?.error ?? `Server error (HTTP ${res.status})`
     throw new ApiError(
       res.status,
-      res.status === 503 ? 'The server is still preparing baskets. Try again in a minute.' : msg,
+      res.status === 503 ? 'The server is still preparing the orbits. Try again in a minute.' : msg,
       body as Record<string, unknown> | null,
     )
   }

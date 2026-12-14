@@ -15,7 +15,7 @@ export interface BasketsWidgetData {
   today: string | null
   /** Colour of `today`. */
   trend: 'up' | 'down' | 'flat'
-  /** "3 baskets · demo" */
+  /** "3 orbits · demo" */
   caption: string
   updatedAt: string
 }

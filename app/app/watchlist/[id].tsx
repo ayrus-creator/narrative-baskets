@@ -18,7 +18,7 @@ export default function WatchlistScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ title: q.data?.name ?? name ?? 'Watchlist theme' }} />
+      <Stack.Screen options={{ title: q.data?.name ?? name ?? 'Watchlist planet' }} />
       <ScrollView
         style={styles.screen}
         contentContainerStyle={styles.content}

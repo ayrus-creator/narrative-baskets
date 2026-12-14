@@ -159,10 +159,10 @@ export class ChartService {
       const includedWeight = rows.reduce((s, c) => s + (c.included ? c.weight : 0), 0);
       const empty = { categoryId, name, tf, points: [], change: { basket: null, sol: null }, coins: rows };
       if (totalWeight <= 0 || includedWeight / totalWeight < 0.5) {
-        return { ...empty, message: "Not enough price history for this basket's coins yet." };
+        return { ...empty, message: "Not enough price history for this orbit's moons yet." };
       }
       const line = weightedIndex(rows.map((c, i) => ({ weight: c.included ? c.weight : 0, candles: charts[i]!.candles })));
-      if (line.length < 2) return { ...empty, message: "Not enough price history for this basket's coins yet." };
+      if (line.length < 2) return { ...empty, message: "Not enough price history for this orbit's moons yet." };
       const solLine = rebaseOnGrid(sol.candles, line.map((p) => p.t));
       const points = line.map((p, i) => ({ t: p.t, basket: p.value, sol: solLine[i] ?? null }));
       const lastSol = solLine.at(-1);

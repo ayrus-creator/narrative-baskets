@@ -197,7 +197,7 @@ export default function BuyScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ title: 'Buy basket' }} />
+      <Stack.Screen options={{ title: 'Launch into orbit' }} />
       <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Banner kind="danger">Real money, use small amounts. Swaps run on Solana mainnet and can’t be undone.</Banner>
 
@@ -380,7 +380,7 @@ function Preview({
           {perCoin
             ? `${t.readyLegs} swaps, one wallet approval per coin`
             : `${t.readyLegs} swaps, signed together in one wallet request`}
-          {t.failedLegs ? ` · ${t.failedLegs} coin(s) left out` : ''}
+          {t.failedLegs ? ` · ${t.failedLegs} coin(s) couldn't hold orbit` : ''}
         </Muted>
       </Card>
       <SectionTitle>You get (estimated)</SectionTitle>
@@ -426,7 +426,7 @@ function Preview({
             : busy === 'signing'
               ? `Waiting for ${walletName ?? 'your wallet'}…`
               : perCoin
-                ? `Buy ${t.readyLegs} coins, one approval each`
+                ? `Launch ${t.readyLegs} moons, one approval each`
                 : `Confirm and sign ${t.readyLegs} swaps`
         }
         onPress={onConfirm}
@@ -453,7 +453,7 @@ function BuyingProgress({ build, steps, walletName }: { build: SwapBuild; steps:
   return (
     <>
       <Banner kind="info">
-        {step ? `Buying ${current + 1} of ${n}: ${step.symbol}…` : `Buying ${n} coins…`}
+        {step ? `Launching ${current + 1} of ${n}: ${step.symbol}…` : `Launching ${n} moons…`}
         {step?.state === 'signing'
           ? ` ${walletName ?? 'Your wallet'} is checking the swap. Approve it as soon as it shows: it expires about 30 seconds after the wallet gets it.`
           : ''}

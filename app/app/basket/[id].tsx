@@ -37,7 +37,7 @@ export default function BasketScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ title: q.data?.category.name ?? name ?? 'Basket' }} />
+      <Stack.Screen options={{ title: q.data?.category.name ?? name ?? 'Orbit' }} />
       <ScrollView
         style={styles.screen}
         contentContainerStyle={styles.content}
@@ -72,7 +72,7 @@ export default function BasketScreen() {
               {q.data.riskometer ? <Bullets items={q.data.riskometer.reasons} color={colors.muted} /> : null}
               {q.data.exitCost ? (
                 <Text style={styles.body}>
-                  Cost to cash out now:{' '}
+                  Cost to leave orbit now:{' '}
                   <Text style={{ fontWeight: '700' }}>{costPct(q.data.exitCost.basketExitCost)}</Text> (tested on $
                   {q.data.basketUsd}).
                 </Text>
@@ -83,22 +83,22 @@ export default function BasketScreen() {
             {q.data.status === 'ok' ? (
               isDemo ? (
                 <Button
-                  title="Buy with demo USDC (devnet)"
+                  title="Launch into orbit (demo USDC, devnet)"
                   onPress={() => router.push({ pathname: '/demo-buy/[id]', params: { id } })}
                 />
               ) : (
                 <Button
-                  title="Buy this basket"
+                  title="Launch into orbit"
                   onPress={() => router.push({ pathname: '/buy/[id]', params: { id } })}
                 />
               )
             ) : (
-              <Banner kind="warn">{q.data.message ?? 'No safe basket right now.'}</Banner>
+              <Banner kind="warn">{q.data.message ?? 'This planet can’t hold an orbit right now.'}</Banner>
             )}
             {q.data.status === 'ok' ? (
               <ShareButton
                 categoryId={id}
-                title="Share this basket"
+                title="Share this orbit"
                 data={{
                   themeName: q.data.category.name,
                   coins: q.data.tokens.map((t) => t.symbol),
@@ -111,23 +111,23 @@ export default function BasketScreen() {
 
             {q.data.status === 'ok' ? <BasketVsSolCard categoryId={id} /> : null}
 
-            <SectionTitle>Coins ({q.data.tokens.length})</SectionTitle>
-            {q.data.tokens.length ? <Muted>Tap a coin for its price chart.</Muted> : null}
+            <SectionTitle>Moons ({q.data.tokens.length})</SectionTitle>
+            {q.data.tokens.length ? <Muted>Tap a moon for its price chart.</Muted> : null}
             {q.data.tokens.map((t, i) => (
               <Stagger key={t.coinId} index={i}>
                 <TokenCard t={t} />
               </Stagger>
             ))}
 
-            <SectionTitle>Coins left out ({q.data.rejected.length})</SectionTitle>
+            <SectionTitle>Couldn’t hold orbit ({q.data.rejected.length})</SectionTitle>
             {q.data.rejected.length ? (
               <Button
-                title={`See why ${q.data.rejected.length} ${q.data.rejected.length === 1 ? 'coin was' : 'coins were'} left out ›`}
+                title={`See why ${q.data.rejected.length} ${q.data.rejected.length === 1 ? 'coin' : 'coins'} couldn’t hold orbit ›`}
                 variant="secondary"
                 onPress={() => router.push({ pathname: '/rejected/[id]', params: { id } })}
               />
             ) : (
-              <Muted>Every coin in this theme made the basket.</Muted>
+              <Muted>Every coin in this theme holds orbit.</Muted>
             )}
           </>
         )}
@@ -154,7 +154,7 @@ function TokenCard({ t }: { t: BasketToken }) {
         <Text style={[styles.h2, { fontSize: 22, color: colors.text }]}>{pct(t.weight)} ›</Text>
       </View>
       <View style={styles.row}>
-        <Muted>Cost to cash out now: {costPct(sellCost(t))}</Muted>
+        <Muted>Cost to leave orbit now: {costPct(sellCost(t))}</Muted>
         {t.authority.label !== 'revoked' ? (
           <Muted>
             · {t.authority.label}

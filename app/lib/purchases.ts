@@ -158,7 +158,7 @@ export function guardianWarnings(open: Purchase[], check: DemoCheck | undefined)
       out.push({
         key: `${p.id}:${c.mainnetMint}:${f?.check ?? 'fail'}`,
         purchaseId: p.id,
-        text: `${c.symbol} no longer passes: ${f?.short ?? 'a safety check fails'}. Consider cashing out.`,
+        text: `${c.symbol} no longer passes: ${f?.short ?? 'a safety check fails'}. Consider leaving orbit.`,
         detail: f?.plain,
       })
     }
@@ -168,13 +168,13 @@ export function guardianWarnings(open: Purchase[], check: DemoCheck | undefined)
       out.push({
         key: `${p.id}:theme:fading`,
         purchaseId: p.id,
-        text: `${p.categoryName} is now Fading${vs != null ? ` (${vsSolana(vs)})` : ''}. Consider cashing out.`,
+        text: `${p.categoryName} is now Fading${vs != null ? ` (${vsSolana(vs)})` : ''}. Consider leaving orbit.`,
       })
     } else if (t && !t.buyable && t.note) {
       out.push({
         key: `${p.id}:theme:unlisted`,
         purchaseId: p.id,
-        text: `${p.categoryName} is no longer a buyable basket. Consider cashing out.`,
+        text: `${p.categoryName} can no longer hold an orbit. Consider leaving orbit.`,
         detail: t.note,
       })
     }

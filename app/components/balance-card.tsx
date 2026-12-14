@@ -34,9 +34,9 @@ export function BalanceCard({ onPress }: { onPress?: () => void }) {
           dim={0.4}
           style={{ position: 'absolute', left: -16, right: -16, top: 0, borderRadius: 24 }}
         />
-        <Label>{on ? 'Your money' : 'Solana themes · safety-checked'}</Label>
+        <Label>{on ? 'Your money' : 'Orbit · safety-checked'}</Label>
         <Text style={[styles.title, HERO_SHADOW, { textAlign: 'center', fontSize: 26 }]}>
-          {on ? '…' : 'Only the safe coins.'}
+          {on ? '…' : 'Put your money in orbit.'}
         </Text>
       </View>
     )
@@ -80,7 +80,7 @@ export function BalanceCard({ onPress }: { onPress?: () => void }) {
       {empty ? (
         <>
           <Text style={[styles.body, { color: palette.text2 }]}>You have {secret(usdc)} demo USDC</Text>
-          <Text style={styles.muted}>Pick a theme below and buy it as one basket.</Text>
+          <Text style={styles.muted}>Pick a planet below and launch into its orbit.</Text>
         </>
       ) : (
         <View style={[styles.row, { justifyContent: 'center' }]}>
@@ -97,7 +97,7 @@ export function BalanceCard({ onPress }: { onPress?: () => void }) {
           hitSlop={8}
           style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 16 }}
         >
-          <Text style={{ color: colors.primary, fontFamily: fonts.bodySemi, letterSpacing: 0.4 }}>My baskets ›</Text>
+          <Text style={{ color: colors.primary, fontFamily: fonts.bodySemi, letterSpacing: 0.4 }}>My orbits ›</Text>
         </Pressable>
       ) : null}
     </View>

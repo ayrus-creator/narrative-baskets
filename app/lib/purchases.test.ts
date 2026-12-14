@@ -112,8 +112,8 @@ describe('guardian', () => {
       check({ themes: { ai: { id: 'ai', name: 'AI', trend: 'Fading', vsSolana7d: -0.021, buyable: true } } }),
     )
     expect(w.map((x) => x.text)).toEqual([
-      'B no longer passes: pool too small. Consider cashing out.',
-      'AI is now Fading (−2.1% vs Solana this week). Consider cashing out.',
+      'B no longer passes: pool too small. Consider leaving orbit.',
+      'AI is now Fading (−2.1% vs Solana this week). Consider leaving orbit.',
     ])
     expect(w[0]!.detail).toBe('Pool is small.')
   })
@@ -129,7 +129,7 @@ describe('guardian', () => {
       [P],
       check({ themes: { ai: { id: 'ai', name: 'AI', trend: null, vsSolana7d: null, buyable: false, note: 'Gone.' } } }),
     )
-    expect(w.at(-1)).toMatchObject({ text: 'AI is no longer a buyable basket. Consider cashing out.', detail: 'Gone.' })
+    expect(w.at(-1)).toMatchObject({ text: 'AI can no longer hold an orbit. Consider leaving orbit.', detail: 'Gone.' })
   })
 
   it('notifies only warnings not seen before', () => {

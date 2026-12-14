@@ -23,7 +23,7 @@ export function ThemeCard({ n }: { n: Narrative }) {
       <View style={styles.row}>
         <Label>{moonCount(coins.length)}</Label>
         {n.riskometer ? <RiskPill level={n.riskometer.level} /> : null}
-        {n.basketExitCost != null ? <Muted>Cost to cash out now: {costPct(n.basketExitCost)}</Muted> : null}
+        {n.basketExitCost != null ? <Muted>Cost to leave orbit now: {costPct(n.basketExitCost)}</Muted> : null}
       </View>
       <Muted>{coins.map((c) => c.symbol).join(' · ')}</Muted>
     </Card>
@@ -40,7 +40,7 @@ export function WatchCard({ n }: { n: Narrative }) {
       <Text style={styles.h2}>{n.name}</Text>
       <Trend heat={n.heat} />
       <Text style={styles.body}>
-        Not buyable yet: needs {n.needed ?? 4} safe coins, has {passing}
+        Can’t hold an orbit yet: needs {n.needed ?? 4} moons, has {passing}
         {n.passingTokens?.length ? ` (${n.passingTokens.join(', ')})` : ''}
       </Text>
       <Label>Why the others don’t</Label>

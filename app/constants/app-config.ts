@@ -15,7 +15,7 @@ export class AppConfig {
    * verified.) The icon resolves against `uri`.
    */
   static identity: MwaIdentity = {
-    name: 'Narrative Baskets',
+    name: 'Orbit',
     uri: 'https://ayrus-creator.github.io',
     icon: '/icon.png',
   }

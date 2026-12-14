@@ -161,7 +161,7 @@ describe("API routes (served from a snapshot built from fixtures)", () => {
     expect(snap.narratives.narratives).toEqual([]);
     const n = snap.narratives.noSafeBasket![0]!;
     expect(n).toMatchObject({ id: CATEGORY, flag: "no_safe_basket" });
-    expect(n.reason).toMatch(/^only 0 tokens passed every gate; a basket needs at least 4; exit test failed for /);
+    expect(n.reason).toMatch(/^only 0 coins passed every check; an orbit needs at least 4 moons; exit test failed for /);
     expect(n.reason).toMatch(/no Jupiter route to USDC/);
   });
 });

@@ -30,12 +30,8 @@ export default function HomeScreen() {
       >
         <View style={styles.between}>
           {/* Long-press the title for the wallet test screen (kept out of sight). */}
-          <Pressable
-            onLongPress={() => router.push('/debug')}
-            delayLongPress={800}
-            accessibilityLabel="Narrative Baskets"
-          >
-            <Text style={[styles.title, { fontSize: 22 }]}>Narrative Baskets</Text>
+          <Pressable onLongPress={() => router.push('/debug')} delayLongPress={800} accessibilityLabel="Orbit">
+            <Text style={[styles.title, { fontSize: 22 }]}>Orbit</Text>
           </Pressable>
           <WalletButton />
         </View>
@@ -61,8 +57,10 @@ export default function HomeScreen() {
               </ErrorBox>
             ) : (
               <>
-                <SectionTitle right={<Muted>updated {timeAgo(q.data.updatedAt)}</Muted>}>Buyable themes</SectionTitle>
-                {q.data.narratives.length === 0 ? <Muted>No theme passes every check right now.</Muted> : null}
+                <SectionTitle right={<Muted>updated {timeAgo(q.data.updatedAt)}</Muted>}>
+                  Planets you can orbit
+                </SectionTitle>
+                {q.data.narratives.length === 0 ? <Muted>No planet has enough safe moons right now.</Muted> : null}
                 {q.data.narratives.map((n, i) => (
                   <Stagger key={n.id} index={i}>
                     <ThemeCard n={n} />
@@ -71,8 +69,8 @@ export default function HomeScreen() {
 
                 <SectionTitle>Watchlist</SectionTitle>
                 <Muted>
-                  Almost there: only 2–3 coins pass every check (a basket needs {q.data.watchlist[0]?.needed ?? 4}). Not
-                  buyable.
+                  Almost there: only 2–3 coins pass every check (an orbit needs {q.data.watchlist[0]?.needed ?? 4}{' '}
+                  moons). Not open yet.
                 </Muted>
                 {q.data.watchlist.length === 0 ? <Muted>Nothing on the watchlist right now.</Muted> : null}
                 {q.data.watchlist.map((n, i) => (

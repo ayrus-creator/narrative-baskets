@@ -17,7 +17,9 @@ export default function RejectedScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ title: q.data ? `Left out of ${q.data.category.name}` : 'Coins left out' }} />
+      <Stack.Screen
+        options={{ title: q.data ? `Couldn’t hold the ${q.data.category.name} orbit` : 'Couldn’t hold orbit' }}
+      />
       {q.isPending ? (
         <View style={[styles.screen, styles.content]}>
           <LiveLoading failures={q.failureCount} />
@@ -34,11 +36,11 @@ export default function RejectedScreen() {
           keyExtractor={(r, i) => `${r.coinId}:${i}`}
           ListHeaderComponent={
             <Muted>
-              {q.data.rejected.length} {q.data.rejected.length === 1 ? 'coin' : 'coins'} in this theme didn’t make the
-              basket. Here is why, coin by coin.
+              {q.data.rejected.length} {q.data.rejected.length === 1 ? 'coin' : 'coins'} in this theme couldn’t hold
+              orbit. Here is why, coin by coin.
             </Muted>
           }
-          ListEmptyComponent={<Muted>Every coin in this theme made the basket.</Muted>}
+          ListEmptyComponent={<Muted>Every coin in this theme holds orbit.</Muted>}
           renderItem={({ item, index }) => (
             <Stagger index={index} style={{ marginBottom: 12 }}>
               <RejectedCard r={item} />

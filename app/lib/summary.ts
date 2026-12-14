@@ -102,7 +102,7 @@ export function themeOfTheDay(narratives: Narrative[]): Narrative | null {
 }
 
 export const themeLine = (n: Narrative) =>
-  `${trendWord[n.heat.label]} · ${n.basket?.tokens.length ?? 0} safe coins: ${(n.basket?.tokens ?? [])
+  `${trendWord[n.heat.label]} · ${n.basket?.tokens.length ?? 0} moons: ${(n.basket?.tokens ?? [])
     .slice(0, 4)
     .map((t) => t.symbol)
     .join(' · ')}`
@@ -124,18 +124,18 @@ export function weeklyDigest(
     const week =
       s.weekUsd != null ? `${signed(s.weekUsd)}${s.weekPct != null ? ` (${pct(s.weekPct)})` : ''} this week` : null
     lines.push(
-      `${s.baskets} ${s.baskets === 1 ? 'basket' : 'baskets'} worth ${fmt(s.valueUsd)}${week ? `, ${week}` : ''}.`,
+      `${s.baskets} ${s.baskets === 1 ? 'orbit' : 'orbits'} worth ${fmt(s.valueUsd)}${week ? `, ${week}` : ''}.`,
     )
   }
   if (warnings.length) {
     lines.push(`${warnings.length} guardian ${warnings.length === 1 ? 'warning' : 'warnings'}: ${warnings[0]!.text}`)
-  } else if (s.baskets > 0) lines.push('No guardian warnings: every coin still passes the safety checks.')
-  return { title: 'Your baskets this week', body: lines.join(' ') }
+  } else if (s.baskets > 0) lines.push('No guardian warnings: every moon still passes the safety checks.')
+  return { title: 'Your orbits this week', body: lines.join(' ') }
 }
 
-/** The share card's headline: "I bought the AI basket: 4 safe coins, 33 rejected". */
+/** The share card's headline: "I’m in the AI orbit: 4 moons, 33 couldn’t hold orbit". */
 export function shareHeadline(themeName: string, safeCoins: number, rejected: number | null, bought = true): string {
-  const coins = `${safeCoins} safe ${safeCoins === 1 ? 'coin' : 'coins'}`
-  const left = rejected != null ? `, ${rejected} rejected` : ''
-  return `${bought ? 'I bought' : 'Check out'} the ${themeName} basket: ${coins}${left}`
+  const moons = `${safeCoins} ${safeCoins === 1 ? 'moon' : 'moons'}`
+  const left = rejected != null ? `, ${rejected} couldn’t hold orbit` : ''
+  return `${bought ? 'I’m in' : 'Check out'} the ${themeName} orbit: ${moons}${left}`
 }

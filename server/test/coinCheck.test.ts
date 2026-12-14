@@ -67,7 +67,7 @@ describe("CoinService", () => {
     const r = await s.check("dogwifcoin", snapshot);
     expect(r.onSolana).toBe(true);
     expect(r.verdict?.basketSafe).toBe(true);
-    expect(r.verdict?.title).toBe("Basket-safe");
+    expect(r.verdict?.title).toBe("Orbit-safe");
     const ids = r.verdict!.checks.map((c) => c.id);
     for (const id of ["asset_type", "volume_24h", "fdv_mcap", "authorities", "honeypot", "liquidity", "wash_trading", "pool_age", "holders", "exit_impact"]) expect(ids).toContain(id);
     for (const c of r.verdict!.checks) expect(c.plain.length).toBeGreaterThan(10);
@@ -79,7 +79,7 @@ describe("CoinService", () => {
     const s = new CoinService(lookup().src, d.src, jup("0.05"), d.rpc, () => now);
     const r = await s.check("bonk", snapshot);
     expect(r.verdict?.basketSafe).toBe(false);
-    expect(r.verdict?.title).toBe("Not basket-safe");
+    expect(r.verdict?.title).toBe("Can't hold orbit");
     const failed = r.verdict!.checks.filter((c) => c.status === "fail");
     expect(failed.map((c) => c.id)).toEqual(expect.arrayContaining(["liquidity", "exit_impact"]));
     expect(failed.find((c) => c.id === "liquidity")!.plain).toMatch(/biggest trading pool holds only/);
@@ -90,7 +90,7 @@ describe("CoinService", () => {
   it("doesn't check coins that aren't on Solana, and reports unknown coins", async () => {
     const s = new CoinService(lookup().src, d.src, jup("0.001"), d.rpc, () => now);
     const btc = await s.check("bitcoin", null);
-    expect(btc).toMatchObject({ onSolana: false, verdict: null, message: "This coin isn't on Solana, so it can't go in a basket." });
+    expect(btc).toMatchObject({ onSolana: false, verdict: null, message: "This coin isn't on Solana, so it can't be a moon in an orbit." });
     await expect(s.check("no-such-coin", null)).rejects.toBeInstanceOf(CoinNotFoundError);
   });
 

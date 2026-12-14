@@ -39,7 +39,7 @@ export interface CoinCheck {
   /** null when the coin isn't on Solana (nothing to check). */
   verdict: {
     basketSafe: boolean;
-    /** "Basket-safe" / "Not basket-safe", and one plain sentence why. */
+    /** "Orbit-safe" / "Can't hold orbit", and one plain sentence why. */
     title: string;
     summary: string;
     checks: (CheckResult & { plain: string })[];
@@ -131,7 +131,7 @@ export class CoinService {
       themes: [],
       checkedAt: new Date(this.now()).toISOString(),
     };
-    if (!mint) return { ...base, message: "This coin isn't on Solana, so it can't go in a basket." };
+    if (!mint) return { ...base, message: "This coin isn't on Solana, so it can't be a moon in an orbit." };
 
     const exclusionIds = await loadExclusionIds(this.src);
     const [safety] = await runSafety(this.src, [{ coinId: id, mint, market: m }], {
@@ -157,7 +157,7 @@ export class CoinService {
       ...base,
       verdict: {
         basketSafe,
-        title: basketSafe ? "Basket-safe" : "Not basket-safe",
+        title: basketSafe ? "Orbit-safe" : "Can't hold orbit",
         summary: basketSafe
           ? `Passes all ${checks.length} safety checks, including selling $${usd} for USDC.`
           : `${failed} of ${checks.length} checks ${failed === 1 ? "doesn't" : "don't"} pass.`,

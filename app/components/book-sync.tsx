@@ -30,7 +30,7 @@ export function basketsWidgetData(s: BookSummary, now = new Date()): BasketsWidg
     value: usd(s.valueUsd),
     today: t == null ? null : `${signedUsd(t)}${s.todayPct != null ? ` (${signedPct(s.todayPct)})` : ''} today`,
     trend: t == null || Math.abs(t) < 0.005 ? 'flat' : t > 0 ? 'up' : 'down',
-    caption: `${s.baskets} ${s.baskets === 1 ? 'basket' : 'baskets'} · demo (devnet)`,
+    caption: `${s.baskets} ${s.baskets === 1 ? 'orbit' : 'orbits'} · demo (devnet)`,
     updatedAt: now.toISOString(),
   }
 }

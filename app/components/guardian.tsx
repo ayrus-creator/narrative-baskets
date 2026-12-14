@@ -73,7 +73,7 @@ let channelReady: Promise<unknown> | null = null
 async function notify(title: string, body: string) {
   if (Platform.OS === 'android') {
     channelReady ??= Notifications.setNotificationChannelAsync('guardian', {
-      name: 'Basket warnings',
+      name: 'Orbit warnings',
       importance: AndroidImportance.DEFAULT,
     })
     await channelReady
@@ -109,7 +109,7 @@ export function GuardianNotifier() {
       if (stop) return
       await AsyncStorage.setItem(key, JSON.stringify(next)).catch(() => undefined)
       if (fresh.length === 0) return
-      const title = fresh.length === 1 ? 'Basket warning' : `${fresh.length} basket warnings`
+      const title = fresh.length === 1 ? 'Orbit warning' : `${fresh.length} orbit warnings`
       await notify(title, fresh.map((w) => w.text).join('\n')).catch(() => undefined)
     })()
     return () => {

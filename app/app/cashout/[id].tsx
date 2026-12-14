@@ -54,7 +54,7 @@ export default function CashOutScreen() {
     }
     return purchase?.coins.map((c) => ({ mainnetMint: c.mainnetMint, amountRaw: c.amountRaw })) ?? []
   }, [id, purchase, open, portfolio.data])
-  const title = id === EARLIER ? 'Earlier coins' : (purchase?.categoryName ?? 'Basket')
+  const title = id === EARLIER ? 'Earlier coins' : (purchase?.categoryName ?? 'Orbit')
   // The theme's factsheet (usually cached): real logos for the coins flying out.
   const categoryId = purchase?.categoryId
   const basket = useQuery({
@@ -94,7 +94,7 @@ export default function CashOutScreen() {
       build = await api.demoCashOut({ userPublicKey: owner, coins })
       setPhase({ kind: 'signing', build })
       const r = await wallet.signAndSendSerialized([base64ToBytes(build.transaction)], {
-        title: `Cash out ${title}?`,
+        title: `Leave the ${title} orbit?`,
         pay: build.legs.map((l) => `${amount(l.amount)} ${l.symbol}`).join(', '),
         get: [`${build.usdcOut.toFixed(2)} demo USDC`],
       })
@@ -104,7 +104,7 @@ export default function CashOutScreen() {
     } catch (e) {
       setError(
         e instanceof WalletTimeoutError
-          ? { text: 'The wallet took longer than 90 seconds. If it sent the cash out anyway, My baskets shows it.' }
+          ? { text: 'The wallet took longer than 90 seconds. If it sent it anyway, My orbits shows it.' }
           : demoBuyError(e),
       )
       setPhase({ kind: 'preview', build })
@@ -138,23 +138,23 @@ export default function CashOutScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ title: `Cash out: ${title}` }} />
+      <Stack.Screen options={{ title: `Leave orbit: ${title}` }} />
       <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
         <DemoBanner />
         {!owner ? (
           <Card>
-            <Text style={styles.body}>Connect your wallet to cash out.</Text>
+            <Text style={styles.body}>Connect your wallet to leave orbit.</Text>
             <WalletButton />
             <TryInstantly />
           </Card>
         ) : purchases.isPending || portfolio.isPending ? (
-          <Loading text="Loading your basket…" />
+          <Loading text="Loading your orbit…" />
         ) : coins.length === 0 && phase.kind !== 'sent' ? (
           <Card>
             <Text style={styles.body}>
-              {purchase?.cashedOut ? 'This basket is already cashed out.' : 'There are no coins here to cash out.'}
+              {purchase?.cashedOut ? 'You already left this orbit.' : 'There are no moons here to take out.'}
             </Text>
-            <Button title="My baskets" variant="secondary" onPress={() => router.replace('/baskets')} />
+            <Button title="My orbits" variant="secondary" onPress={() => router.replace('/baskets')} />
           </Card>
         ) : null}
 
@@ -202,7 +202,9 @@ export default function CashOutScreen() {
               ))}
             </Card>
             <Button
-              title={phase.kind === 'signing' ? 'Approve in your wallet…' : `Cash out for ${usd(phase.build.usdcOut)}`}
+              title={
+                phase.kind === 'signing' ? 'Approve in your wallet…' : `Leave orbit for ${usd(phase.build.usdcOut)}`
+              }
               onPress={() => void cashOut(phase.build)}
               loading={phase.kind === 'signing'}
             />
@@ -219,7 +221,7 @@ export default function CashOutScreen() {
                 {phase.status?.state === 'confirmed'
                   ? 'Cashed out (devnet)'
                   : phase.status?.state === 'failed'
-                    ? "The cash out didn't go through"
+                    ? "Leaving orbit didn't go through"
                     : phase.gaveUp
                       ? 'Not confirmed yet'
                       : 'Confirming on devnet…'}
@@ -248,7 +250,7 @@ export default function CashOutScreen() {
                 <Text style={{ color: colors.primary, fontFamily: fonts.bodySemi }}>View on Solscan (devnet) ›</Text>
               </Pressable>
             </Card>
-            <Button title="My baskets" onPress={() => router.replace('/baskets')} />
+            <Button title="My orbits" onPress={() => router.replace('/baskets')} />
           </>
         ) : null}
       </ScrollView>

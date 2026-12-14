@@ -33,7 +33,7 @@ export const vsSolana = (rel: number | null | undefined) =>
   rel == null ? null : `${rel >= 0 ? '+' : '−'}${Math.abs(rel * 100).toFixed(1)}% vs Solana this week`
 
 export const TREND_EXPLAINER =
-  'How the theme’s coins did this week compared with the Solana market as a whole. Rising: clearly beating ' +
+  'How the planet’s coins did this week compared with the Solana market as a whole. Rising: clearly beating ' +
   'Solana, with most of its coins up. Steady: about in line. Fading: falling behind. It describes the past ' +
   'week, not a prediction.'
 
@@ -172,3 +172,6 @@ export function parseAmount(text: string): { ok: true; value: number } | { ok: f
 /** Base64 -> bytes (React Native has no Buffer). */
 export const base64ToBytes = (b64: string): Uint8Array => toUint8Array(b64)
 export const bytesToBase64 = (bytes: Uint8Array): string => fromUint8Array(bytes)
+
+/** The coin verdict in Orbit words, whatever the server's title (older servers say "Basket-safe"). */
+export const verdictTitle = (safe: boolean) => (safe ? 'Orbit-safe' : 'Can’t hold orbit')

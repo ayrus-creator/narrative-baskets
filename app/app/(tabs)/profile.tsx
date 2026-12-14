@@ -83,9 +83,9 @@ export default function ProfileScreen() {
                 My baskets: your total value and today’s change. Theme of the day: the top Rising buyable theme. Tap
                 either to open the app.
               </Muted>
-              <Button title="Add “My baskets” widget" variant="secondary" onPress={pin(BASKETS_WIDGET)} />
-              <Button title="Add “Theme of the day” widget" variant="secondary" onPress={pin(THEME_WIDGET)} />
-              <Muted>Or long-press your home screen › Widgets › Narrative Baskets.</Muted>
+              <Button title="Add “My orbits” widget" variant="secondary" onPress={pin(BASKETS_WIDGET)} />
+              <Button title="Add “Planet of the day” widget" variant="secondary" onPress={pin(THEME_WIDGET)} />
+              <Muted>Or long-press your home screen › Widgets › Orbit.</Muted>
             </Card>
           </>
         ) : null}
@@ -122,8 +122,8 @@ export default function ProfileScreen() {
         <SectionTitle>About</SectionTitle>
         <Card onPress={() => void Linking.openURL(README_URL)}>
           <Text style={styles.body}>
-            Narrative Baskets buys a whole Solana theme as one basket, keeping only coins that pass our safety checks.
-            Market data from CoinGecko; swaps through Jupiter.
+            Orbit puts your money around a Solana theme (the planet), keeping only coins that pass our safety checks
+            (its moons). Market data from CoinGecko; swaps through Jupiter.
           </Text>
           <Text style={{ color: palette.crimsonInk, fontFamily: fonts.bodySemi }}>How it works (README) ›</Text>
         </Card>

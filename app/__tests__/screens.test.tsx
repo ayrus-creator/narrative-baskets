@@ -193,7 +193,7 @@ describe('Home', () => {
     expect(s.getByLabelText('Meme: 2 moons, WIF, BONK')).toBeTruthy()
     expect(s.getByText('High risk')).toBeTruthy()
     expect(s.getByText('Cat-Themed')).toBeTruthy()
-    expect(s.getByText(/Not buyable yet: needs 4 safe coins, has 3/)).toBeTruthy()
+    expect(s.getByText(/Can’t hold an orbit yet: needs 4 moons, has 3/)).toBeTruthy()
     expect(s.getByText('• 20 coins trade too little each day.')).toBeTruthy()
     await fireEvent.press(s.getByText('Meme'))
     expect(push).toHaveBeenCalledWith({ pathname: '/basket/[id]', params: { id: 'meme-token', name: 'Meme' } })
@@ -204,7 +204,7 @@ describe('Home', () => {
     })
     // No visible debug link: it opens on a long press of the title.
     expect(s.queryByText(/Wallet test/)).toBeNull()
-    await fireEvent(s.getByText('Narrative Baskets'), 'longPress')
+    await fireEvent(s.getByText('Orbit'), 'longPress')
     expect(push).toHaveBeenCalledWith('/debug')
   })
 
@@ -267,18 +267,18 @@ describe('Basket factsheet', () => {
     const s = await render(withQuery(<BasketScreen />))
     await waitFor(() => expect(s.getByText('20.7% ›')).toBeTruthy())
     // The basket-vs-SOL chart card is there (its data isn't stubbed: a plain-English empty state).
-    expect(s.getByText('This basket vs SOL')).toBeTruthy()
+    expect(s.getByText('This orbit vs SOL')).toBeTruthy()
     await waitFor(() => expect(s.getByText(/couldn't load this chart/)).toBeTruthy())
     // Tapping a coin opens its price chart.
     await fireEvent.press(s.getByText('20.7% ›'))
     expect(push).toHaveBeenCalledWith(expect.objectContaining({ pathname: '/coin/[id]' }))
     expect(s.getByText('• Top 10 holders own 35% (under 50%).')).toBeTruthy()
-    expect(s.getByText('Cost to cash out now: 0.27%')).toBeTruthy()
-    expect(s.getByText(/Cost to cash out now: 0.39%/)).toBeTruthy()
+    expect(s.getByText('Cost to leave orbit now: 0.27%')).toBeTruthy()
+    expect(s.getByText(/Cost to leave orbit now: 0.39%/)).toBeTruthy()
     expect(s.queryByText('MELANIA')).toBeNull()
-    await fireEvent.press(s.getByText('See why 1 coin was left out ›'))
+    await fireEvent.press(s.getByText('See why 1 coin couldn’t hold orbit ›'))
     expect(push).toHaveBeenCalledWith({ pathname: '/rejected/[id]', params: { id: 'meme-token' } })
-    await fireEvent.press(s.getByText('Buy this basket'))
+    await fireEvent.press(s.getByText('Launch into orbit'))
     expect(push).toHaveBeenCalledWith({ pathname: '/buy/[id]', params: { id: 'meme-token' } })
     await cleanup()
     // The "coins left out" screen lists every rejected coin with its plain reasons.
@@ -484,8 +484,8 @@ describe('Buy', () => {
     await waitFor(() => expect(s.getByText('Confirm and sign 2 swaps')).toBeTruthy())
     await fireEvent(s.getByLabelText('Approve each coin separately (for slower phones)'), 'valueChange', true)
     expect(JSON.parse((await AsyncStorage.getItem('narrative-baskets:buy-mode:v1'))!)).toMatchObject({ perCoin: true })
-    const pressed = fireEvent.press(s.getByText('Buy 2 coins, one approval each'))
-    await waitFor(() => expect(s.getByText(/Buying 1 of 2: WIF…/)).toBeTruthy())
+    const pressed = fireEvent.press(s.getByText('Launch 2 moons, one approval each'))
+    await waitFor(() => expect(s.getByText(/Launching 1 of 2: WIF…/)).toBeTruthy())
     await act(async () => release())
     await pressed
     await waitFor(() => expect(wallet.signAndSendSerialized).toHaveBeenCalledTimes(2))
@@ -657,7 +657,7 @@ describe('Tabs', () => {
     stubFetch({ '/narratives': () => NARRATIVES })
     const s = await render(withQuery(<ExploreScreen />))
     expect(s.getByLabelText('Search any coin')).toBeTruthy()
-    await waitFor(() => expect(s.getByText('Trending themes')).toBeTruthy())
+    await waitFor(() => expect(s.getByText('Trending planets')).toBeTruthy())
     await waitFor(() => expect(s.getByText('Cat-Themed')).toBeTruthy())
     // WARM (0.45) above COOLING (0.2).
     const json = JSON.stringify(s.toJSON())

@@ -285,7 +285,7 @@ describe('Share card', () => {
     expect(share.mock.calls[0]![0]).toBe('file:///tmp/card.png')
     expect(share.mock.calls[0]![1]).toMatchObject({
       mimeType: 'image/png',
-      dialogTitle: 'I bought the AI basket: 1 safe coin, 33 rejected · Narrative Baskets',
+      dialogTitle: 'I’m in the AI orbit: 1 moon, 33 couldn’t hold orbit · Orbit',
     })
     expect(calls.some((c) => c.path === '/baskets/artificial-intelligence')).toBe(true)
   })
@@ -296,13 +296,11 @@ describe('Share card', () => {
     const share = vi.mocked(Sharing.shareAsync)
     share.mockClear()
     const s = await render(withApp(<BasketScreen />))
-    await waitFor(() => expect(s.getByText('Share this basket')).toBeTruthy())
+    await waitFor(() => expect(s.getByText('Share this orbit')).toBeTruthy())
     await act(async () => new Promise((r) => setTimeout(r, 50)))
-    await fireEvent.press(s.getByText('Share this basket'))
+    await fireEvent.press(s.getByText('Share this orbit'))
     await waitFor(() => expect(share).toHaveBeenCalledTimes(1))
-    expect(share.mock.calls[0]![1]!.dialogTitle).toBe(
-      'I bought the AI basket: 4 safe coins, 33 rejected · Narrative Baskets',
-    )
+    expect(share.mock.calls[0]![1]!.dialogTitle).toBe('I’m in the AI orbit: 4 moons, 33 couldn’t hold orbit · Orbit')
   })
 })
 
@@ -329,8 +327,8 @@ describe('Widgets and the weekly digest', () => {
     expect(schedule.mock.calls.at(-1)![0]).toMatchObject({
       identifier: DIGEST_ID,
       content: {
-        title: 'Your baskets this week',
-        body: '1 basket worth $5.00, +$1.00 (+25.0%) this week. No guardian warnings: every coin still passes the safety checks.',
+        title: 'Your orbits this week',
+        body: '1 orbit worth $5.00, +$1.00 (+25.0%) this week. No guardian warnings: every moon still passes the safety checks.',
       },
       trigger: { type: 'weekly', weekday: 1, hour: 18, minute: 0 },
     })

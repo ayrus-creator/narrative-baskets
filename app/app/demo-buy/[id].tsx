@@ -74,7 +74,7 @@ export default function DemoBuyScreen() {
       build = await api.demoBuild({ userPublicKey: owner, categoryId: id, amountUsd: previewed.input.amountUsd })
       setPhase({ kind: 'signing', build })
       const r = await wallet.signAndSendSerialized([base64ToBytes(build.transaction)], {
-        title: `Buy ${build.categoryName ?? 'this basket'}?`,
+        title: `Launch into the ${build.categoryName ?? 'this'} orbit?`,
         pay: `${build.input.amount} demo USDC`,
         get: build.legs.map((l) => `${amount(l.amountOut)} ${l.symbol}`),
       })
@@ -90,7 +90,7 @@ export default function DemoBuyScreen() {
     } catch (e) {
       if (e instanceof WalletTimeoutError) {
         setError({
-          text: 'The wallet took longer than 90 seconds. If it sent the buy anyway, the coins show in My baskets.',
+          text: 'The wallet took longer than 90 seconds. If it sent the launch anyway, the moons show in My orbits.',
         })
       } else setError(demoBuyError(e))
       setPhase({ kind: 'preview', build })
@@ -125,12 +125,12 @@ export default function DemoBuyScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ title: 'Buy (demo)' }} />
+      <Stack.Screen options={{ title: 'Launch (demo)' }} />
       <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <DemoBanner />
         {!owner ? (
           <Card>
-            <Text style={styles.body}>Connect a wallet to buy with demo USDC.</Text>
+            <Text style={styles.body}>Connect a wallet to launch with demo USDC.</Text>
             <WalletButton />
             <TryInstantly />
           </Card>
@@ -176,7 +176,9 @@ export default function DemoBuyScreen() {
             <Preview build={phase.build} basket={basket.data} />
             <Button
               title={
-                phase.kind === 'signing' ? 'Approve in your wallet…' : `Buy for ${phase.build.input.amount} demo USDC`
+                phase.kind === 'signing'
+                  ? 'Approve in your wallet…'
+                  : `Launch into orbit for ${phase.build.input.amount} demo USDC`
               }
               onPress={() => void buy(phase.build)}
               loading={phase.kind === 'signing'}
@@ -192,9 +194,9 @@ export default function DemoBuyScreen() {
             <Card>
               <Text style={styles.h2}>
                 {phase.status?.state === 'confirmed'
-                  ? 'Basket bought (devnet)'
+                  ? 'Launched into orbit (devnet)'
                   : phase.status?.state === 'failed'
-                    ? "The buy didn't go through"
+                    ? "The launch didn't go through"
                     : phase.gaveUp
                       ? 'Not confirmed yet'
                       : 'Confirming on devnet…'}
@@ -219,7 +221,7 @@ export default function DemoBuyScreen() {
               {phase.status?.state === 'failed' ? (
                 <ErrorBox
                   error={{
-                    text: 'The network turned this buy down, so no demo USDC was spent. Try again.',
+                    text: 'The network turned this launch down, so no demo USDC was spent. Try again.',
                     detail: JSON.stringify(phase.status.err),
                   }}
                 />
@@ -228,8 +230,8 @@ export default function DemoBuyScreen() {
                 <Text style={{ color: colors.primary, fontFamily: fonts.bodySemi }}>View on Solscan (devnet) ›</Text>
               </Pressable>
             </Card>
-            <Button title="My baskets" onPress={() => router.push('/baskets')} />
-            <Button title="Buy again" variant="secondary" onPress={() => setPhase({ kind: 'form' })} />
+            <Button title="My orbits" onPress={() => router.push('/baskets')} />
+            <Button title="Launch again" variant="secondary" onPress={() => setPhase({ kind: 'form' })} />
           </>
         ) : null}
       </ScrollView>

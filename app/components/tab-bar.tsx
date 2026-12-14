@@ -26,8 +26,10 @@ export function TabIcon({ name, color, size = 24 }: { name: TabIconName; color: 
         </>
       ) : name === 'baskets' ? (
         <>
-          <Path d="M3 10h18l-1.8 9.2a1.6 1.6 0 0 1-1.6 1.3H6.4a1.6 1.6 0 0 1-1.6-1.3z" {...s} />
-          <Path d="M7.5 10 10 4.5M16.5 10 14 4.5M9 14v3M12 14v3M15 14v3" {...s} />
+          {/* A planet with its orbit ring. */}
+          <Circle cx={12} cy={12} r={4.6} {...s} />
+          <Path d="M3.2 15.6c-1.2-1.9 2.4-5 8.1-7s10.6-1.9 11.6 0c.6 1.2-.6 2.9-3 4.6" {...s} />
+          <Circle cx={19.2} cy={15.3} r={1.3} {...s} />
         </>
       ) : (
         <>

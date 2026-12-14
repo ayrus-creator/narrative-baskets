@@ -227,7 +227,7 @@ export async function buildBasket(
     return {
       ...base,
       status: "insufficient",
-      message: `only ${selected.length} tokens passed every gate; a basket needs at least ${W.minTokens}`,
+      message: `only ${selected.length} coins passed every check; an orbit needs at least ${W.minTokens} moons`,
       tokens: [],
       rejected: [
         ...selected.map((c) => rejectedFrom(c.safety, "not_selected", [`basket not formed: fewer than ${W.minTokens} tokens passed`])),

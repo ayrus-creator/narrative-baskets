@@ -253,7 +253,7 @@ export function CoinChartCard({ mint, initialWidth }: { mint: string; initialWid
 
 const BASKET_TFS = ['7d', '30d'] as const
 
-/** "This basket vs SOL": both lines start at 100. */
+/** "This orbit vs SOL": both lines start at 100. */
 export function BasketVsSolCard({ categoryId, initialWidth }: { categoryId: string; initialWidth?: number }) {
   const [tf, setTf] = useState<BasketTf>('7d')
   const [width, onLayout] = useWidth(initialWidth)
@@ -265,7 +265,7 @@ export function BasketVsSolCard({ categoryId, initialWidth }: { categoryId: stri
   const left = q.data?.coins.filter((c) => !c.included).map((c) => c.symbol) ?? []
   return (
     <Card>
-      <Text style={styles.h2}>This basket vs SOL</Text>
+      <Text style={styles.h2}>This orbit vs SOL</Text>
       <Tabs options={BASKET_TFS} value={tf} onChange={setTf} />
       {q.isPending ? (
         <ChartSkeleton height={LINE_H + 24} />
@@ -278,7 +278,7 @@ export function BasketVsSolCard({ categoryId, initialWidth }: { categoryId: stri
         <>
           <View style={styles.row}>
             <LegendDot color={palette.crimson2} />
-            <Text style={styles.body}>This basket</Text>
+            <Text style={styles.body}>This orbit</Text>
             <PnL pct={q.data.change.basket} />
             <LegendDot color={colors.muted} />
             <Text style={styles.body}>SOL</Text>
@@ -323,7 +323,7 @@ export function BasketVsSolCard({ categoryId, initialWidth }: { categoryId: stri
 }
 
 const basketSummary = (c: { basket: number | null; sol: number | null }, tf: BasketTf) =>
-  `Over ${tf === '7d' ? '7 days' : '30 days'} this basket ${c.basket == null ? 'has no data' : signedPct(c.basket)}, SOL ${c.sol == null ? 'has no data' : signedPct(c.sol)}`
+  `Over ${tf === '7d' ? '7 days' : '30 days'} this orbit ${c.basket == null ? 'has no data' : signedPct(c.basket)}, SOL ${c.sol == null ? 'has no data' : signedPct(c.sol)}`
 
 const LegendDot = ({ color }: { color: string }) => (
   <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: color }} />
@@ -352,7 +352,7 @@ export function BasketSparkline({ categoryId, initialWidth }: { categoryId: stri
             <Svg
               width={width}
               height={32}
-              accessibilityLabel={`Basket over 7 days ${change == null ? '' : signedPct(change)}`}
+              accessibilityLabel={`Orbit over 7 days ${change == null ? '' : signedPct(change)}`}
             >
               <Path d={linePath(values, width, 32, min, max)} stroke={color} strokeWidth={1.5} fill="none" />
             </Svg>

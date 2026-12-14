@@ -35,7 +35,7 @@ describe('home-screen widgets', () => {
     expect(el.props.data).toEqual(BASKETS)
   })
 
-  it('Theme of the day fetches the top Rising buyable theme and keeps it for next time', async () => {
+  it('Planet of the day fetches the top Rising buyable theme and keeps it for next time', async () => {
     vi.stubGlobal('fetch', async () =>
       Response.json({
         updatedAt: 'now',
@@ -56,13 +56,13 @@ describe('home-screen widgets', () => {
     expect(last.type).toBe(ThemeOfTheDayWidget)
     expect(last.props.data).toMatchObject({
       name: 'AI',
-      line: 'Rising · 4 safe coins: NOS · GRASS · IO · AI16Z',
+      line: 'Rising · 4 moons: NOS · GRASS · IO · AI16Z',
       vs: '+4.2% vs Solana this week',
     })
     expect((await readWidgetData(AsyncStorage)).theme?.name).toBe('AI')
   })
 
-  it('offline: Theme of the day keeps the last theme; deleted widgets draw nothing', async () => {
+  it('offline: Planet of the day keeps the last theme; deleted widgets draw nothing', async () => {
     await writeWidgetData(AsyncStorage, { theme: { name: 'DePIN', line: 'x', vs: null, updatedAt: '' } })
     vi.stubGlobal('fetch', async () => {
       throw new Error('offline')

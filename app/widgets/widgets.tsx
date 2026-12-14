@@ -34,8 +34,8 @@ function Frame({ children, label }: { children: React.ReactNode; label: string }
 
 export function MyBasketsWidget({ data }: { data: BasketsWidgetData | null | undefined }) {
   return (
-    <Frame label="My baskets: open Narrative Baskets">
-      <TextWidget text="My baskets" style={{ fontSize: 13, color: C.primary, fontWeight: '700' }} />
+    <Frame label="My orbits: open Orbit">
+      <TextWidget text="My orbits" style={{ fontSize: 13, color: C.primary, fontWeight: '700' }} />
       {data ? (
         <FlexWidget style={{ flexDirection: 'column' }}>
           <TextWidget text={data.value} style={{ fontSize: 26, color: C.text, fontWeight: '700' }} />
@@ -49,17 +49,17 @@ export function MyBasketsWidget({ data }: { data: BasketsWidgetData | null | und
           />
         </FlexWidget>
       ) : (
-        <TextWidget text="Open the app to buy your first basket" style={{ fontSize: 14, color: C.text }} />
+        <TextWidget text="Open Orbit to launch your first orbit" style={{ fontSize: 14, color: C.text }} />
       )}
-      <TextWidget text={data?.caption ?? 'Narrative Baskets'} style={{ fontSize: 11, color: C.muted }} />
+      <TextWidget text={data?.caption ?? 'Orbit'} style={{ fontSize: 11, color: C.muted }} />
     </Frame>
   )
 }
 
 export function ThemeOfTheDayWidget({ data }: { data: ThemeWidgetData | null | undefined }) {
   return (
-    <Frame label="Theme of the day: open Narrative Baskets">
-      <TextWidget text="Theme of the day" style={{ fontSize: 13, color: C.primary, fontWeight: '700' }} />
+    <Frame label="Planet of the day: open Orbit">
+      <TextWidget text="Planet of the day" style={{ fontSize: 13, color: C.primary, fontWeight: '700' }} />
       {data ? (
         <FlexWidget style={{ flexDirection: 'column' }}>
           <TextWidget text={data.name} style={{ fontSize: 22, color: C.text, fontWeight: '700' }} maxLines={1} />
@@ -67,9 +67,9 @@ export function ThemeOfTheDayWidget({ data }: { data: ThemeWidgetData | null | u
           {data.vs ? <TextWidget text={data.vs} style={{ fontSize: 12, color: C.up, fontWeight: '600' }} /> : null}
         </FlexWidget>
       ) : (
-        <TextWidget text="Open the app to load today's themes" style={{ fontSize: 14, color: C.text }} />
+        <TextWidget text="Open Orbit to load today's planets" style={{ fontSize: 14, color: C.text }} />
       )}
-      <TextWidget text="Safety-checked Solana baskets" style={{ fontSize: 11, color: C.muted }} />
+      <TextWidget text="Safety-checked Solana orbits" style={{ fontSize: 11, color: C.muted }} />
     </Frame>
   )
 }

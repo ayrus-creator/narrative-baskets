@@ -94,14 +94,14 @@ describe('weekly digest', () => {
   it('the week and the guardian warnings', () => {
     const d = weeklyDigest(
       s,
-      [{ key: 'k', purchaseId: 'p1', text: 'B no longer passes: pool too small. Consider cashing out.' }],
+      [{ key: 'k', purchaseId: 'p1', text: 'B no longer passes: pool too small. Consider leaving orbit.' }],
       fmt,
       signed,
       pct,
     )
     expect(d).toEqual({
-      title: 'Your baskets this week',
-      body: '1 basket worth $20.00, +$5.00 (33.3%) this week. 1 guardian warning: B no longer passes: pool too small. Consider cashing out.',
+      title: 'Your orbits this week',
+      body: '1 orbit worth $20.00, +$5.00 (33.3%) this week. 1 guardian warning: B no longer passes: pool too small. Consider leaving orbit.',
     })
   })
 
@@ -129,8 +129,8 @@ describe('theme of the day and the share headline', () => {
     expect(themeOfTheDay([n('empty', 'HOT', 1, 0)])).toBeNull()
   })
 
-  it('"I bought the AI basket: 4 safe coins, 33 rejected"', () => {
-    expect(shareHeadline('AI', 4, 33)).toBe('I bought the AI basket: 4 safe coins, 33 rejected')
-    expect(shareHeadline('Meme', 1, null, false)).toBe('Check out the Meme basket: 1 safe coin')
+  it('"I’m in the AI orbit: 4 moons, 33 couldn’t hold orbit"', () => {
+    expect(shareHeadline('AI', 4, 33)).toBe('I’m in the AI orbit: 4 moons, 33 couldn’t hold orbit')
+    expect(shareHeadline('Meme', 1, null, false)).toBe('Check out the Meme orbit: 1 moon')
   })
 })

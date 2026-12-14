@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Narrative Baskets",
+    "name": "Orbit",
     "slug": "narrative-baskets",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -53,8 +53,8 @@
           "widgets": [
             {
               "name": "MyBaskets",
-              "label": "My baskets",
-              "description": "Your baskets: total value and today’s change",
+              "label": "My orbits",
+              "description": "Your orbits: total value and today’s change",
               "minWidth": "180dp",
               "minHeight": "110dp",
               "targetCellWidth": 3,
@@ -64,8 +64,8 @@
             },
             {
               "name": "ThemeOfTheDay",
-              "label": "Theme of the day",
-              "description": "The top Rising theme you can buy as a safe basket",
+              "label": "Planet of the day",
+              "description": "The top Rising planet you can orbit, around safe coins only",
               "minWidth": "180dp",
               "minHeight": "110dp",
               "targetCellWidth": 3,
