@@ -167,6 +167,32 @@ export class SolanaRpcClient implements ChainSource, WalletChain {
     return out;
   }
 
+  /** Send a signed wire transaction (base64) with a preflight simulation; resolves to its signature. */
+  sendTransaction(txBase64: string): Promise<string> {
+    return this.call<string>("sendTransaction", [txBase64, { encoding: "base64", preflightCommitment: "confirmed", maxRetries: 5 }]);
+  }
+
+  /** Rent-exempt minimum for an account of `size` bytes, lamports. */
+  minimumBalance(size: number): Promise<number> {
+    return this.cache.wrap(`rpc:rent:${size}`, 86_400, () => this.call<number>("getMinimumBalanceForRentExemption", [size]));
+  }
+
+  async lamports(owner: string): Promise<bigint> {
+    return BigInt((await this.call<{ value: number }>("getBalance", [owner, { commitment: "confirmed" }])).value);
+  }
+
+  /** Every token account of `owner` under `programId`: mint, raw amount and decimals. */
+  async tokenAccounts(owner: string, programId: string): Promise<{ mint: string; raw: bigint; decimals: number }[]> {
+    const r = await this.call<{ value: Array<{ account: { data: { parsed: { info: { mint: string; tokenAmount: { amount: string; decimals: number } } } } } }> }>(
+      "getTokenAccountsByOwner",
+      [owner, { programId }, { encoding: "jsonParsed", commitment: "confirmed" }],
+    );
+    return r.value.map((a) => {
+      const i = a.account.data.parsed.info;
+      return { mint: i.mint, raw: BigInt(i.tokenAmount.amount), decimals: i.tokenAmount.decimals };
+    });
+  }
+
   async signatureStatuses(signatures: string[]): Promise<SignatureStatus[]> {
     const r = await this.call<{ value: Array<{ confirmationStatus?: SignatureStatus["confirmationStatus"]; err: unknown } | null> }>("getSignatureStatuses", [
       signatures,

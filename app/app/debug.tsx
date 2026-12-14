@@ -2,6 +2,7 @@ import { Stack } from 'expo-router'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { useEffect, useRef, useState } from 'react'
 import { Linking, Pressable, ScrollView, Switch, Text, View } from 'react-native'
+import { useMode } from '@/components/mode-provider'
 import { Banner, Button, Card, Muted, colors, styles } from '@/components/ui'
 import { WalletButton } from '@/components/wallet-button'
 import { useWallet } from '@/components/wallet-provider'
@@ -25,6 +26,7 @@ type Result = { ok: true; signature: string; ms: number } | { ok: false; error: 
  */
 export default function DebugScreen() {
   const wallet = useWallet()
+  const { isDemo } = useMode()
   const [busy, setBusy] = useState(false)
   const [lines, setLines] = useState<string[]>([])
   const [result, setResult] = useState<Result | null>(null)
@@ -148,7 +150,7 @@ export default function DebugScreen() {
           )
         ) : null}
         {result?.ok ? (
-          <Pressable onPress={() => Linking.openURL(solscanTx(result.signature))} accessibilityRole="link">
+          <Pressable onPress={() => Linking.openURL(solscanTx(result.signature, isDemo))} accessibilityRole="link">
             <Text style={{ color: colors.primary, fontWeight: '600' }}>View on Solscan ›</Text>
           </Pressable>
         ) : null}

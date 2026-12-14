@@ -29,8 +29,11 @@ export const riskLabel: Record<RiskLevel, string> = {
 
 export const shortAddress = (a: string) => (a.length > 10 ? `${a.slice(0, 4)}…${a.slice(-4)}` : a)
 
-export const solscanTx = (signature: string) => `https://solscan.io/tx/${signature}`
-export const solscanAccount = (address: string) => `https://solscan.io/account/${address}`
+/** Solscan links; `devnet` adds ?cluster=devnet (Demo mode). */
+export const solscanTx = (signature: string, devnet = false) =>
+  `https://solscan.io/tx/${signature}${devnet ? '?cluster=devnet' : ''}`
+export const solscanAccount = (address: string, devnet = false) =>
+  `https://solscan.io/account/${address}${devnet ? '?cluster=devnet' : ''}`
 
 /** "just now", "5 min ago", "2 h ago", "3 d ago". */
 export function timeAgo(iso: string, now = Date.now()): string {

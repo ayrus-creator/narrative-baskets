@@ -6,7 +6,8 @@ import type { Deps } from "./context.js";
 import { buildBasket } from "./engine/basket.js";
 import { UnknownCategoryError } from "./engine/universe.js";
 import { HttpError } from "./lib/http.js";
-import type { SnapshotService } from "./snapshot.js";
+import { type CoinInfo, DemoError } from "./demo/devnet.js";
+import type { Snapshot, SnapshotService } from "./snapshot.js";
 import { SwapRequestError, buildSwaps, validateSwapRequest } from "./swap/build.js";
 
 /** Fixed-window counter per key (client IP). */
@@ -28,6 +29,27 @@ export class IpRateLimit {
     h.n++;
     return 0;
   }
+}
+
+const SIGNATURES = /^[1-9A-HJ-NP-Za-km-z]{64,90}$/;
+const toState = (x: { confirmationStatus: string | null; err: unknown }) =>
+  x.err ? "failed" : x.confirmationStatus === "confirmed" || x.confirmationStatus === "finalized" ? "confirmed" : x.confirmationStatus ? "pending" : "not_found";
+
+/** A valid Solana address, or a DemoError(400). */
+function demoAddress(v: unknown): string {
+  if (typeof v !== "string" || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(v)) throw new DemoError(400, "userPublicKey must be a Solana address");
+  return v;
+}
+
+/** Every coin of the snapshot's buyable baskets, with its current (mainnet) price. */
+export function snapshotCoins(s: Snapshot): CoinInfo[] {
+  const out = new Map<string, CoinInfo>();
+  for (const n of s.narratives.narratives) {
+    for (const t of s.baskets[n.id]?.tokens ?? []) {
+      out.set(t.mint, { coinId: t.coinId, symbol: t.symbol, name: t.name, mint: t.mint, priceUsd: t.priceUsd, decimals: t.metrics.decimals ?? null });
+    }
+  }
+  return [...out.values()];
 }
 
 const APP_ICON = new Uint8Array(readFileSync(new URL("../public/icon.png", import.meta.url)));
@@ -117,19 +139,87 @@ export function createApp(deps: Deps, snapshots: SnapshotService, opts: AppOptio
     if (!deps.swap) return c.json({ error: "swaps are not enabled on this server" }, 501);
     const body = (await c.req.json().catch(() => null)) as { signatures?: unknown } | null;
     const sigs = body?.signatures;
-    if (!Array.isArray(sigs) || sigs.length === 0 || sigs.length > 20 || !sigs.every((x) => typeof x === "string" && /^[1-9A-HJ-NP-Za-km-z]{64,90}$/.test(x))) {
+    if (!Array.isArray(sigs) || sigs.length === 0 || sigs.length > 20 || !sigs.every((x) => typeof x === "string" && SIGNATURES.test(x))) {
       return c.json({ error: "signatures must be 1-20 base58 transaction signatures" }, 400);
     }
     const statuses = await deps.swap.chain.signatureStatuses(sigs as string[]);
     return c.json({
-      statuses: statuses.map((x) => ({
-        ...x,
-        state: x.err ? "failed" : x.confirmationStatus === "confirmed" || x.confirmationStatus === "finalized" ? "confirmed" : x.confirmationStatus ? "pending" : "not_found",
-      })),
+      statuses: statuses.map((x) => ({ ...x, state: toState(x) })),
     });
   });
 
+  // --- Devnet demo mode: play money on devnet, same mainnet selection (src/demo/devnet.ts) ---
+  const demoBuildLimit = new IpRateLimit(config.demo.buildsPerIpPerMinute);
+  const faucetWalletLimit = new IpRateLimit(config.demo.faucetPerWalletPerHour, 3_600_000);
+  const faucetIpLimit = new IpRateLimit(config.demo.faucetPerIpPerHour, 3_600_000);
+  const demoOff = { error: "demo mode is not enabled on this server (DEVNET_TREASURY_SECRET is not set)", code: "demo_disabled" };
+  const tooMany = (wait: number) => new DemoError(429, `too many requests; try again in ${wait < 120 ? `${wait}s` : `${Math.ceil(wait / 60)} min`}`, { retryAfter: wait });
+
+  app.get("/demo/info", async (c) => (deps.demo ? c.json(await deps.demo.info()) : c.json(demoOff, 501)));
+
+  /** Body: { userPublicKey }. Sends the wallet `faucetUsdc` demo USDC (rate-limited per wallet and per IP). */
+  app.post("/demo/faucet", async (c) => {
+    if (!deps.demo) return c.json(demoOff, 501);
+    const body = (await c.req.json().catch(() => null)) as { userPublicKey?: unknown } | null;
+    const owner = demoAddress(body?.userPublicKey);
+    const ipWait = faucetIpLimit.take(clientIp((n) => c.req.header(n)));
+    if (ipWait) throw tooMany(ipWait);
+    const walletWait = faucetWalletLimit.take(owner);
+    if (walletWait) throw tooMany(walletWait);
+    return c.json(await deps.demo.faucet(owner));
+  });
+
+  /**
+   * Body: { userPublicKey, categoryId, amountUsd }. ONE devnet transaction: the user pays demo USDC, the
+   * treasury mints the basket's mock coins (amounts from real Jupiter mainnet quotes). Treasury-signed;
+   * the wallet adds the user's signature and sends it.
+   */
+  app.post("/demo/swap/build", async (c) => {
+    if (!deps.demo) return c.json(demoOff, 501);
+    const wait = demoBuildLimit.take(clientIp((n) => c.req.header(n)));
+    if (wait) throw tooMany(wait);
+    const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+    const userPublicKey = demoAddress(body?.userPublicKey);
+    const amountUsd = typeof body?.amountUsd === "number" ? body.amountUsd : Number.NaN;
+    if (!Number.isFinite(amountUsd) || amountUsd < config.swap.minAmountUsd || amountUsd > config.swap.maxAmountUsd) {
+      throw new DemoError(400, `amountUsd must be between $${config.swap.minAmountUsd} and $${config.swap.maxAmountUsd}`);
+    }
+    const categoryId = typeof body?.categoryId === "string" ? body.categoryId : "";
+    if (!categoryId) throw new DemoError(400, "categoryId is required");
+    const s = snapshots.current;
+    if (!s) return c.json(warmingUp, 503, { "Retry-After": "60" });
+    const basket = s.baskets[categoryId];
+    if (!basket || !s.narratives.narratives.some((n) => n.id === categoryId)) throw new DemoError(404, `${categoryId} is not a buyable theme in the current snapshot`);
+    return c.json(await deps.demo.buildBuy(basket, s.updatedAt, { userPublicKey, categoryId, amountUsd }));
+  });
+
+  /** Body: { signatures: string[] } (max 20). Devnet confirmation status of each. */
+  app.post("/demo/swap/status", async (c) => {
+    if (!deps.demo) return c.json(demoOff, 501);
+    const body = (await c.req.json().catch(() => null)) as { signatures?: unknown } | null;
+    const sigs = body?.signatures;
+    if (!Array.isArray(sigs) || sigs.length === 0 || sigs.length > 20 || !sigs.every((x) => typeof x === "string" && SIGNATURES.test(x))) {
+      return c.json({ error: "signatures must be 1-20 base58 transaction signatures" }, 400);
+    }
+    const statuses = await deps.demo.statuses(sigs as string[]);
+    return c.json({ cluster: "devnet", statuses: statuses.map((x) => ({ ...x, state: toState(x) })) });
+  });
+
+  /** The wallet's demo coins on devnet, valued at real mainnet prices (latest snapshot). */
+  app.get("/demo/portfolio/:owner", async (c) => {
+    if (!deps.demo) return c.json(demoOff, 501);
+    const owner = demoAddress(c.req.param("owner"));
+    const s = snapshots.current;
+    const themesOf = (mint: string) =>
+      s ? s.narratives.narratives.filter((n) => s.baskets[n.id]?.tokens.some((t) => t.mint === mint)).map((n) => ({ id: n.id, name: n.name })) : [];
+    return c.json({ snapshotUpdatedAt: s?.updatedAt ?? null, ...(await deps.demo.portfolio(owner, s ? snapshotCoins(s) : [], themesOf)) });
+  });
+
   app.onError((err, c) => {
+    if (err instanceof DemoError) {
+      const retry = err.status === 429 && typeof err.details?.retryAfter === "number" ? { "Retry-After": String(err.details.retryAfter) } : undefined;
+      return c.json({ error: err.message, ...(err.details ?? {}) }, err.status, retry);
+    }
     if (err instanceof SwapRequestError) return c.json({ error: err.message, ...(err.details ?? {}) }, err.status);
     if (err instanceof UnknownCategoryError) return c.json({ error: err.message }, 404);
     if (err instanceof HttpError) return c.json({ error: "upstream API error", status: err.status, detail: err.message }, 502);

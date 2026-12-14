@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
-import { createApp } from "./app.js";
-import { liveDeps } from "./context.js";
+import { createApp, snapshotCoins } from "./app.js";
+import { demoFromEnv, liveDeps } from "./context.js";
 import { SnapshotService } from "./snapshot.js";
 
 const port = Number(process.env.PORT ?? 8787);
@@ -11,7 +11,26 @@ const snapshots = new SnapshotService(deps, {
 });
 snapshots.start();
 
-const app = createApp(deps, snapshots, {
+// Devnet demo mode, when DEVNET_TREASURY_SECRET is set. A bad secret disables the demo, not the server.
+const demo = await demoFromEnv(deps).catch((e: unknown) => {
+  console.error(`[demo] disabled: ${e instanceof Error ? e.message : String(e)}`);
+  return undefined;
+});
+if (demo) {
+  console.log(`[demo] devnet demo on; treasury ${demo.treasury.publicKey.toBase58()}`);
+  // Create the mock mints of the buyable baskets ahead of the first buy, whenever the snapshot changes.
+  let warmed: string | null = null;
+  const warm = () => {
+    const s = snapshots.current;
+    if (!s || s.updatedAt === warmed) return;
+    warmed = s.updatedAt;
+    void demo.prewarm(snapshotCoins(s));
+  };
+  setInterval(warm, 60_000).unref();
+  setTimeout(warm, 5_000).unref();
+}
+
+const app = createApp({ ...deps, demo }, snapshots, {
   allowLiveBaskets: process.env.ALLOW_LIVE_BASKETS === "1",
   corsOrigin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(",").map((s) => s.trim()) : "*",
 });

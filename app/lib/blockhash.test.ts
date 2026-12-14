@@ -14,7 +14,7 @@ import {
   TransactionVersion,
 } from '@solana/kit'
 import { describe, expect, it } from 'vitest'
-import { blockhashOffset, isUnsigned, withBlockhash } from '@/lib/blockhash'
+import { blockhashOffset, isUnsigned, mergeSignatures, withBlockhash } from '@/lib/blockhash'
 
 const b58 = (b: Uint8Array) => getBase58Decoder().decode(b)
 const PAYER = b58(new Uint8Array(32).fill(1))
@@ -67,5 +67,60 @@ describe('withBlockhash', () => {
 
   it('refuses a value that is not a 32-byte blockhash', () => {
     expect(() => withBlockhash(tx(0), '1111')).toThrow(/32 bytes/)
+  })
+})
+
+describe('mergeSignatures', () => {
+  const USER = b58(new Uint8Array(32).fill(2))
+  const PROGRAM = 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr'
+  /** Fee payer (slot 0) + the user as a second signer (slot 1), both slots empty. */
+  function twoSigner(): Uint8Array {
+    const m = pipe(
+      createTransactionMessage({ version: 'legacy' }),
+      (x) => setTransactionMessageFeePayer(address(PAYER), x),
+      (x) => setTransactionMessageLifetimeUsingBlockhash({ blockhash: OLD as Blockhash, lastValidBlockHeight: 1n }, x),
+      (x) =>
+        appendTransactionMessageInstruction(
+          {
+            programAddress: address(PROGRAM),
+            accounts: [{ address: address(USER), role: 2 }],
+            data: new Uint8Array([1]),
+          },
+          x,
+        ),
+    )
+    return new Uint8Array(getTransactionEncoder().encode(compileTransaction(m)))
+  }
+  const sigA = new Uint8Array(64).fill(0xaa)
+  const sigU = new Uint8Array(64).fill(0x55)
+  const message = (w: Uint8Array) => w.subarray(1 + 64 * w[0]!)
+
+  it('keeps the co-signer and adds the wallet signature from a complete transaction', () => {
+    const original = twoSigner()
+    expect(original[0]).toBe(2)
+    original.set(sigA, 1) // the server co-signed slot 0
+    const fromWallet = original.slice()
+    fromWallet.set(new Uint8Array(64), 1) // the wallet dropped slot 0...
+    fromWallet.set(sigU, 65) // ...and signed slot 1
+    const merged = mergeSignatures(original, fromWallet, USER)
+    expect([...merged.subarray(1, 65)]).toEqual([...sigA])
+    expect([...merged.subarray(65, 129)]).toEqual([...sigU])
+  })
+
+  it('rebuilds from a wallet that returned only its own signature (stock Mock MWA Wallet)', () => {
+    const original = twoSigner()
+    original.set(sigA, 1)
+    const fromWallet = new Uint8Array([1, ...sigU, ...message(original)])
+    const merged = mergeSignatures(original, fromWallet, USER)
+    expect(merged.length).toBe(original.length)
+    expect([...merged.subarray(1, 65)]).toEqual([...sigA])
+    expect([...merged.subarray(65, 129)]).toEqual([...sigU])
+  })
+
+  it("returns the wallet's transaction when the wallet changed the message", () => {
+    const original = twoSigner()
+    const fromWallet = original.slice()
+    fromWallet[fromWallet.length - 1] = 7
+    expect(mergeSignatures(original, fromWallet, USER)).toBe(fromWallet)
   })
 })

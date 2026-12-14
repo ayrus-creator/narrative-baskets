@@ -21,3 +21,10 @@ services:
       # Comma-separated origins allowed by CORS (e.g. the app's URL). Unset = any origin.
       - key: CORS_ORIGIN
         sync: false
+      # Devnet demo mode (POST /demo/*): the demo treasury's secret key, from `npm run demo:treasury`.
+      # Devnet play money only; set it in the dashboard, never in the repo. Unset = demo endpoints answer 501.
+      - key: DEVNET_TREASURY_SECRET
+        sync: false
+      # Optional devnet RPC (default https://api.devnet.solana.com).
+      - key: DEVNET_RPC_URL
+        sync: false

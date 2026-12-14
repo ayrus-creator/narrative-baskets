@@ -29,6 +29,7 @@ import {
   WalletTimeoutError,
   walletName,
   STORE_KEY,
+  storeKey,
 } from '@/lib/mwa'
 
 const CHAIN = 'solana:mainnet'
@@ -635,5 +636,38 @@ describe('Phantom: min_context_slot, closed sessions and the Wallet test experim
     const t = setup({}, undefined, fresh, { omitMinContextSlot: true })
     await t.mwa.signAndSend([tx()])
     expect(t.optionsSeen).toEqual([undefined])
+  })
+})
+
+describe('MWA: Demo mode (devnet, server co-signed transactions)', () => {
+  const slotOf = 777
+  const fresh = async () => ({ blockhash: b58(new Uint8Array(32).fill(5)), lastValidBlockHeight: 900, slot: slotOf })
+
+  it("never rewrites the blockhash of a co-signed transaction (that would void the treasury's signature)", async () => {
+    const t = setup({}, undefined, fresh)
+    const coSigned = sign(tx(), 3)
+    await t.mwa.signAndSend([coSigned])
+    expect([...toUint8Array(t.payloadsSeen[0]![0]!)]).toEqual([...coSigned])
+    // min_context_slot is still sent.
+    expect(t.optionsSeen).toEqual([{ min_context_slot: slotOf }])
+    expect(t.logs.some((l) => l.includes('already co-signed'))).toBe(true)
+  })
+
+  it('stores one authorization per chain: switching to devnet keeps the mainnet one', async () => {
+    expect(storeKey('solana:mainnet')).toBe(STORE_KEY)
+    expect(storeKey('solana:devnet')).toBe(`${STORE_KEY}:solana:devnet`)
+    const store = new MemoryStore()
+    const mainnet = { address: ADDR_A, label: 'A', authToken: 't', chain: CHAIN, identity: IDENTITY }
+    await store.setItem(STORE_KEY, JSON.stringify(mainnet))
+    const devnet = createMwa({
+      openSession: fakeWallet().openSession,
+      store,
+      chain: 'solana:devnet',
+      identity: IDENTITY,
+      sendRaw: async () => '',
+      log: () => {},
+    })
+    expect(await devnet.load()).toBeNull()
+    expect(JSON.parse((await store.getItem(STORE_KEY))!)).toEqual(mainnet)
   })
 })

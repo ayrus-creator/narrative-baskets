@@ -21,6 +21,8 @@ npm install
 | `npm test` | Vitest, offline (recorded fixtures) |
 | `npm run capture-fixtures -- <categoryId> [--chain-only]` | Re-record the integration fixture (`--chain-only` keeps market data and quotes, re-records only Solana RPC calls) |
 | `node scripts/diagnoseSwaps.mjs [categoryId] [amountUsd] [wallet]` | Builds a basket's swaps on the live API and checks each one the way a wallet would, signing and sending nothing: lookup tables, compute budget, token program, simulation with program logs, blocks left on the blockhash |
+| `npm run demo:treasury` | Devnet demo: creates (or reuses) the treasury keypair in `server/.devnet-treasury.json` (gitignored), asks for devnet SOL, and prints the value to paste into Render as `DEVNET_TREASURY_SECRET` |
+| `npm run demo:smoke -- [categoryId] [amountUsd]` | Devnet demo end to end with a throwaway wallet: faucet, build a basket buy, sign, send, portfolio (`DEVNET_RPC_URL=http://127.0.0.1:8899` runs it on `solana-test-validator`) |
 | `npx tsx scripts/captureAuthorityFixtures.ts` | Re-record the real-token authority cases (RENDER, Wormhole WETH, AIXBT, BONK, ATH, GRASS, VIRTUAL) |
 
 ## API
@@ -65,12 +67,46 @@ At those intervals, background refreshes use about 75k CoinGecko calls a month (
   - The server holds no user keys and signs nothing. Keyless Jupiter works at 0.5 requests/s; `JUPITER_API_KEY` (server-side only) raises that.
 - `POST /swap/status`, body `{ signatures: [...] }` (1–20): each signature's `state` (`confirmed`, `pending`, `failed` with `err`, or `not_found`).
 
+### Demo mode (devnet)
+
+Wallets refuse to sign for an app identity they haven't reviewed yet (Solflare flags it as a scam), so the app
+also has a **Demo mode** on Solana devnet. The selection is unchanged: themes, safety checks, baskets, weights
+and prices are the same live mainnet data. Only the execution is play money:
+
+- A **treasury** keypair (`DEVNET_TREASURY_SECRET`, set on Render, never committed) pays every network fee and
+  account rent and is the mint authority of all demo tokens. Users need **no SOL**.
+- **Demo USDC** and one **mock token per basket coin** are Token-2022 mints with on-chain name and symbol
+  (`"<name> (demo)"`, the coin's symbol, the coin's decimals). Each mock mint's keypair is derived from the
+  treasury secret and the coin's mainnet mint (HMAC-SHA256), so the mainnet → devnet mapping needs no storage and
+  survives restarts. Mints are created on demand, and ahead of time for the current baskets.
+- `GET /demo/info`: cluster, treasury address and SOL, demo USDC mint.
+- `POST /demo/faucet`, body `{ userPublicKey }`: mints 10 demo USDC to the wallet (creating its token account).
+  At most 3 per wallet and 10 per IP per hour, and only while the wallet holds under 50.
+- `POST /demo/swap/build`, body `{ userPublicKey, categoryId, amountUsd }`: ONE legacy transaction (≈800 bytes
+  for 4 coins) in which the user transfers `amountUsd` demo USDC to the treasury and the treasury creates the
+  user's token accounts and mints each coin. Each coin gets `amountUsd × weight`, and the amount minted is what a
+  **live mainnet Jupiter quote** gives for that much USDC (the CoinGecko price if Jupiter can't quote it). The
+  transaction is simulated, then signed by the treasury (fee payer, slot 0) with a fresh devnet blockhash
+  (~60 s); the wallet adds the user's signature (slot 1) and sends it.
+- `POST /demo/swap/status`, body `{ signatures }`: devnet confirmation status.
+- `GET /demo/portfolio/:owner`: the wallet's demo coins, valued at the snapshot's mainnet prices, with the
+  themes holding each coin, plus its demo USDC.
+
+Without `DEVNET_TREASURY_SECRET` the demo endpoints answer 501; a treasury under 0.05 SOL answers 503.
+
+**Setting up the treasury.** In `server/`, run `npm run demo:treasury`. Devnet's RPC airdrop is closed, so the
+script tells you to fund the printed address at https://faucet.solana.com (devnet, 5 SOL; signing in with GitHub
+raises the limit). A user's first buy costs the treasury ≈0.002 SOL of rent per coin (Token-2022 accounts), and
+each new mock mint ≈0.003 SOL. Paste the printed value into Render as `DEVNET_TREASURY_SECRET`.
+
 ## App (`app/`)
 
 An Android app (Expo, from the official Solana Mobile `expo-kit-minimal` template) with these screens:
 - Home: buyable themes and the watchlist.
 - Basket factsheet.
 - Buy: signs all of a basket's swaps in one Mobile Wallet Adapter request.
+- Mode switch: **Demo (devnet)**, the default, or **Real (mainnet)**. Demo adds a faucet, a one-transaction
+  demo buy and **My baskets**.
 
 It reads the server URL from `EXPO_PUBLIC_API_URL` and holds no keys. See `app/README.md`.
 

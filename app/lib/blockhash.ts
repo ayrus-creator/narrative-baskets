@@ -47,3 +47,47 @@ export function withBlockhash(wire: Uint8Array, blockhash: string): Uint8Array {
   out.set(hash, blockhashOffset(wire))
   return out
 }
+
+/** Signer public keys (the first numRequiredSignatures account keys) and where the message starts. */
+function signerLayout(wire: Uint8Array): {
+  count: number
+  countSize: number
+  messageAt: number
+  signers: Uint8Array[]
+} {
+  const sigs = compactU16(wire, 0)
+  const messageAt = sigs.size + 64 * sigs.value
+  let at = messageAt
+  if (wire[at]! & 0x80) at += 1
+  const required = wire[at]!
+  at += 3
+  const keys = compactU16(wire, at)
+  at += keys.size
+  const signers: Uint8Array[] = []
+  for (let i = 0; i < Math.min(required, keys.value); i++) signers.push(wire.subarray(at + 32 * i, at + 32 * (i + 1)))
+  return { count: sigs.value, countSize: sigs.size, messageAt, signers }
+}
+
+const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i])
+
+/**
+ * The wallet's signature put into `original` (which may already carry another signer's signature, e.g. the
+ * devnet demo's treasury). Some wallets return a transaction holding only their own signature (the stock
+ * Mock MWA Wallet rebuilds it as [itsSignature] + message), which the network would reject. If the wallet
+ * changed the message, its version is returned as is.
+ */
+export function mergeSignatures(original: Uint8Array, signed: Uint8Array, signer: string): Uint8Array {
+  const o = signerLayout(original)
+  const s = signerLayout(signed)
+  if (!sameBytes(original.subarray(o.messageAt), signed.subarray(s.messageAt))) return signed
+  const key = new Uint8Array(getBase58Encoder().encode(signer))
+  const slot = o.signers.findIndex((k) => sameBytes(k, key))
+  if (slot < 0) return signed
+  // The wallet's signature: its slot when the layout is complete, else the only one it returned.
+  const from = s.count === o.signers.length ? slot : 0
+  const sig = signed.subarray(s.countSize + 64 * from, s.countSize + 64 * (from + 1))
+  if (sig.every((b) => b === 0)) return signed
+  const out = original.slice()
+  out.set(sig, o.countSize + 64 * slot)
+  return out
+}

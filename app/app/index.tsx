@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import {
   Banner,
   Bullets,
+  Button,
   Card,
   HeatPill,
   Loading,
@@ -14,12 +15,15 @@ import {
   colors,
   styles,
 } from '@/components/ui'
+import { DemoBanner, DemoFeesNote, FaucetButton, ModeSwitch } from '@/components/demo'
+import { useMode } from '@/components/mode-provider'
 import { WalletButton } from '@/components/wallet-button'
 import { api, Narrative } from '@/lib/api'
 import { costPct, timeAgo } from '@/lib/format'
 
 export default function HomeScreen() {
   const q = useQuery({ queryKey: ['narratives'], queryFn: () => api.narratives(), refetchInterval: 5 * 60_000 })
+  const { isDemo } = useMode()
 
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
@@ -32,6 +36,25 @@ export default function HomeScreen() {
           <WalletButton />
         </View>
         <Muted>Buy a Solana theme as one safety-checked basket of coins.</Muted>
+        <ModeSwitch />
+        <DemoBanner />
+        {isDemo ? (
+          <View style={{ gap: 8 }}>
+            <Muted>
+              Themes, safety checks, baskets and amounts all come from live mainnet data; only the buying happens on
+              devnet, with demo USDC.
+            </Muted>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <View style={{ flex: 1 }}>
+                <FaucetButton />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Button title="My baskets" variant="secondary" onPress={() => router.push('/portfolio')} />
+              </View>
+            </View>
+            <DemoFeesNote />
+          </View>
+        ) : null}
 
         {q.isPending ? (
           <Loading text="Loading themes…" />

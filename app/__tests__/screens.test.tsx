@@ -43,6 +43,10 @@ const wallet = {
   })),
 }
 vi.mock('@/components/wallet-provider', () => ({ useWallet: () => wallet }))
+// These screens are the mainnet (Real mode) flows; Demo mode is covered in demo-screens.test.tsx.
+vi.mock('@/components/mode-provider', () => ({
+  useMode: () => ({ mode: 'real', isDemo: false, cluster: {}, setMode: () => {} }),
+}))
 
 import HomeScreen from '@/app/index'
 import BuyScreen from '@/app/buy/[id]'

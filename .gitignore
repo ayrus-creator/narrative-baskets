@@ -4,5 +4,7 @@ dist/
 .env.*
 *.log
 server/.cache/
+# Devnet demo treasury secret key (scripts/demoTreasury.ts); it goes into Render's env, never into git.
+server/.devnet-treasury.json
 coverage/
 !.env.example

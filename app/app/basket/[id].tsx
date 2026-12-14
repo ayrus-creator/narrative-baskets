@@ -15,12 +15,15 @@ import {
   colors,
   styles,
 } from '@/components/ui'
+import { DemoBanner } from '@/components/demo'
+import { useMode } from '@/components/mode-provider'
 import { api, BasketToken, RejectedToken } from '@/lib/api'
 import { costPct, pct, rejectionReasons, sellCost, stageLabel, timeAgo } from '@/lib/format'
 
 export default function BasketScreen() {
   const { id, name } = useLocalSearchParams<{ id: string; name?: string }>()
   const q = useQuery({ queryKey: ['basket', id], queryFn: () => api.basket(id) })
+  const { isDemo } = useMode()
   const [showRejected, setShowRejected] = useState(false)
 
   return (
@@ -31,6 +34,7 @@ export default function BasketScreen() {
         contentContainerStyle={styles.content}
         refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => void q.refetch()} />}
       >
+        <DemoBanner />
         {q.isPending ? (
           <Loading text="Loading factsheet…" />
         ) : q.isError ? (
@@ -60,7 +64,17 @@ export default function BasketScreen() {
             </Card>
 
             {q.data.status === 'ok' ? (
-              <Button title="Buy this basket" onPress={() => router.push({ pathname: '/buy/[id]', params: { id } })} />
+              isDemo ? (
+                <Button
+                  title="Buy with demo USDC (devnet)"
+                  onPress={() => router.push({ pathname: '/demo-buy/[id]', params: { id } })}
+                />
+              ) : (
+                <Button
+                  title="Buy this basket"
+                  onPress={() => router.push({ pathname: '/buy/[id]', params: { id } })}
+                />
+              )
             ) : (
               <Banner kind="warn">{q.data.message ?? 'No safe basket right now.'}</Banner>
             )}

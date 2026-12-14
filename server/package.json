@@ -11,7 +11,9 @@
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "capture-fixtures": "tsx scripts/captureFixtures.ts",
-    "heat": "tsx src/cli/heat.ts"
+    "heat": "tsx src/cli/heat.ts",
+    "demo:treasury": "tsx scripts/demoTreasury.ts",
+    "demo:smoke": "tsx scripts/demoSmoke.ts"
   },
   "type": "module",
   "dependencies": {

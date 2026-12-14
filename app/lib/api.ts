@@ -138,6 +138,68 @@ export interface SwapStatus {
   err: unknown
 }
 
+// --- Demo mode (devnet play money; server src/demo/devnet.ts) ---
+
+export interface DemoLeg {
+  coinId: string
+  symbol: string
+  name: string
+  weight: number
+  usdIn: number
+  mainnetMint: string
+  devnetMint: string
+  decimals: number
+  /** Mock tokens minted to the wallet: what a live mainnet Jupiter quote gives for usdIn. */
+  amountOut: number
+  amountSource: 'jupiter' | 'price'
+  priceImpact: number | null
+  route: string[]
+}
+
+export interface DemoBuild {
+  cluster: 'devnet'
+  categoryId: string
+  builtAt: string
+  userPublicKey: string
+  feePayer: string
+  input: { asset: 'USDC'; mint: string; amountUsd: number; amount: number }
+  legs: DemoLeg[]
+  /** ONE transaction, base64, already signed by the demo treasury (fee payer); the wallet signs second. */
+  transaction: string
+  lastValidBlockHeight: number
+  balances: { usdc: number }
+  warnings: string[]
+}
+
+export interface DemoHolding {
+  coinId: string
+  symbol: string
+  name: string
+  mainnetMint: string
+  devnetMint: string
+  amount: number
+  /** Real mainnet price (CoinGecko) and the holding's value at it. */
+  priceUsd: number | null
+  valueUsd: number | null
+  themes: { id: string; name: string }[]
+}
+
+export interface DemoPortfolio {
+  cluster: 'devnet'
+  owner: string
+  snapshotUpdatedAt: string | null
+  usdc: number
+  holdings: DemoHolding[]
+  totalUsd: number
+}
+
+export interface DemoFaucet {
+  signature: string
+  amount: number
+  balance: number
+  mint: string
+}
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -189,6 +251,18 @@ export const api = {
     },
     fetcher?: typeof fetch,
   ) => request<SwapBuild>('/swap/build', { method: 'POST', body: JSON.stringify(body) }, fetcher),
+  demoFaucet: (userPublicKey: string, fetcher?: typeof fetch) =>
+    request<DemoFaucet>('/demo/faucet', { method: 'POST', body: JSON.stringify({ userPublicKey }) }, fetcher),
+  demoBuild: (body: { userPublicKey: string; categoryId: string; amountUsd: number }, fetcher?: typeof fetch) =>
+    request<DemoBuild>('/demo/swap/build', { method: 'POST', body: JSON.stringify(body) }, fetcher),
+  demoStatus: (signatures: string[], fetcher?: typeof fetch) =>
+    request<{ statuses: SwapStatus[] }>(
+      '/demo/swap/status',
+      { method: 'POST', body: JSON.stringify({ signatures }) },
+      fetcher,
+    ),
+  demoPortfolio: (owner: string, fetcher?: typeof fetch) =>
+    request<DemoPortfolio>(`/demo/portfolio/${encodeURIComponent(owner)}`, undefined, fetcher),
   swapStatus: (signatures: string[], fetcher?: typeof fetch) =>
     request<{ statuses: SwapStatus[] }>(
       '/swap/status',

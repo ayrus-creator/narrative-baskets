@@ -5,7 +5,7 @@ Expo app, created from the official Solana Mobile template `expo-kit-minimal`
 The wallet connects through Mobile Wallet Adapter, used directly (`lib/mwa.ts`,
 `components/wallet-provider.tsx`; the template's Seeker Connect wrapper was replaced because Phantom on
 ordinary Android phones declined its authorization). It works with Phantom, Solflare and Seed Vault on
-Seeker. Android only, **mainnet** (`solana:mainnet`).
+Seeker (Real mode, mainnet), and with the Mock MWA Wallet in Demo mode (devnet). Android only.
 
 The identity the wallet shows (connect and sign) is "Narrative Baskets" at `https://ayrus-creator.github.io`,
 icon `/icon.png`. That's a GitHub Pages site (repo `ayrus-creator/ayrus-creator.github.io`) serving
@@ -18,6 +18,43 @@ identity is cleared at app start.
 The app holds **no API keys**. It only talks to the basket engine in `../server`, live at
 https://narrative-baskets.onrender.com. That is the default URL, and both EAS profiles set it.
 `EXPO_PUBLIC_API_URL` overrides it, e.g. `http://localhost:8787` in `.env.local`.
+
+## Modes
+
+A switch on Home: **Demo (devnet)** (the default, stored on the phone) or **Real (mainnet)**.
+
+- **Demo**: a banner on every screen ("Demo mode: devnet play money"), MWA chain `solana:devnet`. Themes,
+  checks and baskets are the same live mainnet data; buying uses demo USDC on devnet (server `POST /demo/*`, see
+  the root README). The server's treasury pays every fee and token account, so the wallet needs **no SOL**.
+  - **Get 10 demo USDC** (Home, Buy, My baskets): `POST /demo/faucet`.
+  - **Buy** (`app/demo-buy/[id].tsx`): preview from `POST /demo/swap/build` (each coin's amount from a live
+    Jupiter mainnet quote), then on confirm the app rebuilds it and sends the ONE treasury-signed transaction to
+    the wallet (`sign_and_send_transactions`). The app never rewrites the blockhash of a transaction that is
+    already co-signed (it would void the treasury's signature). If the wallet only signs, the app puts the
+    wallet's signature into the co-signed transaction before sending it (`mergeSignatures`, `lib/blockhash.ts`).
+    Results link to Solscan with `?cluster=devnet`.
+  - **My baskets** (`app/portfolio.tsx`): the wallet's mock coins on devnet, valued at real mainnet prices.
+- **Real**: everything below (Jupiter swaps on mainnet).
+
+The wallet authorization is stored per chain, so switching modes doesn't forget the other one.
+
+### Demo wallet: Mock MWA Wallet
+
+Phantom and Solflare decline unreviewed app identities, so the demo uses Solana Mobile's
+[Mock MWA Wallet](https://github.com/solana-mobile/mock-mwa-wallet), a test wallet. It has no prebuilt release,
+so the fork [ayrus-creator/mock-mwa-wallet](https://github.com/ayrus-creator/mock-mwa-wallet) builds a debug APK
+with GitHub Actions. The fork also fixes partial signing: upstream rebuilt a signed transaction with only the
+wallet's own signature, which would drop the treasury's.
+
+1. On the phone, set a screen lock (PIN, pattern or fingerprint): the wallet uses it to unlock its key.
+2. Download and install
+   https://github.com/ayrus-creator/mock-mwa-wallet/releases/latest/download/mock-mwa-wallet-debug.apk (allow
+   installing from your browser when Android asks).
+3. Open the wallet once and tap **Authenticate**: signing is then allowed for 15 minutes. Repeat when it expires.
+4. In Narrative Baskets (Demo mode): **Connect wallet**, pick the mock wallet, **Get 10 demo USDC**, then buy a
+   theme.
+
+Each CI build is signed with a different debug key, so to update the wallet, uninstall the old one first.
 
 ## Screens
 

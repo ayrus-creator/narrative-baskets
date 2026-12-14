@@ -13,7 +13,7 @@
  */
 import { getBase58Decoder, getTransactionDecoder } from '@solana/kit'
 import { fromUint8Array, toUint8Array } from 'js-base64'
-import { withBlockhash } from '@/lib/blockhash'
+import { isUnsigned, mergeSignatures, withBlockhash } from '@/lib/blockhash'
 
 // Types and constants mirrored from @solana-mobile/mobile-wallet-adapter-protocol, so this file
 // doesn't load its native module (tests run in Node). The provider passes the real `transact`.
@@ -145,6 +145,8 @@ export class WalletTimeoutError extends Error {
 }
 
 export const STORE_KEY = 'narrative-baskets:mwa-wallet:v1'
+/** One stored authorization per chain (Demo = devnet, Real = mainnet); mainnet keeps the original key. */
+export const storeKey = (chain: string) => (chain === 'solana:mainnet' ? STORE_KEY : `${STORE_KEY}:${chain}`)
 
 const PROTOCOL_ERRORS: Record<number, string> = {
   [-1]: 'ERROR_AUTHORIZATION_FAILED',
@@ -220,7 +222,7 @@ export function describeMwaError(e: unknown): string {
   const code = errorCode(e)
   const raw = message(e)
   if (code.startsWith('ERROR_AUTHORIZATION_FAILED'))
-    return `The wallet didn't authorize the app (${raw}). Open the wallet, make sure it's on mainnet, and try again.`
+    return `The wallet didn't authorize the app (${raw}). Open the wallet, make sure it's on the right network (devnet in Demo mode, mainnet in Real), and try again.`
   if (code.startsWith('ERROR_NOT_SIGNED')) return `The wallet didn't sign (${raw}).`
   if (code === 'ERROR_WALLET_NOT_FOUND') return 'No Solana wallet app that supports Mobile Wallet Adapter is installed.'
   if (code === 'ERROR_SESSION_CLOSED' || code === 'ERROR_ASSOCIATION_CANCELLED')
@@ -255,8 +257,10 @@ export function createMwa(deps: MwaDeps) {
   const fail = (step: string, e: unknown) =>
     log(`${step} FAILED: ${errorCode(e)}: ${message(e)}`, (e as { data?: unknown })?.data ?? '')
 
+  const KEY = storeKey(deps.chain)
+
   async function load(): Promise<StoredWallet | null> {
-    const raw = await deps.store.getItem(STORE_KEY)
+    const raw = await deps.store.getItem(KEY)
     if (!raw) return null
     let w: StoredWallet | null = null
     try {
@@ -266,7 +270,7 @@ export function createMwa(deps: MwaDeps) {
     // one, or one stored before identities were recorded) must not be reused: forget it.
     if (w && w.chain === deps.chain && w.authToken && w.address && sameIdentity(w.identity, deps.identity)) return w
     log(`stored authorization doesn't match chain ${deps.chain} / identity ${deps.identity.uri}: clearing it`)
-    await deps.store.removeItem(STORE_KEY)
+    await deps.store.removeItem(KEY)
     return null
   }
 
@@ -282,7 +286,7 @@ export function createMwa(deps: MwaDeps) {
       identity: deps.identity,
       walletUriBase: result.wallet_uri_base,
     }
-    await deps.store.setItem(STORE_KEY, JSON.stringify(stored))
+    await deps.store.setItem(KEY, JSON.stringify(stored))
     return stored
   }
 
@@ -390,7 +394,7 @@ export function createMwa(deps: MwaDeps) {
     /** Forget the authorization locally (no wallet launch). */
     async disconnect() {
       log('disconnect: forgetting stored authorization')
-      await deps.store.removeItem(STORE_KEY)
+      await deps.store.removeItem(KEY)
     },
 
     /**
@@ -418,15 +422,20 @@ export function createMwa(deps: MwaDeps) {
         try {
           const t0 = Date.now()
           const fresh = await deps.latestBlockhash()
-          for (const i of batch) {
+          // A transaction the server already co-signed (devnet demo: the treasury pays and mints) keeps its
+          // blockhash: changing it would void that signature.
+          const unsigned = batch.filter((i) => isUnsigned(wires[i]!))
+          for (const i of unsigned) {
             wires[i] = withBlockhash(wires[i]!, fresh.blockhash)
             payloads[i] = fromUint8Array(wires[i]!)
           }
-          lastValidBlockHeight = Math.max(lastValidBlockHeight ?? 0, fresh.lastValidBlockHeight)
+          if (unsigned.length) lastValidBlockHeight = Math.max(lastValidBlockHeight ?? 0, fresh.lastValidBlockHeight)
           if (fresh.slot !== undefined) minContextSlot = fresh.slot
           log(
-            `fresh blockhash ${fresh.blockhash} (valid to block ${fresh.lastValidBlockHeight}, ~31 s) ` +
-              `written into ${batch.length} tx in ${Date.now() - t0} ms`,
+            unsigned.length
+              ? `fresh blockhash ${fresh.blockhash} (valid to block ${fresh.lastValidBlockHeight}) ` +
+                  `written into ${unsigned.length} tx in ${Date.now() - t0} ms`
+              : `${batch.length} tx already co-signed: keeping the server's blockhash (slot ${fresh.slot})`,
           )
         } catch (e) {
           fail('fresh blockhash (keeping the server one)', e)
@@ -505,7 +514,10 @@ export function createMwa(deps: MwaDeps) {
           if (signed.length !== batch.length) {
             throw new Error(`wallet returned ${signed.length} signed transactions for ${batch.length}`)
           }
-          batch.forEach((i, k) => signedForRpc.push({ index: i, wire: toUint8Array(signed[k]!) }))
+          // Keep signatures already on the transaction (the devnet demo's treasury) if the wallet dropped them.
+          batch.forEach((i, k) =>
+            signedForRpc.push({ index: i, wire: mergeSignatures(wires[i]!, toUint8Array(signed[k]!), stored.address) }),
+          )
           log('signTransactions OK')
         }
         return stored

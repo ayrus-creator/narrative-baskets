@@ -69,6 +69,27 @@ export const config = {
     maxConcurrency: 4,
     maxRetries: 3,
   },
+  /**
+   * Devnet demo mode (POST /demo/*): play-money USDC and mock coins on devnet, priced from the real
+   * mainnet selection and Jupiter quotes. Enabled when DEVNET_TREASURY_SECRET is set.
+   */
+  demo: {
+    /** Override with DEVNET_RPC_URL. */
+    rpcUrl: "https://api.devnet.solana.com",
+    faucetUsdc: 10,
+    /** No faucet once the wallet holds this much demo USDC. */
+    faucetMaxBalanceUsdc: 50,
+    /** Faucet drips per wallet and per client IP, per hour. */
+    faucetPerWalletPerHour: 3,
+    faucetPerIpPerHour: 10,
+    buildsPerIpPerMinute: 20,
+    /** Below this the treasury can't pay rent and fees: the demo endpoints answer 503. */
+    minTreasuryLamports: 50_000_000,
+    /** How long to wait for a server-sent devnet transaction to confirm. */
+    confirmTimeoutMs: 45_000,
+    usdc: { symbol: "USDC", name: "USD Coin (demo)", decimals: 6 },
+  },
+
   /** Solana USDC mint, as reported by CoinGecko /coins/usd-coin platforms.solana. */
   usdcMint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
 

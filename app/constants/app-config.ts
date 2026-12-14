@@ -1,10 +1,12 @@
-import { createSolanaMainnet, SolanaCluster } from '@wallet-ui/react-native-kit'
+import { createSolanaDevnet, createSolanaMainnet, SolanaCluster } from '@wallet-ui/react-native-kit'
 import type { MwaIdentity } from '@/lib/mwa'
 
-/** Mainnet only: the baskets buy real tokens. */
+/** Two modes (components/mode-provider.tsx): Real buys real tokens on mainnet; Demo plays on devnet. */
 export class AppConfig {
-  /** Public RPC, no key. The app reads nothing from it directly; the wallet sends the transactions. */
+  /** Real mode. Public RPC, no key. The app reads nothing from it directly; the wallet sends the transactions. */
   static cluster: SolanaCluster = createSolanaMainnet({ url: 'https://api.mainnet-beta.solana.com' })
+  /** Demo mode (the default): MWA chain `solana:devnet`. */
+  static devnetCluster: SolanaCluster = createSolanaDevnet({ url: 'https://api.devnet.solana.com' })
   /**
    * The app identity the wallet shows when it asks to authorize (connect AND sign): the GitHub Pages site
    * (repo ayrus-creator/ayrus-creator.github.io). Wallets verify it through Android Digital Asset Links:
