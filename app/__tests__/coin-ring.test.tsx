@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render } from '@testing-library/react-native'
 import { Image as CachedImage } from 'expo-image'
 import { afterEach, describe, expect, it } from 'vitest'
-import { CoinFlight } from '@/components/celebrate'
+import { OrbitLaunch } from '@/components/celebrate'
 import { ChromeCoin } from '@/components/chrome-coin'
 import { CoinRing3D, RING_COINS, ringPose } from '@/components/coin-ring'
 import { knownLogo } from '@/lib/known-coins'
@@ -67,7 +67,7 @@ describe('CoinRing3D', () => {
   it('holds still while a celebration runs, and resumes after', async () => {
     setMotionOverride(true)
     expect(ringsHeld()).toBe(false)
-    const s = await render(<CoinFlight coins={[{ symbol: 'WIF' }]} label="1 coin is in your basket" />)
+    const s = await render(<OrbitLaunch id="x" name="X" moons={[{ symbol: 'WIF' }]} label="You’re in orbit" />)
     expect(ringsHeld()).toBe(true)
     await s.unmount()
     expect(ringsHeld()).toBe(false)

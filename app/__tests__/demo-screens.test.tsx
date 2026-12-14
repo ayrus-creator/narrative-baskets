@@ -228,8 +228,9 @@ describe('Demo buy', () => {
     await fireEvent.press(s.getByText('Preview'))
     await waitFor(() => expect(s.getByText('3.2 WIF for $2.50')).toBeTruthy())
     // The preview reveals the basket's coins as badges.
-    expect(s.getByText('Your basket')).toBeTruthy()
-    expect(s.getByLabelText('WIF unlocked')).toBeTruthy()
+    expect(s.getByText(/^Your (Meme )?orbit: \d moons?$/)).toBeTruthy()
+    await fireEvent(s.getByTestId('orbit-capture'), 'layout', { nativeEvent: { layout: { width: 360, height: 300 } } })
+    expect(s.getByLabelText('WIF in orbit')).toBeTruthy()
     expect(s.getByText(/Live Jupiter mainnet quote via Whirlpool/)).toBeTruthy()
     expect(s.getByText(/From the CoinGecko price/)).toBeTruthy()
     expect(calls.find((c) => c.path === '/demo/swap/build')!.body).toEqual({
@@ -241,8 +242,8 @@ describe('Demo buy', () => {
     await fireEvent.press(s.getByText('Buy for 5 demo USDC'))
     await waitFor(() => expect(s.getByText('Basket bought (devnet)')).toBeTruthy(), { timeout: 5000 })
     // The celebration: the coins land in the basket.
-    await fireEvent(s.getByTestId('coin-flight'), 'layout', { nativeEvent: { layout: { width: 360, height: 400 } } })
-    expect(s.getByText(/coins? (are|is) in your (Meme )?basket/)).toBeTruthy()
+    await fireEvent(s.getByTestId('orbit-launch'), 'layout', { nativeEvent: { layout: { width: 360, height: 400 } } })
+    expect(s.getByText(/^You’re in orbit: (Meme, )?\d moons?$/)).toBeTruthy()
     // Rebuilt before signing: the wallet got the SECOND build's transaction, alone.
     expect(calls.filter((c) => c.path === '/demo/swap/build')).toHaveLength(2)
     expect(wallet.signAndSendSerialized).toHaveBeenCalledTimes(1)

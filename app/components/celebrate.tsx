@@ -9,202 +9,300 @@ import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withDelay,
-  withRepeat,
   withSequence,
   withSpring,
   withTiming,
+  type SharedValue,
 } from 'react-native-reanimated'
-import Svg, {
-  Defs,
-  Ellipse,
-  G,
-  LinearGradient as SvgLinear,
-  Path,
-  Polygon,
-  RadialGradient,
-  Stop,
-} from 'react-native-svg'
-import { ChromeCoin, CoinStack, LockBadge } from '@/components/chrome-coin'
+import { CoinArt } from '@/components/chrome-coin'
+import { MoonCoin, OrbitFrame, OrbitMoon, PlanetAt, frameFor, phases } from '@/components/orbit'
 import { fonts, palette } from '@/components/theme'
 import { Glow, styles } from '@/components/ui'
-import { useMotion } from '@/lib/motion'
-import { useHoldRings } from '@/lib/ring-pause'
 import confetti from '@/assets/lottie/confetti.json'
+import { knownLogo } from '@/lib/known-coins'
+import { useMotion } from '@/lib/motion'
+import { bezier, lerp, orbitPoint, orbitPose, orbitZ, useOrbitClock, type Pt } from '@/lib/orbit'
+import { useHoldRings } from '@/lib/ring-pause'
 
-/** Celebrations: the preview's "achievement badge" reveal, and coins flying into (or out of) the basket. */
-
-export interface CelebrationCoin {
-  symbol: string
-  image?: string | null
-}
+/**
+ * The Orbit shows. A theme is a planet; its safe coins are moons. Capture (the preview): every coin drifts in,
+ * the safe ones are caught into orbit, the rest swing past and are flung away. Launch (bought): a USDC coin rises
+ * and splits into the moons. Leave orbit (cash out): the moons fall back together into a USDC coin. All use the
+ * coin ring's motion (lib/orbit). With reduce motion each shows its end state at once.
+ */
 
 const tick = () => void Haptics.selectionAsync().catch(() => undefined)
 const thud = () => void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined)
 
-const REVEAL_GAP_MS = 380
+/** How long one orbit takes in the shows (faster than the cards, slower than a spin). */
+const SHOW_TURN_MS = 16_000
+const CAPTURE_GAP_MS = 380
 
-/** "4 coins are in your AI basket" ("1 coin is in your basket" without a name). */
-export const basketLabel = (n: number, name?: string | null) =>
-  `${n} ${n === 1 ? 'coin is' : 'coins are'} in your ${name ? `${name} ` : ''}basket`
+/** "4 moons" / "1 moon". */
+export const moonCount = (n: number) => `${n} ${n === 1 ? 'moon' : 'moons'}`
+/** "Your AI orbit: 4 moons". */
+export const orbitLabel = (name: string | null | undefined, n: number) =>
+  `${name ? `Your ${name} orbit` : 'Your orbit'}: ${moonCount(n)}`
+/** The success line: "You're in orbit: AI, 4 moons". */
+export const launchLabel = (name: string | null | undefined, n: number) =>
+  `You’re in orbit: ${name ? `${name}, ` : ''}${moonCount(n)}`
 
-// --- Badge reveal ---
-
-/** Light rays behind an unlocked coin: 12 tapered rays, slowly turning. */
-function Rays({ size }: { size: number }) {
-  const turn = useSharedValue(0)
+/** The latest `fn`, for animation callbacks that must not restart their animation when it changes. */
+function useLatest<T>(fn: T) {
+  const ref = useRef(fn)
   useEffect(() => {
-    turn.set(withRepeat(withTiming(360, { duration: 16000, easing: Easing.linear }), -1))
-  }, [turn])
-  const style = useAnimatedStyle(() => ({ transform: [{ rotate: `${turn.value}deg` }] }))
-  const r = size / 2
-  return (
-    <Animated.View pointerEvents="none" style={[{ position: 'absolute', width: size, height: size }, style]}>
-      <Svg width={size} height={size}>
-        <Defs>
-          <RadialGradient id="ray" cx="50%" cy="50%" rx="50%" ry="50%">
-            <Stop offset="0.2" stopColor={palette.warm2} stopOpacity={0.9} />
-            <Stop offset="1" stopColor={palette.crimson} stopOpacity={0} />
-          </RadialGradient>
-        </Defs>
-        <G>
-          {Array.from({ length: 12 }, (_, i) => {
-            const a = (i / 12) * Math.PI * 2
-            const w = 0.09
-            const p = (ang: number, d: number) => `${r + Math.cos(ang) * d},${r + Math.sin(ang) * d}`
-            return <Polygon key={i} points={`${r},${r} ${p(a - w, r)} ${p(a + w, r)}`} fill="url(#ray)" />
-          })}
-        </G>
-      </Svg>
-    </Animated.View>
-  )
+    ref.current = fn
+  })
+  return ref
 }
 
-/** Eight sparks flying out and fading when a coin unlocks. */
-function Burst({ size, at }: { size: number; at: number }) {
-  const p = useSharedValue(0)
-  useEffect(() => {
-    p.set(withDelay(at, withTiming(1, { duration: 650, easing: Easing.out(Easing.quad) })))
-  }, [p, at])
+function useWidth() {
+  const [width, setWidth] = useState(0)
+  return [width, (e: LayoutChangeEvent) => setWidth(Math.round(e.nativeEvent.layout.width))] as const
+}
+
+/** Crimson confetti (Lottie), once. */
+export function Confetti() {
   return (
-    <View pointerEvents="none" style={{ position: 'absolute', width: size, height: size }}>
-      {Array.from({ length: 8 }, (_, i) => (
-        <Spark key={i} p={p} angle={(i / 8) * Math.PI * 2 + 0.3} size={size} />
-      ))}
+    <View pointerEvents="none" style={StyleSheet.absoluteFill} testID="confetti">
+      <LottieView source={confetti} autoPlay loop={false} style={{ flex: 1 }} resizeMode="cover" />
     </View>
   )
 }
 
-function Spark({ p, angle, size }: { p: { value: number }; angle: number; size: number }) {
+// --- Capture (preview) ---
+
+/** A safe coin drifting in from off-screen on a curve, slowing down, and locking into its orbit slot. */
+function CapturedMoon({
+  coin,
+  phase,
+  t,
+  frame,
+  from,
+  bend,
+  delay,
+  onLock,
+}: {
+  coin: MoonCoin
+  phase: number
+  t: SharedValue<number>
+  frame: OrbitFrame
+  from: Pt
+  bend: Pt
+  delay: number
+  onLock: () => void
+}) {
+  const p = useSharedValue(0)
+  const lock = useLatest(onLock)
+  useEffect(() => {
+    const locked = () => lock.current()
+    p.set(
+      withDelay(
+        delay,
+        withTiming(1, { duration: 1500, easing: Easing.out(Easing.cubic) }, (done) => {
+          if (done) runOnJS(locked)()
+        }),
+      ),
+    )
+  }, [p, delay, lock])
+  const { cx, cy, rx, ry, tilt, size } = frame
   const style = useAnimatedStyle(() => {
-    const d = (size * 0.25 + size * 0.3 * p.value) * (p.value > 0 ? 1 : 0)
+    const a = t.value + phase
+    const pose = orbitPose(a)
+    const e = p.value
+    const pos = bezier(from, bend, orbitPoint(a, rx, ry, tilt), e)
     return {
-      opacity: p.value > 0 && p.value < 1 ? 1 - p.value : 0,
-      transform: [{ translateX: Math.cos(angle) * d }, { translateY: Math.sin(angle) * d }],
+      zIndex: e > 0.97 ? orbitZ(a) : 95,
+      opacity: lerp(1, pose.opacity, e),
+      transform: [
+        { translateX: pos.x },
+        { translateY: pos.y },
+        { scale: lerp(1.05, pose.scale, e) },
+        { scaleX: lerp(1, pose.turn, e) },
+      ],
     }
   })
   return (
     <Animated.View
-      style={[
-        {
-          position: 'absolute',
-          left: size / 2 - 3,
-          top: size / 2 - 3,
-          width: 6,
-          height: 6,
-          borderRadius: 3,
-          backgroundColor: palette.warm2,
-        },
-        style,
-      ]}
-    />
+      style={[{ position: 'absolute', left: cx - size / 2, top: cy - size / 2 }, style]}
+      accessibilityLabel={`${coin.symbol} in orbit`}
+    >
+      <CoinArt symbol={coin.symbol} image={coin.image ?? knownLogo(coin.symbol)} size={size} />
+    </Animated.View>
   )
 }
 
-/** One badge: dark metal that turns to chrome at `at` ms, with rays, a pop and a burst. */
-function UnlockCoin({ coin, size, at, motion }: { coin: CelebrationCoin; size: number; at: number; motion: boolean }) {
-  const lit = useSharedValue(motion ? 0 : 1)
-  const pop = useSharedValue(1)
-  const [rays, setRays] = useState(!motion)
+/** A coin that couldn't hold orbit: swings past the planet, spinning, and is flung off with its reason fading. */
+function FlungCoin({
+  coin,
+  reason,
+  frame,
+  from,
+  bend,
+  to,
+  delay,
+}: {
+  coin: MoonCoin
+  reason: string
+  frame: OrbitFrame
+  from: Pt
+  bend: Pt
+  to: Pt
+  delay: number
+}) {
+  const q = useSharedValue(0)
   useEffect(() => {
-    if (!motion) return
-    lit.set(
-      withDelay(
-        at,
-        withTiming(1, { duration: 420 }, (done) => {
-          if (done) {
-            runOnJS(tick)()
-            runOnJS(setRays)(true)
-          }
-        }),
-      ),
-    )
-    pop.set(
-      withDelay(at, withSequence(withSpring(1.18, { damping: 6, stiffness: 260 }), withSpring(1, { damping: 12 }))),
-    )
-  }, [lit, pop, at, motion])
-  const chrome = useAnimatedStyle(() => ({ opacity: lit.value, transform: [{ scale: pop.value }] }))
-  const box = size * 1.9
+    // Slow while it passes the planet, fast as it's thrown out.
+    q.set(withDelay(delay, withTiming(1, { duration: 2600, easing: Easing.bezier(0.2, 0.7, 0.85, 0.3) })))
+  }, [q, delay])
+  const { cx, cy, size } = frame
+  const s = size * 0.8
+  const style = useAnimatedStyle(() => {
+    const pos = bezier(from, bend, to, q.value)
+    return {
+      opacity: q.value > 0 && q.value < 1 ? 1 : 0,
+      transform: [{ translateX: pos.x }, { translateY: pos.y }],
+    }
+  })
+  const spin = useAnimatedStyle(() => ({ transform: [{ rotate: `${q.value * 540}deg` }] }))
+  const tag = useAnimatedStyle(() => ({
+    opacity: q.value < 0.12 ? q.value / 0.12 : q.value > 0.62 ? Math.max(0, (1 - q.value) / 0.38) : 1,
+  }))
   return (
-    <View style={{ width: box, height: box, alignItems: 'center', justifyContent: 'center' }}>
-      {rays ? (
-        <Animated.View
-          entering={motion ? FadeIn.duration(500) : undefined}
-          style={{ position: 'absolute', opacity: 0.55 }}
-        >
-          <Rays size={box} />
-        </Animated.View>
-      ) : null}
-      <ChromeCoin symbol={coin.symbol} image={coin.image} size={size} finish="dark" />
-      <Animated.View style={[{ position: 'absolute' }, chrome]}>
-        <ChromeCoin symbol={coin.symbol} image={coin.image} size={size} delay={at} />
+    <Animated.View
+      pointerEvents="none"
+      style={[{ position: 'absolute', left: cx - s / 2, top: cy - s / 2, zIndex: 96, alignItems: 'center' }, style]}
+    >
+      <Animated.View style={spin}>
+        <CoinArt symbol={coin.symbol} image={coin.image ?? knownLogo(coin.symbol)} size={s} finish="dark" />
       </Animated.View>
-      {motion ? <Burst size={box} at={at + 200} /> : null}
-    </View>
+      <Animated.View
+        style={[
+          {
+            position: 'absolute',
+            top: s * 0.92,
+            width: 190,
+            backgroundColor: 'rgba(20,4,6,0.9)',
+            borderColor: 'rgba(255,107,129,0.45)',
+            borderWidth: 1,
+            borderRadius: 10,
+            paddingHorizontal: 8,
+            paddingVertical: 4,
+          },
+          tag,
+        ]}
+      >
+        <Text style={{ color: palette.crimsonInk, fontFamily: fonts.bodySemi, fontSize: 11 }} numberOfLines={2}>
+          {coin.symbol}: {reason}
+        </Text>
+      </Animated.View>
+    </Animated.View>
   )
 }
 
 /**
- * The preview as an "achievement" reveal: the basket's coins start dark and unlock into chrome one by one;
- * coins left out stay dark with a padlock and the reason.
+ * The preview: every coin of the theme drifts in. Safe coins curve in, slow and lock into a tilted orbit around
+ * the planet (a haptic tick each); coins that failed swing past and are flung off-screen with their reason. The
+ * full list of reasons stays readable underneath.
  */
-export function BadgeReveal({
-  coins,
-  locked = [],
-  size = 54,
+export function OrbitCapture({
+  id,
+  name,
+  moons,
+  rejected = [],
+  height = 300,
 }: {
-  coins: (CelebrationCoin & { caption?: string })[]
-  locked?: (CelebrationCoin & { reason: string })[]
-  size?: number
+  id: string
+  name: string
+  moons: (MoonCoin & { caption?: string })[]
+  rejected?: (MoonCoin & { reason: string })[]
+  height?: number
 }) {
   const motion = useMotion()
   useHoldRings(motion)
+  const [width, onLayout] = useWidth()
+  const t = useOrbitClock({ turnMs: SHOW_TURN_MS })
+  const frame = width > 0 ? frameFor(width, height, moons.length) : null
+  const ph = phases(moons.length)
+  const flung = rejected.slice(0, 6)
   return (
-    <View style={{ gap: 14 }}>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', rowGap: 4 }}>
-        {coins.map((c, i) => (
-          <View
-            key={`${c.symbol}${i}`}
-            style={{ alignItems: 'center', width: '33%' }}
-            accessibilityLabel={`${c.symbol} unlocked`}
-          >
-            <UnlockCoin coin={c} size={size} at={300 + i * REVEAL_GAP_MS} motion={motion} />
-            <Text style={[styles.h2, { fontSize: 15, marginTop: -size * 0.3 }]}>{c.symbol}</Text>
-            {c.caption ? <Text style={styles.muted}>{c.caption}</Text> : null}
-          </View>
-        ))}
+    <View style={{ gap: 12 }}>
+      <View
+        testID="orbit-capture"
+        onLayout={onLayout}
+        style={{ height, overflow: 'hidden', marginHorizontal: -8 }}
+        accessibilityLabel={`${orbitLabel(name, moons.length)}. ${rejected.length} couldn't hold orbit.`}
+      >
+        <Glow opacity={0.6} />
+        {frame ? (
+          <>
+            <PlanetAt frame={frame} id={id} name={name} />
+            {moons.map((m, i) => {
+              const side = i % 2 ? 1 : -1
+              return motion ? (
+                <CapturedMoon
+                  key={`${m.symbol}${i}`}
+                  coin={m}
+                  phase={ph[i]!}
+                  t={t}
+                  frame={frame}
+                  from={{ x: side * (width / 2 + frame.size), y: -height * 0.32 + ((i * 47) % 90) }}
+                  bend={{ x: side * frame.rx * 0.15, y: side * frame.ry * 3 }}
+                  delay={250 + i * CAPTURE_GAP_MS}
+                  onLock={tick}
+                />
+              ) : (
+                <OrbitMoon
+                  key={`${m.symbol}${i}`}
+                  coin={m}
+                  phase={ph[i]!}
+                  t={t}
+                  frame={frame}
+                  shine={false}
+                  label={`${m.symbol} in orbit`}
+                />
+              )
+            })}
+            {motion
+              ? flung.map((r, j) => {
+                  const side = j % 2 ? 1 : -1
+                  const lift = frame.ry + frame.size * 0.9
+                  return (
+                    <FlungCoin
+                      key={`${r.symbol}${j}`}
+                      coin={r}
+                      reason={r.reason}
+                      frame={frame}
+                      from={{ x: -side * (width / 2 + frame.size), y: side * height * 0.3 }}
+                      bend={{ x: 0, y: -side * lift }}
+                      to={{ x: side * (width / 2 + frame.size * 2), y: -side * height * 0.55 }}
+                      delay={250 + moons.length * CAPTURE_GAP_MS + j * 650}
+                    />
+                  )
+                })
+              : null}
+          </>
+        ) : null}
       </View>
-      {locked.length ? (
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 10 }}>
+        {moons.map((m, i) =>
+          m.caption ? (
+            <Text key={`${m.symbol}${i}`} style={[styles.muted, { color: palette.text }]}>
+              {m.symbol} <Text style={styles.muted}>{m.caption}</Text>
+            </Text>
+          ) : null,
+        )}
+      </View>
+      {rejected.length ? (
         <View style={{ gap: 10 }}>
-          {locked.map((c, i) => (
+          <Text style={[styles.label, { color: palette.text2 }]}>COULDN’T HOLD ORBIT</Text>
+          {rejected.map((c, i) => (
             <View
               key={`${c.symbol}${i}`}
               style={[styles.row, { flexWrap: 'nowrap', opacity: 0.85 }]}
-              accessibilityLabel={`${c.symbol} locked: ${c.reason}`}
+              accessibilityLabel={`${c.symbol} couldn't hold orbit: ${c.reason}`}
             >
-              <View>
-                <ChromeCoin symbol={c.symbol} image={c.image} size={34} finish="dark" />
-                <LockBadge size={15} />
-              </View>
+              <CoinArt symbol={c.symbol} image={c.image ?? knownLogo(c.symbol)} size={34} finish="dark" />
               <View style={{ flexShrink: 1 }}>
                 <Text style={[styles.body, { color: palette.text2, fontFamily: fonts.bodySemi }]}>{c.symbol}</Text>
                 <Text style={styles.muted}>{c.reason}</Text>
@@ -217,243 +315,236 @@ export function BadgeReveal({
   )
 }
 
-// --- Basket, flights, confetti ---
+// --- Launch (bought) and Leave orbit (cash out) ---
 
-/** The glossy crimson basket with a chrome rim. `part`: the inside (drawn behind coins) or the body (in front). */
-function BasketArt({ width, part }: { width: number; part: 'back' | 'front' }) {
-  const h = width * 0.72
-  const rimY = width * 0.16
-  const rx = width * 0.48
-  const ry = width * 0.12
-  const cx = width / 2
-  if (part === 'back') {
-    return (
-      <Svg width={width} height={h}>
-        <Ellipse cx={cx} cy={rimY} rx={rx} ry={ry} fill="#1A0306" />
-      </Svg>
-    )
-  }
-  const body = `M ${cx - rx} ${rimY} L ${cx - rx * 0.74} ${h - 4} Q ${cx} ${h + 8} ${cx + rx * 0.74} ${h - 4} L ${cx + rx} ${rimY} Q ${cx} ${rimY + ry * 2.2} ${cx - rx} ${rimY} Z`
-  return (
-    <Svg width={width} height={h + 10}>
-      <Defs>
-        <SvgLinear id="bBody" x1="0" y1="0" x2="1" y2="1">
-          <Stop offset="0" stopColor={palette.crimson2} />
-          <Stop offset="0.5" stopColor={palette.crimson} />
-          <Stop offset="1" stopColor={palette.wine} />
-        </SvgLinear>
-        <SvgLinear id="bRim" x1="0" y1="0" x2="1" y2="0">
-          <Stop offset="0" stopColor="#5D6067" />
-          <Stop offset="0.3" stopColor="#FFFFFF" />
-          <Stop offset="0.7" stopColor="#A5A9B0" />
-          <Stop offset="1" stopColor="#3A3C41" />
-        </SvgLinear>
-        <SvgLinear id="bGloss" x1="0" y1="0" x2="0" y2="1">
-          <Stop offset="0" stopColor="#FFFFFF" stopOpacity={0.35} />
-          <Stop offset="1" stopColor="#FFFFFF" stopOpacity={0} />
-        </SvgLinear>
-      </Defs>
-      <Path d={body} fill="url(#bBody)" />
-      {/* Weave */}
-      {[0.25, 0.42, 0.59, 0.76].map((f) => (
-        <Path
-          key={f}
-          d={`M ${cx - rx * (1 - f * 0.3)} ${rimY + (h - rimY) * f} Q ${cx} ${rimY + (h - rimY) * f + ry * 1.4} ${cx + rx * (1 - f * 0.3)} ${rimY + (h - rimY) * f}`}
-          stroke="#000"
-          strokeOpacity={0.22}
-          strokeWidth={1.5}
-          fill="none"
-        />
-      ))}
-      <Path
-        d={`M ${cx - rx * 0.8} ${rimY + ry * 1.2} Q ${cx - rx * 0.6} ${h * 0.6} ${cx - rx * 0.55} ${h - 10}`}
-        stroke="url(#bGloss)"
-        strokeWidth={6}
-        fill="none"
-        strokeLinecap="round"
-      />
-      <Path
-        d={`M ${cx - rx} ${rimY} Q ${cx} ${rimY + ry * 2.2} ${cx + rx} ${rimY}`}
-        stroke="url(#bRim)"
-        strokeWidth={5}
-        fill="none"
-      />
-    </Svg>
-  )
-}
-
-/** One coin flying along an arc from (x0, y0) to (x1, y1), shrinking into the target. */
-function FlyingCoin({
+/** A moon splitting off the USDC coin and settling into its orbit. */
+function LaunchedMoon({
   coin,
+  phase,
+  t,
+  frame,
   from,
-  to,
   delay,
-  size,
-  onArrive,
+  onSettle,
 }: {
-  coin: CelebrationCoin
-  from: { x: number; y: number }
-  to: { x: number; y: number }
+  coin: MoonCoin
+  phase: number
+  t: SharedValue<number>
+  frame: OrbitFrame
+  from: Pt
   delay: number
-  size: number
-  onArrive: () => void
+  onSettle: () => void
 }) {
   const p = useSharedValue(0)
-  // Fly once: the latest onArrive via a ref, so re-renders (each landing) don't restart the flight.
-  const arriveRef = useRef(onArrive)
+  const settle = useLatest(onSettle)
   useEffect(() => {
-    arriveRef.current = onArrive
-  })
-  useEffect(() => {
-    const landed = () => arriveRef.current()
+    const settled = () => settle.current()
     p.set(
       withDelay(
         delay,
-        withTiming(1, { duration: 760, easing: Easing.inOut(Easing.quad) }, (done) => {
-          if (done) runOnJS(landed)()
+        withTiming(1, { duration: 1100, easing: Easing.out(Easing.cubic) }, (done) => {
+          if (done) runOnJS(settled)()
         }),
       ),
     )
-  }, [p, delay])
+  }, [p, delay, settle])
+  const { cx, cy, rx, ry, tilt, size } = frame
   const style = useAnimatedStyle(() => {
-    const x = from.x + (to.x - from.x) * p.value
-    const y = from.y + (to.y - from.y) * p.value - 110 * Math.sin(Math.PI * p.value)
+    const a = t.value + phase
+    const pose = orbitPose(a)
+    const target = orbitPoint(a, rx, ry, tilt)
+    const e = p.value
+    const pos = bezier(from, { x: target.x * 1.5, y: from.y - ry * 2.5 }, target, e)
     return {
-      opacity: p.value > 0.96 ? (1 - p.value) * 25 : 1,
+      zIndex: e > 0.97 ? orbitZ(a) : 95,
+      opacity: e > 0 ? lerp(1, pose.opacity, e) : 0,
       transform: [
-        { translateX: x - size / 2 },
-        { translateY: y - size / 2 },
-        { scale: 1 - 0.4 * p.value },
-        { rotate: `${p.value * 300}deg` },
+        { translateX: pos.x },
+        { translateY: pos.y },
+        { scale: lerp(0.45, pose.scale, e) },
+        { scaleX: lerp(1, pose.turn, e) },
       ],
     }
   })
   return (
-    <Animated.View style={[{ position: 'absolute', left: 0, top: 0 }, style]}>
-      <ChromeCoin symbol={coin.symbol} image={coin.image} size={size} shine={false} />
+    <Animated.View style={[{ position: 'absolute', left: cx - size / 2, top: cy - size / 2 }, style]}>
+      <CoinArt symbol={coin.symbol} image={coin.image ?? knownLogo(coin.symbol)} size={size} />
     </Animated.View>
   )
 }
 
-/** Crimson confetti (Lottie), once. */
-export function Confetti() {
+/** A moon breaking orbit and falling into the USDC coin. */
+function LeavingMoon({
+  coin,
+  phase,
+  t,
+  frame,
+  to,
+  delay,
+  onMerge,
+}: {
+  coin: MoonCoin
+  phase: number
+  t: SharedValue<number>
+  frame: OrbitFrame
+  to: Pt
+  delay: number
+  onMerge: () => void
+}) {
+  const q = useSharedValue(0)
+  const merge = useLatest(onMerge)
+  useEffect(() => {
+    const merged = () => merge.current()
+    q.set(
+      withDelay(
+        delay,
+        withTiming(1, { duration: 850, easing: Easing.in(Easing.cubic) }, (done) => {
+          if (done) runOnJS(merged)()
+        }),
+      ),
+    )
+  }, [q, delay, merge])
+  const { cx, cy, rx, ry, tilt, size } = frame
+  const style = useAnimatedStyle(() => {
+    const a = t.value + phase
+    const pose = orbitPose(a)
+    const start = orbitPoint(a, rx, ry, tilt)
+    const e = q.value
+    const pos = bezier(start, { x: start.x * 0.4, y: start.y - ry * 2 }, to, e)
+    return {
+      zIndex: e > 0.02 ? 95 : orbitZ(a),
+      opacity: e >= 1 ? 0 : lerp(pose.opacity, 1, e),
+      transform: [
+        { translateX: pos.x },
+        { translateY: pos.y },
+        { scale: lerp(pose.scale, 0.4, e) },
+        { scaleX: lerp(pose.turn, 1, e) },
+      ],
+    }
+  })
   return (
-    <View pointerEvents="none" style={StyleSheet.absoluteFill} testID="confetti">
-      <LottieView source={confetti} autoPlay loop={false} style={{ flex: 1 }} resizeMode="cover" />
-    </View>
+    <Animated.View style={[{ position: 'absolute', left: cx - size / 2, top: cy - size / 2 }, style]}>
+      <CoinArt symbol={coin.symbol} image={coin.image ?? knownLogo(coin.symbol)} size={size} />
+    </Animated.View>
   )
 }
 
 /**
- * "Coins into your basket": the coins fly in arcs and drop into the basket with a haptic tick each, the basket
- * bounces, then confetti and `label`. `direction="out"` is the cash out: the coins fly out of the basket into
- * a USDC coin. With reduce motion it shows the end state at once.
+ * "Launch": a USDC coin rises from the bottom and splits into the moons, which settle into orbit around the
+ * theme's planet (a tick each) and keep circling; then confetti and `label`. `direction="out"` is "Leave orbit":
+ * the moons break orbit one by one and merge back into a USDC coin.
  */
-export function CoinFlight({
-  coins,
+export function OrbitLaunch({
+  id,
+  name,
+  moons,
   label,
   direction = 'in',
+  height = 340,
 }: {
-  coins: CelebrationCoin[]
+  id: string
+  name: string
+  moons: MoonCoin[]
   label: string
   direction?: 'in' | 'out'
+  height?: number
 }) {
   const motion = useMotion()
   useHoldRings(motion)
-  const [width, setWidth] = useState(0)
-  const [landed, setLanded] = useState(motion ? 0 : coins.length)
+  const [width, onLayout] = useWidth()
+  const t = useOrbitClock({ turnMs: SHOW_TURN_MS })
+  const n = moons.length
+  const [moved, setMoved] = useState(motion ? 0 : n)
+  const done = moved >= n
+  // The USDC coin: rises in and splits (launch), or fills up as the moons merge (leave).
+  const rise = useSharedValue(motion && direction === 'in' ? 0 : 1)
+  const split = useSharedValue(motion || direction === 'out' ? 0 : 1)
   const bounce = useSharedValue(1)
-  const done = landed >= coins.length
-  const H = 340
-  const basketW = Math.min(220, width * 0.62)
-  const basketTop = H - basketW * 0.72 - 24
-  const mouth = { x: width / 2, y: basketTop + basketW * 0.16 }
-  const top = (i: number) => ({ x: (width / (coins.length + 1)) * (i + 1), y: 46 })
-  const usdc = { x: width / 2, y: 58 }
+  useEffect(() => {
+    if (!motion || direction !== 'in') return
+    rise.set(withTiming(1, { duration: 700, easing: Easing.out(Easing.cubic) }))
+    split.set(withDelay(750, withTiming(1, { duration: 500 })))
+  }, [motion, direction, rise, split])
 
-  const arrive = () => {
+  const step = () => {
     tick()
-    bounce.set(
-      withSequence(
-        withTiming(direction === 'in' ? 0.93 : 1.12, { duration: 90 }),
-        withSpring(1, { damping: 5, stiffness: 240 }),
-      ),
-    )
-    setLanded((n) => {
-      if (n + 1 === coins.length) thud()
-      return n + 1
+    if (direction === 'out') {
+      bounce.set(withSequence(withTiming(1.14, { duration: 90 }), withSpring(1, { damping: 5, stiffness: 240 })))
+    }
+    setMoved((k) => {
+      if (k + 1 === n) thud()
+      return k + 1
     })
   }
-  const bounceStyle = useAnimatedStyle(() => ({ transform: [{ scale: bounce.value }] }))
-  const onLayout = (e: LayoutChangeEvent) => setWidth(Math.round(e.nativeEvent.layout.width))
+
+  const boxH = height - 50
+  const frame = width > 0 ? frameFor(width, boxH, n) : null
+  const ph = phases(n)
+  const usdcSize = frame ? frame.size * 1.15 : 60
+  const usdcAt: Pt = { x: 0, y: boxH * 0.36 }
+  const filled = direction === 'out' ? (n ? moved / n : 1) : 1
+  const usdcStyle = useAnimatedStyle(() => {
+    const y = lerp(boxH / 2 + usdcSize, usdcAt.y, rise.value)
+    return {
+      opacity: direction === 'in' ? 1 - split.value : 0.3 + 0.7 * filled,
+      transform: [{ translateY: y }, { scale: direction === 'in' ? 1 - 0.85 * split.value : bounce.value }],
+    }
+  })
 
   return (
     <View
-      testID="coin-flight"
-      style={{ height: H + 60 }}
+      testID="orbit-launch"
       onLayout={onLayout}
+      style={{ height, overflow: 'hidden' }}
       accessibilityLiveRegion="polite"
       accessibilityLabel={done ? label : undefined}
     >
-      <Glow opacity={0.6} style={{ top: H * 0.3 }} />
-      {width > 0 ? (
+      <Glow opacity={0.6} style={{ bottom: 50 }} />
+      {frame ? (
         <>
-          {direction === 'in' ? (
-            <>
-              <Animated.View
-                style={[{ position: 'absolute', left: (width - basketW) / 2, top: basketTop }, bounceStyle]}
-              >
-                <BasketArt width={basketW} part="back" />
-              </Animated.View>
-              {motion ? (
-                coins.map((c, i) => (
-                  <FlyingCoin
-                    key={i}
-                    coin={c}
-                    from={top(i)}
-                    to={mouth}
-                    delay={350 + i * 320}
-                    size={46}
-                    onArrive={arrive}
-                  />
-                ))
-              ) : (
-                <View style={{ position: 'absolute', left: 0, right: 0, top: basketTop - 40, alignItems: 'center' }}>
-                  <CoinStack coins={coins} size={44} max={6} />
-                </View>
-              )}
-              <Animated.View
-                style={[{ position: 'absolute', left: (width - basketW) / 2, top: basketTop }, bounceStyle]}
-              >
-                <BasketArt width={basketW} part="front" />
-              </Animated.View>
-            </>
-          ) : (
-            <>
-              <Animated.View style={[{ position: 'absolute', left: width / 2 - 42, top: usdc.y - 42 }, bounceStyle]}>
-                <ChromeCoin symbol="USDC" size={84} spin={done} />
-              </Animated.View>
-              <View style={{ position: 'absolute', left: (width - basketW) / 2, top: basketTop }}>
-                <BasketArt width={basketW} part="back" />
-              </View>
-              {motion
-                ? coins.map((c, i) => (
-                    <FlyingCoin
-                      key={i}
-                      coin={c}
-                      from={mouth}
-                      to={usdc}
-                      delay={350 + i * 320}
-                      size={46}
-                      onArrive={arrive}
-                    />
-                  ))
-                : null}
-              <View style={{ position: 'absolute', left: (width - basketW) / 2, top: basketTop }}>
-                <BasketArt width={basketW} part="front" />
-              </View>
-            </>
-          )}
+          <PlanetAt frame={frame} id={id} name={name} />
+          {moons.map((m, i) => {
+            const key = `${m.symbol}${i}`
+            if (!motion) {
+              return direction === 'in' ? (
+                <OrbitMoon key={key} coin={m} phase={ph[i]!} t={t} frame={frame} shine={false} />
+              ) : null
+            }
+            return direction === 'in' ? (
+              <LaunchedMoon
+                key={key}
+                coin={m}
+                phase={ph[i]!}
+                t={t}
+                frame={frame}
+                from={usdcAt}
+                delay={800 + i * 170}
+                onSettle={step}
+              />
+            ) : (
+              <LeavingMoon
+                key={key}
+                coin={m}
+                phase={ph[i]!}
+                t={t}
+                frame={frame}
+                to={usdcAt}
+                delay={500 + i * 480}
+                onMerge={step}
+              />
+            )
+          })}
+          {direction === 'out' || motion ? (
+            <Animated.View
+              accessibilityLabel={direction === 'out' ? 'USDC coin' : undefined}
+              style={[
+                { position: 'absolute', left: frame.cx - usdcSize / 2, top: frame.cy - usdcSize / 2, zIndex: 97 },
+                usdcStyle,
+              ]}
+            >
+              <CoinArt symbol="USDC" image={knownLogo('USDC')} size={usdcSize} />
+            </Animated.View>
+          ) : null}
         </>
       ) : null}
       {done ? (
@@ -467,7 +558,7 @@ export function CoinFlight({
           {label}
         </Animated.Text>
       ) : null}
-      {done && motion ? <Confetti /> : null}
+      {done && motion && direction === 'in' ? <Confetti /> : null}
     </View>
   )
 }

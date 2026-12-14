@@ -2,13 +2,14 @@ import * as Haptics from 'expo-haptics'
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react-native'
 import { Animated, Text } from 'react-native'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { BadgeReveal, basketLabel, CoinFlight } from '@/components/celebrate'
+import { OrbitCapture, OrbitLaunch, launchLabel, orbitLabel } from '@/components/celebrate'
+import { OrbitSystem } from '@/components/orbit'
+import { planetIcon } from '@/components/planet'
 import { CountUp, Stagger } from '@/components/motion'
 import { setMotionOverride } from '@/lib/motion-flag'
 import { vaultInterpolator, vaultSpec } from '@/lib/transitions'
 
 const COINS = [{ symbol: 'WIF' }, { symbol: 'BONK' }, { symbol: 'POPCAT' }, { symbol: 'MEW' }]
-const layout = { nativeEvent: { layout: { width: 360, height: 400, x: 0, y: 0 } } }
 
 beforeEach(() => setMotionOverride(true))
 afterEach(async () => {
@@ -17,54 +18,103 @@ afterEach(async () => {
   vi.clearAllMocks()
 })
 
-describe('coins into the basket', () => {
-  it('flies every coin in with a haptic tick each, a thud at the end, then confetti and the label', async () => {
-    const s = await render(<CoinFlight coins={COINS} label="4 coins are in your AI basket" />)
-    await fireEvent(s.getByTestId('coin-flight'), 'layout', layout)
-    await waitFor(() => expect(s.getByText('4 coins are in your AI basket')).toBeTruthy())
+const layout = (h = 400) => ({ nativeEvent: { layout: { width: 360, height: h, x: 0, y: 0 } } })
+
+describe('Launch: into orbit', () => {
+  it('a USDC coin splits into the moons; a tick per moon, a thud, confetti, "You’re in orbit"', async () => {
+    const s = await render(
+      <OrbitLaunch id="artificial-intelligence" name="AI" moons={COINS} label={launchLabel('AI', 4)} />,
+    )
+    await fireEvent(s.getByTestId('orbit-launch'), 'layout', layout())
+    await waitFor(() => expect(s.getByText('You’re in orbit: AI, 4 moons')).toBeTruthy())
     expect(Haptics.selectionAsync).toHaveBeenCalledTimes(4)
     expect(Haptics.impactAsync).toHaveBeenCalledWith(Haptics.ImpactFeedbackStyle.Medium)
     expect(s.getByTestId('confetti')).toBeTruthy()
-    expect(s.getAllByLabelText(/^(WIF|BONK|POPCAT|MEW) coin$/)).toHaveLength(4)
+    expect(s.getByLabelText('AI planet')).toBeTruthy()
   })
 
-  it('cash out: the coins fly out into a USDC coin', async () => {
-    const s = await render(<CoinFlight direction="out" coins={COINS.slice(0, 2)} label="5.00 demo USDC" />)
-    await fireEvent(s.getByTestId('coin-flight'), 'layout', layout)
-    await waitFor(() => expect(s.getByText('5.00 demo USDC')).toBeTruthy())
+  it('Leave orbit: the moons merge back into a USDC coin, a tick each, no confetti', async () => {
+    const s = await render(
+      <OrbitLaunch
+        direction="out"
+        id="meme-token"
+        name="Meme"
+        moons={COINS.slice(0, 2)}
+        label="Left orbit: 5.00 demo USDC"
+      />,
+    )
+    await fireEvent(s.getByTestId('orbit-launch'), 'layout', layout())
+    await waitFor(() => expect(s.getByText('Left orbit: 5.00 demo USDC')).toBeTruthy())
     expect(s.getByLabelText('USDC coin')).toBeTruthy()
     expect(Haptics.selectionAsync).toHaveBeenCalledTimes(2)
+    expect(s.queryByTestId('confetti')).toBeNull()
   })
 
-  it('reduce motion: the end state at once, no flights, ticks or confetti', async () => {
+  it('reduce motion: the moons already in orbit, the label at once, no ticks or confetti', async () => {
     setMotionOverride(false)
-    const s = await render(<CoinFlight coins={COINS} label="4 coins are in your AI basket" />)
-    await fireEvent(s.getByTestId('coin-flight'), 'layout', layout)
-    expect(s.getByText('4 coins are in your AI basket')).toBeTruthy()
-    expect(s.getByLabelText('Coins: WIF, BONK, POPCAT, MEW')).toBeTruthy()
+    const s = await render(<OrbitLaunch id="ai" name="AI" moons={COINS} label={launchLabel('AI', 4)} />)
+    await fireEvent(s.getByTestId('orbit-launch'), 'layout', layout())
+    expect(s.getByText('You’re in orbit: AI, 4 moons')).toBeTruthy()
     expect(Haptics.selectionAsync).not.toHaveBeenCalled()
     expect(s.queryByTestId('confetti')).toBeNull()
   })
 })
 
-it('labels the basket in plain English', () => {
-  expect(basketLabel(4, 'AI')).toBe('4 coins are in your AI basket')
-  expect(basketLabel(1)).toBe('1 coin is in your basket')
+it('Orbit words', () => {
+  expect(orbitLabel('AI', 4)).toBe('Your AI orbit: 4 moons')
+  expect(orbitLabel(null, 1)).toBe('Your orbit: 1 moon')
+  expect(launchLabel('AI', 4)).toBe('You’re in orbit: AI, 4 moons')
 })
 
-describe('badge reveal', () => {
-  it('unlocks each coin with a tick, and shows coins left out locked with their reason', async () => {
+describe('Capture (preview)', () => {
+  it('safe coins are caught into orbit with a tick each; the rest are flung off with their reason', async () => {
     const s = await render(
-      <BadgeReveal
-        coins={COINS.map((c) => ({ ...c, caption: '25%' }))}
-        locked={[{ symbol: 'TRUMP', reason: 'Many coins are still locked.' }]}
+      <OrbitCapture
+        id="meme-token"
+        name="Meme"
+        moons={COINS.map((c) => ({ ...c, caption: '25%' }))}
+        rejected={[{ symbol: 'TRUMP', reason: 'Many coins are still locked.' }]}
       />,
     )
-    expect(s.getAllByLabelText(/ unlocked$/)).toHaveLength(4)
-    expect(s.getAllByText('25%')).toHaveLength(4)
-    expect(s.getByLabelText('TRUMP locked: Many coins are still locked.')).toBeTruthy()
-    expect(s.getByLabelText('Locked')).toBeTruthy()
+    await fireEvent(s.getByTestId('orbit-capture'), 'layout', layout(300))
     await waitFor(() => expect(Haptics.selectionAsync).toHaveBeenCalledTimes(4))
+    expect(s.getAllByLabelText(/ in orbit$/)).toHaveLength(4)
+    expect(s.getAllByText('25%')).toHaveLength(4)
+    // The flung coin's tag, and the readable list.
+    expect(s.getByText('TRUMP: Many coins are still locked.')).toBeTruthy()
+    expect(s.getByText('COULDN’T HOLD ORBIT')).toBeTruthy()
+    expect(s.getByLabelText("TRUMP couldn't hold orbit: Many coins are still locked.")).toBeTruthy()
+    expect(s.getByLabelText('Meme planet')).toBeTruthy()
+  })
+
+  it('reduce motion: the moons in orbit and the reasons as a list, nothing flies', async () => {
+    setMotionOverride(false)
+    const s = await render(
+      <OrbitCapture id="x" name="X" moons={COINS} rejected={[{ symbol: 'TRUMP', reason: 'Locked.' }]} />,
+    )
+    await fireEvent(s.getByTestId('orbit-capture'), 'layout', layout(300))
+    expect(s.queryByText('TRUMP: Locked.')).toBeNull()
+    expect(s.getByLabelText("TRUMP couldn't hold orbit: Locked.")).toBeTruthy()
+    expect(Haptics.selectionAsync).not.toHaveBeenCalled()
+  })
+})
+
+describe('planets', () => {
+  it('picks the theme icon, or falls back to the first letter', () => {
+    expect(planetIcon('artificial-intelligence', 'Artificial Intelligence (AI)')).toBe('chip')
+    expect(planetIcon('ai-agents', 'AI Agents')).toBe('chip')
+    expect(planetIcon('meme-token', 'Meme')).toBe('frog')
+    expect(planetIcon('dog-themed-coins', 'Dog-Themed')).toBe('dog')
+    expect(planetIcon('cat-themed-coins', 'Cat-Themed')).toBe('cat')
+    expect(planetIcon('gaming', 'Gaming (GameFi)')).toBe('gamepad')
+    expect(planetIcon('depin', 'DePIN')).toBe('antenna')
+    expect(planetIcon('real-world-assets-rwa', 'Real World Assets (RWA)')).toBe('building')
+    expect(planetIcon('zk', 'Zero Knowledge (ZK)')).toBeNull()
+  })
+
+  it('a small system: the planet with its moons, labelled for screen readers', async () => {
+    const s = await render(<OrbitSystem id="meme-token" name="Meme" moons={COINS} height={110} />)
+    expect(s.getByLabelText('Meme: 4 moons, WIF, BONK, POPCAT, MEW')).toBeTruthy()
   })
 })
 

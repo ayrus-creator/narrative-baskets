@@ -16,7 +16,8 @@ import {
   styles,
 } from '@/components/ui'
 import { BasketVsSolCard } from '@/components/charts'
-import { ChromeCoin, CoinStack } from '@/components/chrome-coin'
+import { ChromeCoin } from '@/components/chrome-coin'
+import { OrbitSystem } from '@/components/orbit'
 import { Stagger } from '@/components/motion'
 import { DemoBanner } from '@/components/demo'
 import { ErrorBox } from '@/components/error-box'
@@ -51,7 +52,15 @@ export default function BasketScreen() {
           <>
             <Card>
               <Glow opacity={0.5} style={{ left: 80, top: -60, right: -60, bottom: 40 }} />
-              <CoinStack coins={q.data.tokens} size={44} max={6} />
+              <OrbitSystem
+                id={q.data.category.id}
+                name={q.data.category.name}
+                moons={q.data.tokens}
+                height={180}
+                max={10}
+                turnMs={30_000}
+                shine
+              />
               <Text style={[styles.title, { fontSize: 28 }]}>{q.data.category.name}</Text>
               <Trend heat={q.data.heat} />
               {q.data.riskometer ? (

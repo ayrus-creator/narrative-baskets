@@ -3,7 +3,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { Linking, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
 import { BalanceCard } from '@/components/balance-card'
 import { BasketSparkline } from '@/components/charts'
-import { CoinStack } from '@/components/chrome-coin'
+import { OrbitSystem } from '@/components/orbit'
 import { Stagger } from '@/components/motion'
 import { fonts } from '@/components/theme'
 import { DemoBanner, DemoFeesNote, FaucetButton, TryInstantly } from '@/components/demo'
@@ -181,7 +181,7 @@ function PurchaseCard({
           </Muted>
           <PnL usd={v.pnlUsd} pct={v.pnlPct} />
         </View>
-        <CoinStack coins={p.coins} size={30} max={6} />
+        <OrbitSystem id={p.categoryId} name={p.categoryName} moons={p.coins} height={110} turnMs={40_000} />
         <BasketSparkline categoryId={p.categoryId} />
         {v.coins.map((c) => (
           <View key={c.mainnetMint} style={styles.between}>

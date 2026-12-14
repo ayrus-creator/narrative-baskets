@@ -1,7 +1,8 @@
 import { router } from 'expo-router'
 import { Text, View } from 'react-native'
 import { BasketSparkline } from '@/components/charts'
-import { CoinStack } from '@/components/chrome-coin'
+import { moonCount } from '@/components/celebrate'
+import { OrbitSystem } from '@/components/orbit'
 import { fonts } from '@/components/theme'
 import { Bullets, Card, Label, Muted, RiskPill, Trend, colors, heatTone, styles } from '@/components/ui'
 import { Narrative } from '@/lib/api'
@@ -15,14 +16,12 @@ export function ThemeCard({ n }: { n: Narrative }) {
       accent={heatTone[n.heat.label]}
       onPress={() => router.push({ pathname: '/basket/[id]', params: { id: n.id, name: n.name } })}
     >
-      <View style={styles.between}>
-        <Text style={[styles.h2, { flexShrink: 1 }]}>{n.name}</Text>
-        <CoinStack coins={coins} size={28} max={4} />
-      </View>
+      <Text style={[styles.h2, { flexShrink: 1 }]}>{n.name}</Text>
+      <OrbitSystem id={n.id} name={n.name} moons={coins} height={118} max={6} turnMs={40_000} />
       <Trend heat={n.heat} />
       <BasketSparkline categoryId={n.id} />
       <View style={styles.row}>
-        <Label>{coins.length} coins</Label>
+        <Label>{moonCount(coins.length)}</Label>
         {n.riskometer ? <RiskPill level={n.riskometer.level} /> : null}
         {n.basketExitCost != null ? <Muted>Cost to cash out now: {costPct(n.basketExitCost)}</Muted> : null}
       </View>

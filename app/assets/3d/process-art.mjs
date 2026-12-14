@@ -85,7 +85,14 @@ const trimmed = await sharp(padded)
   .png()
   .toBuffer()
 const outH = Math.round((BASE * cropH) / cropW)
-console.log(JSON.stringify({ source: [W, H], bbox: [minX, minY, maxX, maxY], crop: { left, top, cropW, cropH }, size1x: [BASE, outH] }))
+console.log(
+  JSON.stringify({
+    source: [W, H],
+    bbox: [minX, minY, maxX, maxY],
+    crop: { left, top, cropW, cropH },
+    size1x: [BASE, outH],
+  }),
+)
 
 for (const [suffix, scale] of [
   ['', 1],

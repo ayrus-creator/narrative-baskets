@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { Linking, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native'
 import { useWallet } from '@/components/wallet-provider'
-import { BadgeReveal, basketLabel, CoinFlight } from '@/components/celebrate'
+import { OrbitCapture, OrbitLaunch, launchLabel, orbitLabel } from '@/components/celebrate'
 import { Banner, Button, Card, Label, Muted, SectionTitle, Segmented, colors, styles } from '@/components/ui'
 import { WalletButton } from '@/components/wallet-button'
 import { api, SOL_MINT, SwapBuild, SwapStatus, USDC_MINT } from '@/lib/api'
@@ -334,20 +334,21 @@ function Preview({
   return (
     <>
       <Card>
-        <Label>Your basket</Label>
-        <BadgeReveal
-          coins={build.legs.map((l) => ({
+        <Label>{orbitLabel(basket.data?.category.name, build.legs.length)}</Label>
+        <OrbitCapture
+          id={build.categoryId}
+          name={basket.data?.category.name ?? ''}
+          moons={build.legs.map((l) => ({
             symbol: l.symbol,
             image: basket.data?.tokens.find((x) => x.coinId === l.coinId)?.image ?? null,
             caption: `${Math.round(l.weight * 100)}%`,
           }))}
-          locked={left.slice(0, 4).map((r) => ({
+          rejected={left.map((r) => ({
             symbol: r.symbol,
             image: r.image,
             reason: rejectionReasons(r)[0] ?? 'Failed a safety check',
           }))}
         />
-        {left.length > 4 ? <Muted>…and {left.length - 4} more coins left out for safety.</Muted> : null}
       </Card>
       {refreshed ? (
         <Banner kind="info">
@@ -573,9 +574,11 @@ function Results({
         ) : (
           <>
             <Banner kind="success">All {ok} swaps confirmed.</Banner>
-            <CoinFlight
-              coins={results.map((r) => ({ symbol: r.leg.symbol, image: logo(r.leg.coinId) }))}
-              label={basketLabel(ok, basket.data?.category.name)}
+            <OrbitLaunch
+              id={build.categoryId}
+              name={basket.data?.category.name ?? ''}
+              moons={results.map((r) => ({ symbol: r.leg.symbol, image: logo(r.leg.coinId) }))}
+              label={launchLabel(basket.data?.category.name, ok)}
             />
           </>
         )

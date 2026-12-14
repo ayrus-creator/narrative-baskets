@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react'
 import { Linking, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import { DemoBanner, DemoFeesNote, FaucetButton, TryInstantly } from '@/components/demo'
 import { ErrorBox } from '@/components/error-box'
-import { BadgeReveal, basketLabel, CoinFlight } from '@/components/celebrate'
+import { OrbitCapture, OrbitLaunch, launchLabel, orbitLabel } from '@/components/celebrate'
 import { Button, Card, Label, Muted, SectionTitle, colors, styles } from '@/components/ui'
 import { WalletButton } from '@/components/wallet-button'
 import { useWallet } from '@/components/wallet-provider'
@@ -201,12 +201,14 @@ export default function DemoBuyScreen() {
               </Text>
               {phase.status?.state === 'confirmed' ? (
                 <>
-                  <CoinFlight
-                    coins={phase.build.legs.map((l) => ({
+                  <OrbitLaunch
+                    id={phase.build.categoryId}
+                    name={phase.build.categoryName ?? basket.data?.category.name ?? ''}
+                    moons={phase.build.legs.map((l) => ({
                       symbol: l.symbol,
                       image: basket.data?.tokens.find((t) => t.coinId === l.coinId)?.image ?? null,
                     }))}
-                    label={basketLabel(phase.build.legs.length, phase.build.categoryName ?? basket.data?.category.name)}
+                    label={launchLabel(phase.build.categoryName ?? basket.data?.category.name, phase.build.legs.length)}
                   />
                   <Muted>
                     {phase.build.legs.map((l) => `${amount(l.amountOut)} ${l.symbol}`).join(' · ')} for{' '}
@@ -241,20 +243,21 @@ function Preview({ build, basket }: { build: DemoBuild; basket?: Basket }) {
   return (
     <>
       <Card>
-        <Label>Your basket</Label>
-        <BadgeReveal
-          coins={build.legs.map((l) => ({
+        <Label>{orbitLabel(build.categoryName ?? basket?.category.name, build.legs.length)}</Label>
+        <OrbitCapture
+          id={build.categoryId}
+          name={build.categoryName ?? basket?.category.name ?? ''}
+          moons={build.legs.map((l) => ({
             symbol: l.symbol,
             image: logo(l.coinId),
             caption: `${Math.round(l.weight * 100)}%`,
           }))}
-          locked={left.slice(0, 4).map((r) => ({
+          rejected={left.map((r) => ({
             symbol: r.symbol,
             image: r.image,
             reason: rejectionReasons(r)[0] ?? 'Failed a safety check',
           }))}
         />
-        {left.length > 4 ? <Muted>…and {left.length - 4} more coins left out for safety.</Muted> : null}
       </Card>
       <SectionTitle>You get (mock coins on devnet)</SectionTitle>
       {build.legs.map((l) => (
