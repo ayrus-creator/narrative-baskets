@@ -38,23 +38,34 @@ A switch on Home: **Demo (devnet)** (the default, stored on the phone) or **Real
 
 The wallet authorization is stored per chain, so switching modes doesn't forget the other one.
 
-### Demo wallet: Mock MWA Wallet
+### Demo wallet
 
-Phantom and Solflare decline unreviewed app identities, so the demo uses Solana Mobile's
-[Mock MWA Wallet](https://github.com/solana-mobile/mock-mwa-wallet), a test wallet. It has no prebuilt release,
-so the fork [ayrus-creator/mock-mwa-wallet](https://github.com/ayrus-creator/mock-mwa-wallet) builds a debug APK
-with GitHub Actions. The fork also fixes partial signing: upstream rebuilt a signed transaction with only the
-wallet's own signature, which would drop the treasury's.
+Phantom and Solflare decline unreviewed app identities, so the demo uses a Solana Mobile test wallet. Both
+below sign as a partial signer (they keep the treasury's signature). If a wallet ever returns a transaction
+without it, the app's sign-only fallback puts it back (`mergeSignatures`, `lib/blockhash.ts`).
 
-1. On the phone, set a screen lock (PIN, pattern or fingerprint): the wallet uses it to unlock its key.
-2. Download and install
-   https://github.com/ayrus-creator/mock-mwa-wallet/releases/latest/download/mock-mwa-wallet-debug.apk (allow
-   installing from your browser when Android asks).
-3. Open the wallet once and tap **Authenticate**: signing is then allowed for 15 minutes. Repeat when it expires.
-4. In Narrative Baskets (Demo mode): **Connect wallet**, pick the mock wallet, **Get 10 demo USDC**, then buy a
-   theme.
+**Recommended: Fake Wallet** (from `solana-mobile/mobile-wallet-adapter`, prebuilt, minSdk 24 / Android 7+):
 
-Each CI build is signed with a different debug key, so to update the wallet, uninstall the old one first.
+1. Install
+   https://github.com/solana-mobile/mobile-wallet-adapter/releases/download/%40solana-mobile%2Fwallet-standard-mobile%400.7.2/fakewallet-v1-release.apk
+   (the `v1` build speaks MWA 2, which the app uses; `legacy` is MWA 1).
+2. Open it and tap **Generate** under "Seed phrase" once. Without a seed it makes a new random account on
+   every fresh connect, and you'd lose sight of your demo coins.
+3. In Narrative Baskets (Demo mode): **Connect wallet** → Fake Wallet → **Authorize** (the cluster shows
+   devnet).
+4. **Get 10 demo USDC**, then buy a theme. In Fake Wallet: **Authorize** (signs), then **Send transaction to
+   cluster**. Don't press "Simulate submitted": it reports success without sending anything.
+
+No screen lock or SOL needed.
+
+**Alternative: Mock MWA Wallet** (fork
+[ayrus-creator/mock-mwa-wallet](https://github.com/ayrus-creator/mock-mwa-wallet), built by GitHub Actions:
+https://github.com/ayrus-creator/mock-mwa-wallet/releases/latest/download/mock-mwa-wallet-debug.apk). The fork
+fixes partial signing (upstream dropped every other signature) and runs on Android 6+. On Android 11+ with a
+screen lock, tap **Authenticate** in the wallet before signing (valid 15 minutes). On older Android, or without a
+lock, there's no authentication step and you approve each request in the wallet's sheet (upstream crashed on
+Android 9-10: androidx.biometric rejects BIOMETRIC_STRONG | DEVICE_CREDENTIAL there). Each CI build has a
+different debug key: uninstall the old one before updating.
 
 ## Screens
 
