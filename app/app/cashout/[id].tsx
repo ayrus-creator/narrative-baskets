@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { router, Stack, useLocalSearchParams } from 'expo-router'
 import { useEffect, useMemo, useState } from 'react'
 import { Linking, Pressable, ScrollView, Text } from 'react-native'
@@ -55,6 +55,14 @@ export default function CashOutScreen() {
     return purchase?.coins.map((c) => ({ mainnetMint: c.mainnetMint, amountRaw: c.amountRaw })) ?? []
   }, [id, purchase, open, portfolio.data])
   const title = id === EARLIER ? 'Earlier coins' : (purchase?.categoryName ?? 'Basket')
+  // The theme's factsheet (usually cached): real logos for the coins flying out.
+  const categoryId = purchase?.categoryId
+  const basket = useQuery({
+    queryKey: ['basket', categoryId],
+    queryFn: () => api.basket(categoryId!),
+    enabled: !!categoryId,
+  })
+  const logo = (symbol: string) => basket.data?.tokens.find((t) => t.symbol === symbol)?.image ?? null
 
   async function quote() {
     if (!owner || coins.length === 0) return
@@ -220,7 +228,7 @@ export default function CashOutScreen() {
                 <>
                   <CoinFlight
                     direction="out"
-                    coins={phase.build.legs.map((l) => ({ symbol: l.symbol }))}
+                    coins={phase.build.legs.map((l) => ({ symbol: l.symbol, image: logo(l.symbol) }))}
                     label={`${usdcAmount(phase.build.usdcOut)} demo USDC`}
                   />
                   <Text style={styles.body}>{usdcAmount(phase.build.usdcOut)} demo USDC is back in your wallet.</Text>

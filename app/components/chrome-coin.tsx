@@ -18,7 +18,7 @@ import coinArt from '@/assets/3d/coin/coin.webp'
 import { knownLogo } from '@/lib/known-coins'
 import { useMotion } from '@/lib/motion'
 
-/** The photographed chrome coin (assets/3d/coin, made by process-coin.mjs), seen at three quarters. */
+/** The photographed chrome coin (assets/3d/coin, made by assets/3d/process-art.mjs), seen at three quarters. */
 export const COIN_ART = coinArt
 
 /**

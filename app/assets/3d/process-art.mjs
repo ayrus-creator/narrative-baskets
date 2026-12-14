@@ -1,13 +1,17 @@
-// Turns the source render (chrome coin on black, sparkle watermark bottom-right) into app assets:
-// watermark painted out, black -> transparent luminance matte (holes filled), un-premultiplied edges,
-// trimmed to a square, PNG + WebP at 1x/2x/3x. Needs `sharp` (not an app dependency):
-//   npm i --prefix /tmp/sharp sharp && NODE_PATH=/tmp/sharp/node_modules node process-coin.mjs <source.png> [outDir]
+// Turns a source render (an object on black, sparkle watermark bottom-right) into app assets: watermark painted
+// out, black -> transparent luminance matte (holes filled), un-premultiplied edges, trimmed (square for the coin),
+// PNG + WebP at 1x/2x/3x. Needs `sharp` (not an app dependency):
+//   npm i --prefix /tmp/sharp sharp
+//   NODE_PATH=/tmp/sharp/node_modules node process-art.mjs coin.png coin coin 128 square
+//   NODE_PATH=/tmp/sharp/node_modules node process-art.mjs basket.png basket basket 240
 import { createRequire } from 'node:module'
 import path from 'node:path'
 const sharp = createRequire(import.meta.url)('sharp')
 
-const [src, outDir = path.dirname(new URL(import.meta.url).pathname)] = process.argv.slice(2)
-const BASE = 128 // 1x size in dp
+const here = path.dirname(new URL(import.meta.url).pathname)
+const [src, dir, name, base = '128', shape = 'fit'] = process.argv.slice(2)
+const outDir = path.join(here, dir)
+const BASE = Number(base) // 1x width in dp
 const LO = 10 // max channel at or below this = pure background
 const HI = 46 // at or above this = opaque
 
@@ -61,35 +65,40 @@ for (let i = 0; i < W * H; i++) {
   }
 }
 
-// 4. Trim to a square around the coin with a small margin.
-const side = Math.max(maxX - minX, maxY - minY) + 8
-const cx = (minX + maxX) / 2,
-  cy = (minY + maxY) / 2
-const left = Math.round(cx - side / 2),
-  top = Math.round(cy - side / 2)
+// 4. Trim around the object with a small margin (a square around its centre for `square`).
+const M = 4
+const bw = maxX - minX + M * 2
+const bh = maxY - minY + M * 2
+const side = Math.max(bw, bh)
+const cropW = shape === 'square' ? side : bw
+const cropH = shape === 'square' ? side : bh
+const left = Math.round((minX + maxX) / 2 - cropW / 2)
+const top = Math.round((minY + maxY) / 2 - cropH / 2)
 // (sharp runs extract before extend in one pipeline, so pad first, then crop.)
+const pad = Math.max(cropW, cropH)
 const padded = await sharp(out, { raw: { width: W, height: H, channels: 4 } })
-  .extend({ top: side, bottom: side, left: side, right: side, background: { r: 0, g: 0, b: 0, alpha: 0 } })
+  .extend({ top: pad, bottom: pad, left: pad, right: pad, background: { r: 0, g: 0, b: 0, alpha: 0 } })
   .png()
   .toBuffer()
-const square = await sharp(padded)
-  .extract({ left: left + side, top: top + side, width: side, height: side })
+const trimmed = await sharp(padded)
+  .extract({ left: left + pad, top: top + pad, width: cropW, height: cropH })
   .png()
   .toBuffer()
-console.log(JSON.stringify({ source: [W, H], bbox: [minX, minY, maxX, maxY], crop: { left, top, side } }))
+const outH = Math.round((BASE * cropH) / cropW)
+console.log(JSON.stringify({ source: [W, H], bbox: [minX, minY, maxX, maxY], crop: { left, top, cropW, cropH }, size1x: [BASE, outH] }))
 
 for (const [suffix, scale] of [
   ['', 1],
   ['@2x', 2],
   ['@3x', 3],
 ]) {
-  const img = sharp(square).resize(BASE * scale, BASE * scale, { kernel: 'lanczos3' })
+  const img = sharp(trimmed).resize(BASE * scale, outH * scale, { kernel: 'lanczos3' })
   await img
     .clone()
     .png({ compressionLevel: 9, palette: false, effort: 10 })
-    .toFile(path.join(outDir, `coin${suffix}.png`))
+    .toFile(path.join(outDir, `${name}${suffix}.png`))
   await img
     .clone()
     .webp({ quality: 88, alphaQuality: 95, effort: 6 })
-    .toFile(path.join(outDir, `coin${suffix}.webp`))
+    .toFile(path.join(outDir, `${name}${suffix}.webp`))
 }

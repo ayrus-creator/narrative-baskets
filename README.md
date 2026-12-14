@@ -280,7 +280,7 @@ It reads the server URL from `EXPO_PUBLIC_API_URL` and holds no keys. See `app/R
 **Design ("Crimson Chrome").** Near-black background with crimson and wine glows; Space Grotesk for numbers and
 headings, Inter for body text (loaded at runtime from `@expo-google-fonts`); green and red only for gains and
 losses. Glass cards (`expo-blur`), crimson gradient buttons, press = scale 0.97 + a light haptic. Every coin is the same
-photographed chrome coin (`assets/3d/coin`, processed by `process-coin.mjs`) with the token's real CoinGecko logo
+photographed chrome coin (`assets/3d/coin`, processed by `assets/3d/process-art.mjs`) with the token's real CoinGecko logo
 engraved on its face (`components/chrome-coin.tsx`). `<CoinRing3D>` turns ten of them on a tilted ellipse (30 s a
 turn, transforms only, paused off-screen, in the background, during the big animations and with reduce motion).
 Motion (reanimated): new screens slide up on a spring while the one below scales to 0.94 and dims (a custom
