@@ -17,6 +17,7 @@ import {
 import { BalanceCard } from '@/components/balance-card'
 import { DemoBanner, DemoFeesNote, FaucetButton, ModeSwitch, TryInstantly } from '@/components/demo'
 import { ErrorBox } from '@/components/error-box'
+import { IdentityBadge } from '@/components/identity'
 import { useFirstRun, Welcome } from '@/components/welcome'
 import { useMode } from '@/components/mode-provider'
 import { WalletButton } from '@/components/wallet-button'
@@ -44,8 +45,19 @@ export default function HomeScreen() {
           >
             <Text style={styles.title}>Narrative Baskets</Text>
           </Pressable>
-          <WalletButton />
+          <View style={styles.row}>
+            <Pressable
+              onPress={() => router.push('/settings')}
+              accessibilityRole="button"
+              accessibilityLabel="Settings"
+              hitSlop={10}
+            >
+              <Text style={{ fontSize: 22, color: colors.primary }}>⚙</Text>
+            </Pressable>
+            <WalletButton />
+          </View>
         </View>
+        <IdentityBadge />
         <Muted>Buy a Solana theme as one safety-checked basket of coins.</Muted>
         <ModeSwitch />
         <DemoBanner />

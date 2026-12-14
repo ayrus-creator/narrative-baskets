@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Alert, Linking, Pressable, Text, View } from 'react-native'
+import { useIdentity } from '@/components/identity'
 import { useMode } from '@/components/mode-provider'
 import { Banner, Button, colors, styles } from '@/components/ui'
 import { useWallet } from '@/components/wallet-provider'
@@ -57,9 +58,17 @@ export function DemoBanner() {
   return <Banner kind="warn">Demo mode: devnet play money</Banner>
 }
 
-/** "Get 10 demo USDC": the server's treasury mints it to the connected wallet (no SOL needed). */
+/** Demo USDC per faucet drip; Seeker Genesis Token holders get more (server config.demo). */
+export const FAUCET_USDC = 10
+export const SEEKER_FAUCET_USDC = 25
+
+/**
+ * "Get 10 demo USDC": the server's treasury mints it to the connected wallet (no SOL needed). Seeker perk:
+ * a wallet holding a Seeker Genesis Token gets 25 (the server checks the token on mainnet).
+ */
 export function FaucetButton({ variant = 'secondary' }: { variant?: 'primary' | 'secondary' }) {
   const { account, connect } = useWallet()
+  const seeker = useIdentity()?.seeker === true
   const queryClient = useQueryClient()
   const [busy, setBusy] = useState(false)
 
@@ -69,7 +78,8 @@ export function FaucetButton({ variant = 'secondary' }: { variant?: 'primary' | 
       const owner = account?.address ?? (await connect()).address
       const r = await api.demoFaucet(owner)
       await queryClient.invalidateQueries({ queryKey: ['demo-portfolio'] })
-      Alert.alert('Demo USDC sent', `${r.amount} demo USDC arrived. You now hold ${r.balance} demo USDC.`, [
+      const perk = r.seeker ? ' (Seeker perk)' : ''
+      Alert.alert('Demo USDC sent', `${r.amount} demo USDC arrived${perk}. You now hold ${r.balance} demo USDC.`, [
         { text: 'View on Solscan', onPress: () => void Linking.openURL(solscanTx(r.signature, true)) },
         { text: 'OK' },
       ])
@@ -80,7 +90,14 @@ export function FaucetButton({ variant = 'secondary' }: { variant?: 'primary' | 
     }
   }
 
-  return <Button title="Get 10 demo USDC" onPress={onPress} loading={busy} variant={variant} />
+  return (
+    <Button
+      title={seeker ? `Get ${SEEKER_FAUCET_USDC} demo USDC (Seeker perk)` : `Get ${FAUCET_USDC} demo USDC`}
+      onPress={onPress}
+      loading={busy}
+      variant={variant}
+    />
+  )
 }
 
 /** One line under the faucet: why no SOL is needed. */

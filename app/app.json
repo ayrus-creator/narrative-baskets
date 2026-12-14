@@ -14,9 +14,7 @@
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
-      "blockedPermissions": [
-        "android.permission.SYSTEM_ALERT_WINDOW"
-      ],
+      "blockedPermissions": ["android.permission.SYSTEM_ALERT_WINDOW"],
       "predictiveBackGestureEnabled": false,
       "package": "com.ayruscreator.narrativebaskets"
     },
@@ -48,15 +46,43 @@
         }
       ],
       "expo-web-browser",
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "react-native-android-widget",
+        {
+          "widgets": [
+            {
+              "name": "MyBaskets",
+              "label": "My baskets",
+              "description": "Your baskets: total value and today’s change",
+              "minWidth": "180dp",
+              "minHeight": "110dp",
+              "targetCellWidth": 3,
+              "targetCellHeight": 2,
+              "resizeMode": "horizontal|vertical",
+              "updatePeriodMillis": 1800000
+            },
+            {
+              "name": "ThemeOfTheDay",
+              "label": "Theme of the day",
+              "description": "The top Rising theme you can buy as a safe basket",
+              "minWidth": "180dp",
+              "minHeight": "110dp",
+              "targetCellWidth": 3,
+              "targetCellHeight": 2,
+              "resizeMode": "horizontal|vertical",
+              "updatePeriodMillis": 1800000
+            }
+          ]
+        }
+      ],
+      "expo-sharing"
     ],
     "experiments": {
       "reactCompiler": true,
       "typedRoutes": true
     },
-    "platforms": [
-      "android"
-    ],
+    "platforms": ["android"],
     "extra": {
       "router": {
         "asyncRoutes": {

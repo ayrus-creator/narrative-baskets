@@ -89,6 +89,8 @@ interface FakeOptions {
   signTransactions?: (payloads: string[]) => Promise<{ signed_payloads: string[] }>
   /** The wallet closes the session (CancellationException in the client library) on this request. */
   closesOn?: string
+  /** How the wallet treats authorize's sign_in_payload (default: ignores it). */
+  signIn?: 'supported' | 'ignored' | 'refused'
 }
 
 /** A scripted wallet session; `calls` records every raw MWA request in order (sign payloads as a count). */
@@ -119,6 +121,12 @@ function fakeWallet(o: FakeOptions = {}) {
       switch (method) {
         case 'authorize':
           if (params.auth_token && o.tokenRefused) throw protocolError(-1, 'auth token not valid')
+          if (params.sign_in_payload && o.signIn === 'refused') throw protocolError(-32602, 'sign in unsupported')
+          if (params.sign_in_payload && o.signIn === 'supported')
+            return {
+              ...result('token-1'),
+              sign_in_result: { address: fromUint8Array(KEY_A), signed_message: 'bXNn', signature: 'c2ln' },
+            }
           return result(params.auth_token ? 'token-2' : 'token-1')
         case 'reauthorize':
           if (o.reauthorizeFails) throw protocolError(-1, 'reauthorize refused')
@@ -179,6 +187,45 @@ function setup(
 }
 
 describe('MWA connect', () => {
+  const PAYLOAD = {
+    domain: 'ayrus-creator.github.io',
+    statement: 'Sign in',
+    uri: 'https://ayrus-creator.github.io',
+    nonce: 'n1',
+  }
+
+  it('Sign In With Solana: the connect prompt carries sign_in_payload and returns the signed result', async () => {
+    const t = setup({ signIn: 'supported' })
+    const w = await t.mwa.connect({ signInPayload: PAYLOAD })
+    expect(t.calls).toEqual([
+      { method: 'authorize', params: { identity: IDENTITY, chain: CHAIN, sign_in_payload: PAYLOAD } },
+    ])
+    expect(w).toMatchObject({ address: ADDR_A, signInResult: { signed_message: 'bXNn', signature: 'c2ln' } })
+    // Marked signed in after the server verified it; kept across a silent re-authorization.
+    await t.mwa.markSignedIn(ADDR_A, '2026-12-14T00:00:00.000Z')
+    await t.mwa.connect()
+    expect(await t.mwa.load()).toMatchObject({ signedInAt: '2026-12-14T00:00:00.000Z', authToken: 'token-2' })
+  })
+
+  it('Sign In With Solana: a wallet that refuses it gets a plain authorize in the same session', async () => {
+    const t = setup({ signIn: 'refused' })
+    const w = await t.mwa.connect({ signInPayload: PAYLOAD })
+    expect(t.calls.map((c) => c.method)).toEqual(['authorize', 'authorize'])
+    expect(t.calls[1]).toEqual({ method: 'authorize', params: { identity: IDENTITY, chain: CHAIN } })
+    expect(t.sessions()).toBe(1)
+    expect(w.signInResult).toBeUndefined()
+    expect(w.address).toBe(ADDR_A)
+  })
+
+  it('Sign In With Solana: a wallet that ignores it just connects; MWA 1 wallets are never asked', async () => {
+    const t = setup({ signIn: 'ignored' })
+    expect((await t.mwa.connect({ signInPayload: PAYLOAD })).signInResult).toBeUndefined()
+    expect(t.calls).toHaveLength(1)
+    const legacy = setup({ protocol: 'legacy', signIn: 'supported' })
+    await legacy.mwa.connect({ signInPayload: PAYLOAD })
+    expect(legacy.calls[0]!.params).not.toHaveProperty('sign_in_payload')
+  })
+
   it('authorizes fresh on mainnet with the identity, and stores the account and token', async () => {
     const t = setup()
     const w = await t.mwa.connect()

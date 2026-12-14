@@ -6,6 +6,7 @@ import * as SecureStore from 'expo-secure-store'
 import { fromUint8Array, toUint8Array } from 'js-base64'
 import { createContext, PropsWithChildren, useContext, useMemo } from 'react'
 import { useApproval } from '@/components/approval-sheet'
+import { api } from '@/lib/api'
 import { ChainLookup, findSent } from '@/lib/find-sent'
 import {
   ApprovalSummary,
@@ -60,6 +61,8 @@ export interface WalletContextValue {
   instantAllowed: boolean
   /** Create (or reuse) the in-app devnet demo account. Refused outside devnet. */
   tryInstantly: () => Promise<WalletAccount>
+  /** The account signed in with Sign In With Solana (verified by the server) when it connected. */
+  signedIn: boolean
   /** The connected wallet's name ("Phantom"), when it can be told from what it reported. */
   walletName?: string
   /**
@@ -175,9 +178,27 @@ export function WalletProvider({
       account,
       chain,
       async connect() {
-        const next = await mwa.connect()
-        await remember(next)
-        return toAccount(next)!
+        // Sign In With Solana: a one-time payload from the server, signed in the connect prompt. Without the
+        // server (or a wallet that can't), it's a plain connect.
+        const payload = await Promise.race([
+          api.siwsPayload().catch(() => null),
+          new Promise<null>((r) => setTimeout(() => r(null), 6_000)),
+        ])
+        const { signInResult, ...next } = await mwa.connect(payload ? { signInPayload: { ...payload } } : {})
+        let saved: StoredWallet = next
+        if (payload && signInResult) {
+          try {
+            const v = await api.siwsVerify({ payload, result: signInResult })
+            if (v.verified && v.address === next.address) {
+              saved = (await mwa.markSignedIn(next.address)) ?? next
+              if (v.identity) queryClient.setQueryData(['identity', next.address], v.identity)
+            }
+          } catch (e) {
+            mwaLog(`Sign In With Solana not verified: ${e instanceof Error ? e.message : String(e)}`)
+          }
+        }
+        await remember(saved)
+        return toAccount(saved)!
       },
       async disconnect() {
         if (instant) {
@@ -199,6 +220,7 @@ export function WalletProvider({
         }
         return { address: key.address as Address, label: 'Demo account', instant: true }
       },
+      signedIn: !instant && !!stored?.signedInAt,
       walletName: walletName(stored?.walletUriBase),
       findSent: (transactions, cache) =>
         account ? findSent(chainLookup, account.address, transactions, cache) : Promise.resolve([]),

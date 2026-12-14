@@ -210,6 +210,44 @@ export interface DemoFaucet {
   amount: number
   balance: number
   mint: string
+  /** The wallet holds a Seeker Genesis Token: it got the Seeker amount. */
+  seeker?: boolean
+}
+
+/** GET /identity/:owner (mainnet reads, also in Demo mode). */
+export interface SeekerIdentity {
+  owner: string
+  /** Holds a Seeker Genesis Token. */
+  seeker: boolean
+  sgtMint: string | null
+  /** "alice.skr" */
+  skrName: string | null
+  checkedAt: string
+}
+
+/** GET /siws/payload: the Sign In With Solana message fields, for MWA authorize's sign_in_payload. */
+export interface SignInPayload {
+  domain: string
+  statement: string
+  uri: string
+  version: string
+  nonce: string
+  issuedAt: string
+  expirationTime: string
+}
+
+/** MWA authorize's sign_in_result (base64 fields). */
+export interface SignInResult {
+  address: string
+  signed_message: string
+  signature: string
+  signature_type?: string
+}
+
+export interface SignInVerified {
+  verified: true
+  address: string
+  identity: SeekerIdentity | null
 }
 
 export interface CoinFailure {
@@ -226,6 +264,9 @@ export interface CoinStatus {
   name: string
   mint: string
   priceUsd: number | null
+  /** CoinGecko 24-hour and 7-day price change (fractions), when known. */
+  change24h?: number | null
+  change7d?: number | null
   status: 'pass' | 'fail' | 'unknown'
   failures: CoinFailure[]
 }
@@ -360,6 +401,13 @@ export const api = {
   ) => request<CashOut>('/demo/cashout/build', { method: 'POST', body: JSON.stringify(body) }, fetcher),
   demoPortfolio: (owner: string, fetcher?: typeof fetch) =>
     request<DemoPortfolio>(`/demo/portfolio/${encodeURIComponent(owner)}`, undefined, fetcher),
+  identity: (owner: string, fetcher?: typeof fetch) =>
+    request<SeekerIdentity>(`/identity/${encodeURIComponent(owner)}`, undefined, fetcher),
+  siwsPayload: (fetcher?: typeof fetch) => request<SignInPayload>('/siws/payload', undefined, fetcher),
+  siwsVerify: (body: { payload: SignInPayload; result: SignInResult }, fetcher?: typeof fetch) =>
+    request<SignInVerified>('/siws/verify', { method: 'POST', body: JSON.stringify(body) }, fetcher),
+  /** Units of USD / INR / EUR per 1 USD (CoinGecko /exchange_rates). */
+  fx: (fetcher?: typeof fetch) => request<{ base: 'usd'; rates: Record<string, number> }>('/fx', undefined, fetcher),
   swapStatus: (signatures: string[], fetcher?: typeof fetch) =>
     request<{ statuses: SwapStatus[] }>(
       '/swap/status',

@@ -7,6 +7,7 @@ import type { ChainSource, MarketDataSource, QuoteSource } from "./clients/types
 import { config } from "./config.js";
 import { DemoService, parseSecretKey } from "./demo/devnet.js";
 import type { SwapDeps } from "./swap/build.js";
+import { IdentityService, mainnetLookup } from "./identity/seeker.js";
 import { TtlCache } from "./lib/cache.js";
 import { getCoinGeckoApiKey } from "./lib/env.js";
 
@@ -18,6 +19,10 @@ export interface Deps {
   swap?: SwapDeps;
   /** Devnet demo mode (POST /demo/*); set when DEVNET_TREASURY_SECRET is. */
   demo?: DemoService;
+  /** Seeker Genesis Token and .skr name of a wallet (mainnet reads). */
+  identity?: IdentityService;
+  /** Units of each display currency per 1 USD (CoinGecko /exchange_rates). */
+  fxRates?: () => Promise<Record<string, number>>;
 }
 
 /** Real clients sharing one disk-backed cache in server/.cache. */
@@ -25,7 +30,15 @@ export function liveDeps(): Deps & { cg: CoinGeckoClient; rpc: SolanaRpcClient; 
   const cache = new TtlCache(process.env.NARRATIVE_BASKETS_CACHE_DIR ?? join(import.meta.dirname, "..", ".cache"));
   const cg = new CoinGeckoClient(getCoinGeckoApiKey(), cache);
   const rpc = new SolanaRpcClient(cache);
-  return { src: cg, jup: new JupiterClient(cache), rpc, cg, swap: { jupiter: new JupiterBuildClient(), chain: rpc, prices: cg } };
+  return {
+    src: cg,
+    jup: new JupiterClient(cache),
+    rpc,
+    cg,
+    swap: { jupiter: new JupiterBuildClient(), chain: rpc, prices: cg },
+    identity: new IdentityService(mainnetLookup()),
+    fxRates: () => cg.fxPerUsd(),
+  };
 }
 
 /**

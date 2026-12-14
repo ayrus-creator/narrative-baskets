@@ -429,7 +429,7 @@ describe('Cash out', () => {
     // The second (fresh) build is the one signed, with a summary for the approval sheet.
     const [txs, summary] = wallet.signAndSendSerialized.mock.calls[0]!
     expect([...txs[0]!]).toEqual([2, 4, 4])
-    expect(summary).toMatchObject({ pay: '5.1 NOS, 10 GRIFFAIN', get: ['$3.50 demo USDC'] })
+    expect(summary).toMatchObject({ pay: '5.1 NOS, 10 GRIFFAIN', get: ['3.50 demo USDC'] })
     const saved = JSON.parse((await AsyncStorage.getItem(purchasesKey(ADDRESS)))!) as Purchase[]
     expect(saved[0]!.cashedOut).toMatchObject({ signature: 'demosig1', usdcOut: 3.5 })
   })

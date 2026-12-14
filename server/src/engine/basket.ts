@@ -17,6 +17,9 @@ export interface BasketToken {
   name: string;
   mint: string;
   priceUsd: number;
+  /** CoinGecko 24-hour and 7-day price change (fractions), when known. */
+  change24h?: number | null;
+  change7d?: number | null;
   weight: number;
   positionUsd: number;
   capBinding: CapBinding;
@@ -40,6 +43,8 @@ export interface RejectedToken {
   mint: string;
   /** CoinGecko price (null if unknown). */
   priceUsd?: number | null;
+  change24h?: number | null;
+  change7d?: number | null;
   stage: RejectionStage;
   reasons: string[];
   checks: CheckResult[];
@@ -104,11 +109,17 @@ const STAGE_NOTE: Record<RejectionStage, (reasons: string[]) => string | undefin
     r[0]?.startsWith("basket not formed") ? "Passed every check, but too few coins in this theme did to form a basket." : "Passed every check, but other coins in this theme scored higher on quality.",
 };
 
+/** CoinGecko's 24 h and 7 d price change, as fractions. */
+export function changes(m: { price_change_percentage_24h_in_currency?: number | null; price_change_percentage_24h?: number | null; price_change_percentage_7d_in_currency?: number | null }) {
+  const f = (v: number | null | undefined) => (v == null || !Number.isFinite(v) ? null : v / 100);
+  return { change24h: f(m.price_change_percentage_24h_in_currency ?? m.price_change_percentage_24h), change7d: f(m.price_change_percentage_7d_in_currency) };
+}
+
 function rejectedFrom(s: SafetyResult, stage: RejectionStage, reasons: string[], exit?: { result: ExitTestResult; maxImpact: number }): RejectedToken {
   const m = s.token.market;
   const checks = exit ? [...s.checks, exitCheck(exit.result, exit.maxImpact)] : s.checks;
   return {
-    coinId: m.id, symbol: m.symbol.toUpperCase(), name: m.name, mint: s.token.mint, priceUsd: m.current_price ?? null, stage, reasons, checks, metrics: s.metrics,
+    coinId: m.id, symbol: m.symbol.toUpperCase(), name: m.name, mint: s.token.mint, priceUsd: m.current_price ?? null, ...changes(m), stage, reasons, checks, metrics: s.metrics,
     plain: plainReasons(checks, s.metrics, { exit: exit?.result, note: STAGE_NOTE[stage](reasons) }),
     ...(exit ? { exit: exit.result } : {}),
   };
@@ -241,6 +252,7 @@ export async function buildBasket(
         name: t.market.name,
         mint: t.mint,
         priceUsd: t.market.current_price ?? 0,
+        ...changes(t.market),
         weight,
         positionUsd,
         capBinding: weighting.caps.get(t.coinId)!.binding,

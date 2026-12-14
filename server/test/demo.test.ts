@@ -18,6 +18,7 @@ import {
   metadataExtensionLen,
 } from "../src/demo/spl.js";
 import { type BasketResult, buildBasket } from "../src/engine/basket.js";
+import { IdentityService } from "../src/identity/seeker.js";
 import { SnapshotService } from "../src/snapshot.js";
 import { fixtureDeps } from "./fixtureSource.js";
 
@@ -316,6 +317,25 @@ describe("demo routes", () => {
     const r = (await res.json()) as { transaction: string; legs: unknown[] };
     expect(r.legs.length).toBeGreaterThan(0);
     expect(typeof r.transaction).toBe("string");
+  });
+
+  it("faucet: a Seeker Genesis Token holder gets the Seeker amount", async () => {
+    const seekerUser = (await Keypair.fromSeed(createHash("sha256").update("seeker-user").digest())).publicKey.toBase58();
+    const s = await service({ usdc: () => 0n });
+    const identity = new IdentityService(
+      { sgtMints: async (o) => (o === seekerUser ? ["SGTmint1111111111111111111111111111111111111"] : []), primarySkr: async () => null, allSkr: async () => [] },
+      60_000,
+      () => {},
+    );
+    const seekerApp = createApp({ ...d, demo: s.demo, identity }, snapshots);
+    const r = (await (
+      await seekerApp.request("/demo/faucet", { method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": "8.8.8.8" }, body: JSON.stringify({ userPublicKey: seekerUser }) })
+    ).json()) as { amount: number; seeker: boolean };
+    expect(r).toMatchObject({ amount: config.demo.seekerFaucetUsdc, seeker: true });
+    const other = (await (
+      await seekerApp.request("/demo/faucet", { method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": "8.8.8.9" }, body: JSON.stringify({ userPublicKey: faucetUser }) })
+    ).json()) as { amount: number; seeker: boolean };
+    expect(other).toMatchObject({ amount: config.demo.faucetUsdc, seeker: false });
   });
 
   it("faucet is rate-limited per wallet", async () => {

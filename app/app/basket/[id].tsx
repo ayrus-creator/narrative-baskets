@@ -16,7 +16,9 @@ import {
 } from '@/components/ui'
 import { DemoBanner } from '@/components/demo'
 import { ErrorBox } from '@/components/error-box'
+import { useDemoBook } from '@/components/guardian'
 import { useMode } from '@/components/mode-provider'
+import { ShareButton, trendText } from '@/components/share-card'
 import { api, BasketToken } from '@/lib/api'
 import { plainError } from '@/lib/errors'
 import { costPct, pct, sellCost, timeAgo } from '@/lib/format'
@@ -25,6 +27,8 @@ export default function BasketScreen() {
   const { id, name } = useLocalSearchParams<{ id: string; name?: string }>()
   const q = useQuery({ queryKey: ['basket', id], queryFn: () => api.basket(id) })
   const { isDemo } = useMode()
+  const { purchases } = useDemoBook()
+  const owned = (purchases.data ?? []).some((p) => p.categoryId === id && !p.cashedOut)
 
   return (
     <>
@@ -76,6 +80,19 @@ export default function BasketScreen() {
             ) : (
               <Banner kind="warn">{q.data.message ?? 'No safe basket right now.'}</Banner>
             )}
+            {q.data.status === 'ok' ? (
+              <ShareButton
+                categoryId={id}
+                title="Share this basket"
+                data={{
+                  themeName: q.data.category.name,
+                  coins: q.data.tokens.map((t) => t.symbol),
+                  rejected: q.data.rejected.length,
+                  trend: trendText(q.data),
+                  bought: owned,
+                }}
+              />
+            ) : null}
 
             <SectionTitle>Coins ({q.data.tokens.length})</SectionTitle>
             {q.data.tokens.map((t) => (

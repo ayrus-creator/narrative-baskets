@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { PropsWithChildren } from 'react'
 import { ApprovalProvider } from '@/components/approval-sheet'
 import { ModeProvider, useMode } from '@/components/mode-provider'
+import { SettingsProvider } from '@/components/settings-provider'
 import { WalletProvider } from '@/components/wallet-provider'
 import { AppConfig } from '@/constants/app-config'
 import { retryDelay, retryTransient } from '@/lib/errors'
@@ -14,11 +15,13 @@ const queryClient = new QueryClient({
 export function AppProviders({ children }: PropsWithChildren) {
   return (
     <QueryClientProvider client={queryClient}>
-      <ModeProvider>
-        <ApprovalProvider>
-          <ModeWallet>{children}</ModeWallet>
-        </ApprovalProvider>
-      </ModeProvider>
+      <SettingsProvider>
+        <ModeProvider>
+          <ApprovalProvider>
+            <ModeWallet>{children}</ModeWallet>
+          </ApprovalProvider>
+        </ModeProvider>
+      </SettingsProvider>
     </QueryClientProvider>
   )
 }

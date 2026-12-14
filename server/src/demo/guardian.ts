@@ -26,6 +26,9 @@ export interface CoinStatus {
   name: string;
   mint: string;
   priceUsd: number | null;
+  /** 24-hour and 7-day price change (fractions), when known. */
+  change24h?: number | null;
+  change7d?: number | null;
   decimals: number | null;
   /** pass: in a basket or passing every check; fail: fails a safety check now; unknown: not in the latest scan. */
   status: "pass" | "fail" | "unknown";
@@ -52,12 +55,12 @@ export function coinIndex(s: Snapshot): Map<string, CoinStatus> {
   const put = (c: CoinStatus) => {
     const prev = out.get(c.mint);
     // A pass anywhere wins; otherwise keep the first failure seen; fill in a missing price.
-    if (!prev || (prev.status !== "pass" && c.status === "pass")) out.set(c.mint, { ...c, priceUsd: c.priceUsd ?? prev?.priceUsd ?? null });
+    if (!prev || (prev.status !== "pass" && c.status === "pass")) out.set(c.mint, { ...c, priceUsd: c.priceUsd ?? prev?.priceUsd ?? null, change24h: c.change24h ?? prev?.change24h ?? null, change7d: c.change7d ?? prev?.change7d ?? null });
     else if (prev.priceUsd == null && c.priceUsd != null) prev.priceUsd = c.priceUsd;
   };
   for (const b of Object.values(s.baskets)) {
     for (const t of b.tokens) {
-      put({ coinId: t.coinId, symbol: t.symbol, name: t.name, mint: t.mint, priceUsd: t.priceUsd, decimals: t.metrics.decimals ?? null, status: "pass", failures: [] });
+      put({ coinId: t.coinId, symbol: t.symbol, name: t.name, mint: t.mint, priceUsd: t.priceUsd, change24h: t.change24h ?? null, change7d: t.change7d ?? null, decimals: t.metrics.decimals ?? null, status: "pass", failures: [] });
     }
     for (const r of b.rejected) {
       const failures =
@@ -68,6 +71,8 @@ export function coinIndex(s: Snapshot): Map<string, CoinStatus> {
         name: r.name,
         mint: r.mint,
         priceUsd: r.priceUsd ?? null,
+        change24h: r.change24h ?? null,
+        change7d: r.change7d ?? null,
         decimals: r.metrics.decimals ?? null,
         // not_selected: passed every check, just not picked.
         status: r.stage === "not_selected" || failures.length === 0 ? "pass" : "fail",

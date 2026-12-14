@@ -13,6 +13,7 @@ import { demoBuyError } from '@/lib/demo'
 import type { PlainError } from '@/lib/errors'
 import { purchaseFromBuild, updatePurchases, upsert } from '@/lib/purchases'
 import { amount, base64ToBytes, parseAmount, solscanTx, usd } from '@/lib/format'
+import { secret } from '@/lib/money'
 import { WalletTimeoutError } from '@/lib/mwa'
 
 const POLL_MS = 2_000
@@ -133,7 +134,8 @@ export default function DemoBuyScreen() {
           <Card>
             <View style={styles.between}>
               <Text style={styles.body}>
-                Demo USDC: <Text style={{ fontWeight: '700' }}>{portfolio.data ? portfolio.data.usdc : '…'}</Text>
+                Demo USDC:{' '}
+                <Text style={{ fontWeight: '700' }}>{portfolio.data ? secret(portfolio.data.usdc) : '…'}</Text>
               </Text>
               <WalletButton />
             </View>

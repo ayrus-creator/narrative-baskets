@@ -26,6 +26,15 @@ export interface MwaAuthorizationResult {
   accounts: readonly MwaAccount[]
   auth_token: string
   wallet_uri_base?: string
+  /** Present when `authorize` carried a sign_in_payload and the wallet supports Sign In With Solana. */
+  sign_in_result?: MwaSignInResult
+}
+/** MWA 2 Sign In With Solana result (all base64). */
+export interface MwaSignInResult {
+  address: string
+  signed_message: string
+  signature: string
+  signature_type?: string
 }
 export interface MwaCapabilities {
   max_transactions_per_request?: number
@@ -57,6 +66,8 @@ export interface StoredWallet {
   /** The identity the token was issued to; a token for another identity is never reused. */
   identity: MwaIdentity
   walletUriBase?: string
+  /** When this account signed in with Sign In With Solana (verified by the server). */
+  signedInAt?: string
 }
 
 export interface KeyValueStore {
@@ -281,7 +292,13 @@ export function createMwa(deps: MwaDeps) {
     const account = result.accounts[0]
     if (!account) throw new Error('The wallet authorized no account')
     const address = base64ToBase58(account.address)
+    // A re-authorization keeps the account's sign-in.
+    const before = await deps.store
+      .getItem(KEY)
+      .then((r) => (r ? (JSON.parse(r) as StoredWallet) : null))
+      .catch(() => null)
     const stored: StoredWallet = {
+      ...(before?.address === address && before.signedInAt ? { signedInAt: before.signedInAt } : {}),
       address,
       label: account.label ?? address,
       authToken: result.auth_token,
@@ -322,7 +339,12 @@ export function createMwa(deps: MwaDeps) {
    * `authorize` (the connect prompt) in the same session. If `expected` is given, the authorized
    * account must be that one.
    */
-  async function authorizeIn(session: MwaSession, expected?: string, fresh = false): Promise<StoredWallet> {
+  async function authorizeIn(
+    session: MwaSession,
+    expected?: string,
+    fresh = false,
+    signIn?: { payload: Record<string, unknown>; result?: MwaSignInResult },
+  ): Promise<StoredWallet> {
     const prior = fresh ? null : await load()
     if (fresh) log('experiment: visible authorize (stored token skipped)')
     const redacted = (p: Record<string, unknown>) => ({ ...p, ...(p.auth_token ? { auth_token: '<stored>' } : {}) })
@@ -344,6 +366,21 @@ export function createMwa(deps: MwaDeps) {
         }
       }
       if (!result) log('the wallet refused the stored token: asking it to authorize fresh, in the same session')
+    }
+    // Sign In With Solana (MWA 2 only): the connect prompt also signs the server's one-time message. A wallet
+    // without it ignores the payload or refuses it: then a plain authorize, in the same session.
+    if (!result && signIn && session.protocolVersion === 'v1') {
+      try {
+        result = await call<MwaAuthorizationResult>(session, 'authorize', {
+          ...authorizeParams(session),
+          sign_in_payload: signIn.payload,
+        })
+        if (result.sign_in_result) signIn.result = result.sign_in_result
+        else log('the wallet connected without Sign In With Solana (no sign_in_result)')
+      } catch (e) {
+        if (SESSION_GONE.has(errorCode(e))) throw e
+        log('Sign In With Solana refused: falling back to a plain authorize')
+      }
     }
     if (!result) result = await call<MwaAuthorizationResult>(session, 'authorize', authorizeParams(session))
     log(`authorized: ${result.accounts.length} account(s), wallet ${result.wallet_uri_base ?? '?'}`)
@@ -391,8 +428,24 @@ export function createMwa(deps: MwaDeps) {
   return {
     load,
 
-    /** Authorize (or reauthorize) in one session and remember the account. */
-    connect: () => session('connect', (s) => authorizeIn(s)),
+    /**
+     * Authorize (or reauthorize) in one session and remember the account. With `signInPayload` (from the
+     * server), a fresh authorize also asks for Sign In With Solana; `signInResult` is the wallet's answer.
+     */
+    async connect(opts: { signInPayload?: Record<string, unknown> } = {}) {
+      const signIn = opts.signInPayload ? { payload: opts.signInPayload } : undefined
+      const wallet = await session('connect', (s) => authorizeIn(s, undefined, false, signIn))
+      return { ...wallet, signInResult: (signIn as { result?: MwaSignInResult } | undefined)?.result }
+    },
+
+    /** Mark the stored account as signed in (after the server verified its Sign In With Solana). */
+    async markSignedIn(address: string, at = new Date().toISOString()): Promise<StoredWallet | null> {
+      const w = await load()
+      if (!w || w.address !== address) return w
+      const next = { ...w, signedInAt: at }
+      await deps.store.setItem(KEY, JSON.stringify(next))
+      return next
+    },
 
     /** Forget the authorization locally (no wallet launch). */
     async disconnect() {

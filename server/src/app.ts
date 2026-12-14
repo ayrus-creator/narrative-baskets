@@ -10,6 +10,7 @@ import { type CoinInfo, DemoError } from "./demo/devnet.js";
 import { TREND, coinIndex, themeStatus } from "./demo/guardian.js";
 import { plainFailure } from "./engine/explain.js";
 import type { Snapshot, SnapshotService } from "./snapshot.js";
+import { SiwsError, SiwsService, type SignInPayload, type SignInResult } from "./identity/siws.js";
 import { SwapRequestError, buildSwaps, validateSwapRequest } from "./swap/build.js";
 
 /** Fixed-window counter per key (client IP). */
@@ -186,6 +187,45 @@ export function createApp(deps: Deps, snapshots: SnapshotService, opts: AppOptio
     });
   });
 
+  // --- Identity: Seeker Genesis Token, .skr name, Sign In With Solana; display currencies ---
+  const identityLimit = new IpRateLimit(60);
+  const siws = new SiwsService();
+
+  /** Whether the wallet holds a Seeker Genesis Token, and its .skr name (mainnet; cached 10 min). */
+  app.get("/identity/:owner", async (c) => {
+    if (!deps.identity) return c.json({ error: "identity lookups are off on this server" }, 501);
+    const owner = demoAddress(c.req.param("owner"));
+    const wait = identityLimit.take(clientIp((n) => c.req.header(n)));
+    if (wait) throw tooMany(wait);
+    return c.json(await deps.identity.get(owner), 200, { "cache-control": "public, max-age=300" });
+  });
+
+  /** A one-time Sign In With Solana payload for MWA `authorize` (sign_in_payload). */
+  app.get("/siws/payload", (c) => c.json(siws.payload(), 200, { "cache-control": "no-store" }));
+
+  /** Body: { payload, result } (MWA sign_in_result). Verifies the signature and spends the nonce. */
+  app.post("/siws/verify", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { payload?: SignInPayload; result?: SignInResult } | null;
+    try {
+      const address = siws.verify(body?.payload as SignInPayload, body?.result as SignInResult);
+      const identity = deps.identity ? await deps.identity.get(address) : null;
+      return c.json({ verified: true, address, identity });
+    } catch (e) {
+      if (e instanceof SiwsError) return c.json({ verified: false, error: e.message }, 401);
+      throw e;
+    }
+  });
+
+  /** Units of USD / INR / EUR per 1 USD, from CoinGecko /exchange_rates (cached 1 h). */
+  app.get("/fx", async (c) => {
+    if (!deps.fxRates) return c.json({ base: "usd", rates: { usd: 1 } });
+    try {
+      return c.json({ base: "usd", rates: await deps.fxRates() }, 200, { "cache-control": "public, max-age=1800" });
+    } catch {
+      return c.json({ error: "exchange rates unavailable right now" }, 503);
+    }
+  });
+
   // --- Devnet demo mode: play money on devnet, same mainnet selection (src/demo/devnet.ts) ---
   const demoBuildLimit = new IpRateLimit(config.demo.buildsPerIpPerMinute);
   const faucetWalletLimit = new IpRateLimit(config.demo.faucetPerWalletPerHour, 3_600_000);
@@ -204,7 +244,10 @@ export function createApp(deps: Deps, snapshots: SnapshotService, opts: AppOptio
     if (ipWait) throw tooMany(ipWait);
     const walletWait = faucetWalletLimit.take(owner);
     if (walletWait) throw tooMany(walletWait);
-    return c.json(await deps.demo.faucet(owner));
+    // Seeker perk: a Seeker Genesis Token holder (checked on mainnet) gets more.
+    const seeker = (await deps.identity?.get(owner))?.seeker ?? false;
+    const r = await deps.demo.faucet(owner, seeker ? config.demo.seekerFaucetUsdc : config.demo.faucetUsdc);
+    return c.json({ ...r, seeker });
   });
 
   /**

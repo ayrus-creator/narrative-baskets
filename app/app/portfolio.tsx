@@ -5,6 +5,8 @@ import { DemoBanner, DemoFeesNote, FaucetButton, TryInstantly } from '@/componen
 import { ErrorBox } from '@/components/error-box'
 import { useDemoBook } from '@/components/guardian'
 import { useMode } from '@/components/mode-provider'
+import { useSettings } from '@/components/settings-provider'
+import { ShareButton } from '@/components/share-card'
 import { Banner, Button, Card, Loading, Muted, PnL, SectionTitle, colors, styles } from '@/components/ui'
 import { WalletButton } from '@/components/wallet-button'
 import { plainError } from '@/lib/errors'
@@ -17,6 +19,7 @@ const day = (iso: string) =>
 /** My baskets (Demo mode): each basket bought, its value now at mainnet prices, profit or loss, warnings. */
 export default function PortfolioScreen() {
   const { isDemo } = useMode()
+  useSettings() // re-render when the currency or "hide amounts" changes
   const { owner, purchases, portfolio, check, prices, warnings } = useDemoBook()
   const list = purchases.data ?? []
   const open = list.filter((p) => !p.cashedOut)
@@ -124,6 +127,7 @@ function PurchaseCard({
   prices: Map<string, number>
   warnings: GuardianWarning[]
 }) {
+  useSettings()
   const v = valuePurchase(p, prices)
   const cashOut = () => router.push({ pathname: '/cashout/[id]', params: { id: p.id } })
   return (
@@ -163,7 +167,17 @@ function PurchaseCard({
             <Muted>{c.valueUsd != null ? usd(c.valueUsd) : 'no price now'}</Muted>
           </View>
         ))}
-        <Button title="Cash out" variant="secondary" onPress={cashOut} disabled={p.pending} />
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <View style={{ flex: 1 }}>
+            <Button title="Cash out" variant="secondary" onPress={cashOut} disabled={p.pending} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <ShareButton
+              categoryId={p.categoryId}
+              data={{ themeName: p.categoryName, coins: p.coins.map((c) => c.symbol), bought: true }}
+            />
+          </View>
+        </View>
       </Card>
     </>
   )

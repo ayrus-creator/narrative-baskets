@@ -1,4 +1,5 @@
 import { fromUint8Array, toUint8Array } from 'js-base64'
+import { getDisplay, HIDDEN, money } from '@/lib/money'
 import type {
   BasketToken,
   CheckResult,
@@ -38,13 +39,18 @@ export const TREND_EXPLAINER =
 
 /** "+$1.20 (+4.3%)" */
 export function signedUsd(n: number): string {
+  if (getDisplay().hidden) return HIDDEN
   const sign = n > 0.004 ? '+' : n < -0.004 ? '−' : ''
   return `${sign}${usd(Math.abs(n))}`
 }
 export const signedPct = (f: number | null) =>
   f == null || !Number.isFinite(f) ? '' : `${f > 0.0004 ? '+' : f < -0.0004 ? '−' : ''}${Math.abs(f * 100).toFixed(1)}%`
 
-export const usd = (n: number) => (n >= 100 ? `$${Math.round(n).toLocaleString('en-US')}` : `$${n.toFixed(2)}`)
+/** A USD value in the display currency (lib/money.ts): "$12.40", "₹1,050", or "****" when hidden. */
+export const usd = (n: number) => money(n)
+
+/** A demo USDC token amount: "3.50" (not converted; hidden when amounts are). */
+export const usdcAmount = (n: number) => (getDisplay().hidden ? HIDDEN : n.toFixed(2))
 
 /** Up to 6 significant digits, no exponent. */
 export const amount = (n: number | null | undefined) => {

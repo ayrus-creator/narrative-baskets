@@ -1,6 +1,10 @@
-# narrative-baskets
+# Narrative Baskets
 
-A basket engine that builds safe, diversified token baskets for Solana narratives (CoinGecko categories), using the CoinGecko Pro API and Jupiter quotes.
+Buy a crypto *theme* on Solana (AI, DePIN, memes…) as one safe, diversified basket, in one tap from a phone.
+The server reads every CoinGecko category, keeps only the Solana coins that pass strict safety checks (who can
+mint or freeze, liquidity, holders, wash trading, a live Jupiter exit quote) and weights the survivors. The
+Android app shows each theme's basket, why every other coin was rejected, and buys it through Mobile Wallet
+Adapter, or with play money on devnet.
 
 ## For judges: try it in 60 seconds
 
@@ -13,13 +17,122 @@ A basket engine that builds safe, diversified token baskets for Solana narrative
    from live mainnet data and live Jupiter prices; the buy itself is play money on Solana devnet.
 4. Open **My baskets** to see the basket's value now and its profit or loss, any safety warnings, and
    **Cash out** to sell it back to demo USDC in one tap.
+5. Optional: tap **Share** for an image card, add the **My baskets** and **Theme of the day** widgets to the home
+   screen, and pick USD / INR / EUR in **Settings**. Tap the balance to hide amounts.
 
-Tapping **Connect your wallet** (Mobile Wallet Adapter) works too. **Real (mainnet)** mode is optional: it
-buys real coins through Jupiter and needs a mainnet wallet with funds. The in-app demo account never works there.
+Tapping **Connect your wallet** (Mobile Wallet Adapter, with Sign In With Solana) works too. On a Seeker, the
+header shows a **Seeker** badge and your **.skr** name, and the faucet gives **25** demo USDC instead of 10.
+**Real (mainnet)** mode is optional: it buys real coins through Jupiter and needs a mainnet wallet with funds.
+The in-app demo account never works there.
 
 If the first load takes a moment, the free server is waking up. The app retries by itself.
 
-## Setup
+## Screenshots
+
+| | | | | |
+| --- | --- | --- | --- | --- |
+| `<1. Home: themes>` | `<2. Basket factsheet>` | `<3. Rejected coins and why>` | `<4. Buy approval>` | `<5. My baskets>` |
+| `<6. Cash out>` | `<7. Guardian warning>` | `<8. Share card>` | `<9. Home-screen widgets>` | `<10. Settings / Seeker badge>` |
+
+## How the CoinGecko API is used
+
+All calls go through the server (`server/src/clients/coingecko.ts`) with the Pro API key, a rate limiter and an
+on-disk cache. The app never calls CoinGecko itself.
+
+| Endpoint | Why | Cached |
+| --- | --- | --- |
+| `GET /coins/categories` | The list of themes (narratives) to consider, minus a blocklist of non-narratives | 1 h |
+| `GET /coins/markets?category=…&price_change_percentage=…` | Every coin in a theme: price, market cap, FDV, 24 h volume, 24 h and 7 d change. Feeds the market safety gates, heat, the guardian's prices and "today's change" in My baskets | 30 min |
+| `GET /coins/list?include_platform=true` | Maps each coin to its Solana mint address | 24 h |
+| `GET /coins/{id}/market_chart` | Daily price history: 30-day volatility for the weights and covariance for the riskometer | 1 h |
+| `GET /global/market_cap_chart` | The optional "global" heat benchmark (`npm run heat`) | 30 min |
+| `GET /simple/price?ids=solana` | SOL price, to size a mainnet buy paid in SOL | 1 min |
+| `GET /exchange_rates` | USD → INR / EUR for the app's display currency (`GET /fx`) | 1 h |
+| `GET /onchain/networks/solana/tokens/{mint}/info` | Mint and freeze authority as CoinGecko reports them (both "no" skips the RPC lookup), honeypot flag | 6 h |
+| `GET /onchain/networks/solana/tokens/{mint}/pools` | Best-pool liquidity, DEX volume vs liquidity (wash trading), oldest major pool's age | 1 h |
+| `GET /onchain/networks/solana/tokens/{mint}/top_holders` | Top-10 holder concentration (pools, AMMs, exchanges and burn addresses excluded) | 6 h |
+
+Budget: about 75k calls a month for the background refresh (details under [API](#api)).
+
+## How Solana Mobile is used
+
+- **Mobile Wallet Adapter**: connect, and sign every swap of a basket in one wallet request (mainnet), or the
+  single treasury-co-signed transaction of a demo buy or cash out (devnet). The app's identity is verified on
+  GitHub Pages; reauthorization is silent.
+- **Sign In With Solana**: on connect the app asks the server for a one-time payload (`GET /siws/payload`) and
+  passes it to MWA `authorize` as `sign_in_payload`. The server verifies the wallet's `sign_in_result` and spends
+  the nonce (`POST /siws/verify`). Wallets without Sign In With Solana fall back to a plain `authorize`.
+- **Seeker identity**: `GET /identity/:owner` checks, on mainnet, whether the wallet holds a Seeker Genesis
+  Token (`@solana-mobile/skr-genesis-token`) and reads its `.skr` name (`@solana-mobile/skr-domain`), following
+  docs.solanamobile.com. The app shows a **Seeker** badge and the name; Seeker owners get 25 demo USDC from the
+  faucet instead of 10.
+- **Home-screen widgets** (`react-native-android-widget`, via its config plugin): **My baskets** (total value,
+  today's change) and **Theme of the day** (the top Rising theme you can buy). Tapping opens the app.
+- **Notifications** (`expo-notifications`, local): a weekly digest on Sunday at 18:00 with your baskets' week
+  and any guardian warnings, plus guardian alerts.
+- **Share sheet**: an image card ("I bought the AI basket: 4 safe coins, 33 rejected · Narrative Baskets")
+  captured with `react-native-view-shot` and shared with `expo-sharing`.
+
+## Proof it works
+
+Devnet transactions from the demo (Solana Explorer, devnet):
+
+- Faucet: `<devnet tx link>`
+- Basket buy (one transaction, 4+ coins): `<devnet tx link>`
+- Cash out: `<devnet tx link>`
+- Mainnet basket buy through Jupiter (optional): `<mainnet tx link>`
+
+Tests: `npm test` in `server/` (170 tests, offline fixtures recorded from the live APIs) and in `app/`
+(158 tests: screens, MWA flow, widgets, digest, currency).
+
+## Built during the hackathon
+
+Everything in this repository was written during the hackathon: the first commit (server scaffold) is dated
+2026-12-13, and the commit history shows the build step by step: CoinGecko and Jupiter clients, safety gates,
+authority classes, weights and heat, the snapshot API, the Android app, Mobile Wallet Adapter buys, devnet demo
+mode, the guardian, and the Seeker features.
+
+## Limitations (honest)
+
+- **Demo mode is play money.** Coins, weights and prices are live mainnet data, but demo buys mint mock tokens
+  on devnet at the price a live Jupiter quote gives; nothing trades on a real market.
+- **Real (mainnet) mode** buys real coins through Jupiter, one swap per coin. Wallets may warn about an app
+  identity they haven't reviewed yet.
+- **Safety checks reduce risk, they don't remove it.** They read the latest snapshot (rebuilt every 15 min);
+  a coin can change between snapshots. Tokens behind bridges other than Wormhole Token Bridge show as an
+  unknown program and are rejected.
+- **The free server sleeps** after 15 minutes without traffic; the first request then waits for it to wake.
+- **Widgets and the digest use the last data the app saw.** My baskets on the home screen updates when the app
+  has fresh numbers; the weekly digest is scheduled with this week's figures each time the app runs, so it can be
+  out of date if the app hasn't been opened. Theme of the day fetches fresh data every 30 minutes.
+- **The Seeker perk needs a connected wallet.** The in-app demo account is a new keypair, so it never holds a
+  Seeker Genesis Token.
+- **Android only.** No iOS build.
+
+## Architecture
+
+```
+ CoinGecko Pro API ─┐                    ┌─ Jupiter (quotes, swap build)
+ Solana RPC (mainnet)┼─► server (Node, Hono) ◄┤
+ Seeker / .skr libs ─┘   snapshot every 15 min└─ Solana devnet (demo treasury)
+                              │  REST (JSON)
+                              ▼
+                  Android app (Expo, React Native)
+          MWA · SIWS · widgets · notifications · share sheet
+```
+
+- **Server** (`server/`): builds a snapshot of every basketable theme every 15 minutes (pipeline below) and
+  serves it; requests make no upstream calls. It builds unsigned swap transactions for wallets, runs the devnet
+  demo treasury, the guardian, Seeker identity lookups and Sign In With Solana verification. It holds no user
+  keys.
+- **App** (`app/`): Expo Router screens (Home, factsheet, buy, My baskets, cash out, settings), a wallet layer
+  over Mobile Wallet Adapter, and a sync component that keeps the widgets and the weekly digest up to date. See
+  `app/README.md`.
+- **Deploy**: one Render web service from `render.yaml`.
+
+## Reference
+
+### Setup
 
 ```bash
 cd server
@@ -27,7 +140,7 @@ npm install
 # COINGECKO_API_KEY is read from ~/.env (or the environment). It is never logged or committed.
 ```
 
-## Commands (run in `server/`)
+### Commands (run in `server/`)
 
 | Command | What it does |
 | --- | --- |
@@ -42,7 +155,7 @@ npm install
 | `npm run demo:smoke -- [categoryId] [amountUsd]` | Devnet demo end to end with a throwaway wallet: faucet, build a basket buy, sign, send, portfolio (`DEVNET_RPC_URL=http://127.0.0.1:8899` runs it on `solana-test-validator`) |
 | `npx tsx scripts/captureAuthorityFixtures.ts` | Re-record the real-token authority cases (RENDER, Wormhole WETH, AIXBT, BONK, ATH, GRASS, VIRTUAL) |
 
-## API
+### API
 
 The API serves a snapshot; requests make no upstream calls. On start, and every 15 minutes after, the server rebuilds the full basket of every basketable theme, Jupiter exit quotes included (about 1 RPC call and a few dozen CoinGecko calls). Every 3 hours it first rescans every category to find which themes are basketable (about 265 CoinGecko calls; blocklisted categories are not fetched). The snapshot is kept in memory and written to `server/.cache/snapshot.json` (`SNAPSHOT_FILE`), and is reloaded from there on restart. Until the first snapshot exists, `/narratives` and `/baskets/:id` return 503 with `Retry-After: 60`. CORS is open to every origin unless `CORS_ORIGIN` lists the allowed ones.
 
@@ -61,7 +174,7 @@ At those intervals, background refreshes use about 75k CoinGecko calls a month (
   - 400: a `size` other than the snapshot's ($100).
   - With `ALLOW_LIVE_BASKETS=1`, any theme and size is built on request instead (this costs API calls).
 
-### Watchlist
+#### Watchlist
 
 `/narratives` also returns `watchlist`: themes where 2–3 coins pass every gate (a basket needs 4). This includes themes whose full basket failed at the exit test with 2–3 coins left. Each entry has `passingTokens`, `needed` and the top failure reasons of the other coins. Each reason has a `plain` sentence ("20 coins trade too little each day."). Watchlist themes are not buyable. Basketable entries also carry `riskometer` and `basketExitCost`.
 
@@ -70,7 +183,7 @@ one plain sentence per check); `failedGroups` holds the rest, grouped by the fir
 plain title ("3 coins have trading pools that are too small."). `banner` reads "Not buyable yet: needs 4 safe
 coins, has 3". Heat labels are HOT / WARM / COOLING in the API; the app shows them as Rising / Steady / Fading.
 
-### Buying a basket
+#### Buying a basket
 
 - `POST /swap/build`, body `{ userPublicKey, inputMint, amountUsd, categoryId }`:
   - `inputMint` is USDC or SOL (`So111…112`). `amountUsd` must be between 1 and 1,000. `categoryId` must be a buyable theme in the current snapshot.
@@ -89,7 +202,7 @@ coins, has 3". Heat labels are HOT / WARM / COOLING in the API; the app shows th
   - The server holds no user keys and signs nothing. Keyless Jupiter works at 0.5 requests/s; `JUPITER_API_KEY` (server-side only) raises that.
 - `POST /swap/status`, body `{ signatures: [...] }` (1–20): each signature's `state` (`confirmed`, `pending`, `failed` with `err`, or `not_found`).
 
-### Demo mode (devnet)
+#### Demo mode (devnet)
 
 Wallets refuse to sign for an app identity they haven't reviewed yet (Solflare flags it as a scam), so the app
 also has a **Demo mode** on Solana devnet. The selection is unchanged: themes, safety checks, baskets, weights
@@ -102,7 +215,7 @@ and prices are the same live mainnet data. Only the execution is play money:
   treasury secret and the coin's mainnet mint (HMAC-SHA256), so the mainnet → devnet mapping needs no storage and
   survives restarts. Mints are created on demand, and ahead of time for the current baskets.
 - `GET /demo/info`: cluster, treasury address and SOL, demo USDC mint.
-- `POST /demo/faucet`, body `{ userPublicKey }`: mints 10 demo USDC to the wallet (creating its token account).
+- `POST /demo/faucet`, body `{ userPublicKey }`: mints 10 demo USDC to the wallet (25 if it holds a Seeker Genesis Token), creating its token account. The response says whether the Seeker perk applied (`seeker`).
   At most 6 per wallet and 60 per IP per hour (generous: judges may share a venue's IP), and only while the
   wallet holds under 50.
 - `POST /demo/swap/build`, body `{ userPublicKey, categoryId, amountUsd }`: ONE legacy transaction (≈800 bytes
@@ -135,7 +248,7 @@ script tells you to fund the printed address at https://faucet.solana.com (devne
 raises the limit). A user's first buy costs the treasury ≈0.002 SOL of rent per coin (Token-2022 accounts), and
 each new mock mint ≈0.003 SOL. Paste the printed value into Render as `DEVNET_TREASURY_SECRET`.
 
-## App (`app/`)
+### App (`app/`)
 
 An Android app (Expo, from the official Solana Mobile `expo-kit-minimal` template) with these screens:
 - Home: buyable themes and the watchlist.
@@ -146,7 +259,7 @@ An Android app (Expo, from the official Solana Mobile `expo-kit-minimal` templat
 
 It reads the server URL from `EXPO_PUBLIC_API_URL` and holds no keys. See `app/README.md`.
 
-## Deploy (Render)
+### Deploy (Render)
 
 `render.yaml` at the repo root is a Render Blueprint for one Node web service (root `server/`, `npm ci --include=dev`, `npm start`, health check `/health`).
 
@@ -161,7 +274,7 @@ Notes:
 - Render's free instances sleep after 15 minutes without traffic, which stops the background refresh. On wake-up the server serves the old snapshot while it rebuilds. A paid instance stays awake.
 - Render's disk is ephemeral. Without a persistent disk, the snapshot and the API cache are rebuilt after each deploy or restart.
 
-## Pipeline (`server/src/engine/`)
+### Pipeline (`server/src/engine/`)
 
 1. **universe**: categories, then markets per category, then Solana mints from `/coins/list?include_platform=true` (cached 24h). A category is eligible with 4+ Solana tokens that have a market cap.
 2. **safety**: stablecoin/wrapped/LST exclusion, 24h volume, FDV/market cap, mint and freeze authority (see below), honeypot flag, best-pool liquidity, DEX volume/liquidity (wash trading), oldest major pool age, and top-10 holders. Holder concentration excludes pool, AMM, exchange and burn addresses. Market-level gates run for every token. Onchain gates run for the top 40 by market cap that pass the market gates.

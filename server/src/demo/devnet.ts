@@ -327,8 +327,8 @@ export class DemoService {
     return accounts.filter((a) => a.mint === usdcMint).reduce((s, a) => s + a.raw, 0n);
   }
 
-  /** Send `faucetUsdc` demo USDC to `owner` (the treasury mints it and pays for the token account). */
-  async faucet(owner: string): Promise<{ signature: string; amount: number; balance: number; mint: string }> {
+  /** Send `usdc` (default `faucetUsdc`) demo USDC to `owner` (the treasury mints it and pays for the token account). */
+  async faucet(owner: string, usdc: number = D.faucetUsdc): Promise<{ signature: string; amount: number; balance: number; mint: string }> {
     await this.assertFunded();
     const user = new PublicKey(owner);
     const have = await this.usdcBalanceRaw(owner);
@@ -337,10 +337,10 @@ export class DemoService {
     }
     const mint = await this.ensureMint(this.usdc);
     const ata = await associatedTokenAddress(user, mint);
-    const amount = BigInt(D.faucetUsdc * 1e6);
+    const amount = BigInt(Math.round(usdc * 1e6));
     const signature = await this.sendAndConfirm([createAtaIdempotent(this.treasury.publicKey, ata, user, mint), mintTo(mint, ata, this.treasury.publicKey, amount)]);
-    this.log(`faucet: ${D.faucetUsdc} USDC to ${owner} (${signature})`);
-    return { signature, amount: D.faucetUsdc, balance: Number(have + amount) / 1e6, mint: mint.toBase58() };
+    this.log(`faucet: ${usdc} USDC to ${owner} (${signature})`);
+    return { signature, amount: usdc, balance: Number(have + amount) / 1e6, mint: mint.toBase58() };
   }
 
   private async decimalsOf(t: { mint: string; metrics?: { decimals?: number | null } }): Promise<number | null> {

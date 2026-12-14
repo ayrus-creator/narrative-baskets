@@ -77,6 +77,8 @@ export const config = {
     /** Override with DEVNET_RPC_URL. */
     rpcUrl: "https://api.devnet.solana.com",
     faucetUsdc: 10,
+    /** Seeker perk: wallets holding a Seeker Genesis Token (mainnet) get this much instead. */
+    seekerFaucetUsdc: 25,
     /** No faucet once the wallet holds this much demo USDC. */
     faucetMaxBalanceUsdc: 50,
     /** Faucet drips per wallet and per client IP, per hour. */

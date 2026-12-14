@@ -1,7 +1,9 @@
-import { Text } from 'react-native'
+import { Pressable, Text } from 'react-native'
 import { useDemoBook } from '@/components/guardian'
+import { useSettings } from '@/components/settings-provider'
 import { Card, Muted, PnL, colors, styles } from '@/components/ui'
 import { usd } from '@/lib/format'
+import { secret } from '@/lib/money'
 import { untracked, valuePurchase } from '@/lib/purchases'
 
 /**
@@ -10,6 +12,7 @@ import { untracked, valuePurchase } from '@/lib/purchases'
  */
 export function BalanceCard({ onPress }: { onPress?: () => void }) {
   const { on, purchases, portfolio, prices } = useDemoBook()
+  const { hidden, toggleHidden } = useSettings()
   if (!on || !portfolio.data) return null
   const open = (purchases.data ?? []).filter((p) => !p.cashedOut)
   let value = 0
@@ -29,15 +32,27 @@ export function BalanceCard({ onPress }: { onPress?: () => void }) {
     <Card onPress={onPress}>
       {inBaskets === 0 && open.length === 0 ? (
         <>
-          <Text style={styles.h2}>You have {usdc} demo USDC</Text>
+          <Pressable
+            onPress={toggleHidden}
+            accessibilityRole="button"
+            accessibilityLabel={hidden ? 'Show amounts' : 'Hide amounts'}
+          >
+            <Text style={styles.h2}>You have {secret(usdc)} demo USDC</Text>
+          </Pressable>
           <Muted>Pick a theme below and buy it as one basket.</Muted>
         </>
       ) : (
         <>
-          <Muted>Your money</Muted>
-          <Text style={styles.h2}>
-            {usdc} demo USDC + {usd(inBaskets)} in baskets {change != null ? <PnL pct={change} /> : null}
-          </Text>
+          <Muted>Your money · tap to {hidden ? 'show' : 'hide'}</Muted>
+          <Pressable
+            onPress={toggleHidden}
+            accessibilityRole="button"
+            accessibilityLabel={hidden ? 'Show amounts' : 'Hide amounts'}
+          >
+            <Text style={styles.h2}>
+              {secret(usdc)} demo USDC + {usd(inBaskets)} in baskets {change != null ? <PnL pct={change} /> : null}
+            </Text>
+          </Pressable>
         </>
       )}
       {onPress ? <Text style={{ color: colors.primary, fontWeight: '600' }}>My baskets ›</Text> : null}

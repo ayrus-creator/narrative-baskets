@@ -12,7 +12,8 @@ import { useWallet } from '@/components/wallet-provider'
 import { api, CashOut, SwapStatus } from '@/lib/api'
 import { demoBuyError } from '@/lib/demo'
 import type { PlainError } from '@/lib/errors'
-import { amount, base64ToBytes, solscanTx, usd } from '@/lib/format'
+import { amount, base64ToBytes, solscanTx, usd, usdcAmount } from '@/lib/format'
+import { useSettings } from '@/components/settings-provider'
 import { WalletTimeoutError } from '@/lib/mwa'
 import { EARLIER, untracked, updatePurchases } from '@/lib/purchases'
 
@@ -36,6 +37,7 @@ export default function CashOutScreen() {
   const owner = wallet.account?.address
   const queryClient = useQueryClient()
   const { purchases, portfolio } = useDemoBook()
+  useSettings() // re-render when the currency or "hide amounts" changes
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' })
   const [error, setError] = useState<PlainError | null>(null)
 
@@ -84,7 +86,7 @@ export default function CashOutScreen() {
       const r = await wallet.signAndSendSerialized([base64ToBytes(build.transaction)], {
         title: `Cash out ${title}?`,
         pay: build.legs.map((l) => `${amount(l.amount)} ${l.symbol}`).join(', '),
-        get: [`${usd(build.usdcOut)} demo USDC`],
+        get: [`${build.usdcOut.toFixed(2)} demo USDC`],
       })
       const signature = r.outcomes[0]?.signature
       if (!signature) throw new Error(r.outcomes[0]?.error ?? 'The wallet sent nothing')
@@ -160,7 +162,7 @@ export default function CashOutScreen() {
                 <Text style={styles.h2}>
                   {amount(l.amount)} {l.symbol}
                 </Text>
-                <Text style={styles.body}>for {usd(l.usdOut)} demo USDC</Text>
+                <Text style={styles.body}>for {usdcAmount(l.usdOut)} demo USDC</Text>
                 <Muted>
                   {l.usdSource === 'jupiter' ? 'Live Jupiter mainnet price' : 'CoinGecko price (no live quote now)'}
                 </Muted>
@@ -168,7 +170,7 @@ export default function CashOutScreen() {
             ))}
             <Card>
               <Text style={styles.body}>
-                You get <Text style={{ fontWeight: '700' }}>{usd(phase.build.usdcOut)} demo USDC</Text>
+                You get <Text style={{ fontWeight: '700' }}>{usdcAmount(phase.build.usdcOut)} demo USDC</Text>
                 {purchase ? (
                   <>
                     {' '}
@@ -213,7 +215,7 @@ export default function CashOutScreen() {
                       : 'Confirming on devnet…'}
               </Text>
               {phase.status?.state === 'confirmed' ? (
-                <Text style={styles.body}>{usd(phase.build.usdcOut)} demo USDC is back in your wallet.</Text>
+                <Text style={styles.body}>{usdcAmount(phase.build.usdcOut)} demo USDC is back in your wallet.</Text>
               ) : null}
               {phase.status?.state === 'failed' ? (
                 <ErrorBox

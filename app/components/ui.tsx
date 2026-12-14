@@ -1,5 +1,6 @@
 import { PropsWithChildren, ReactNode, useState } from 'react'
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native'
+import { useSettings } from '@/components/settings-provider'
 import type { Heat, HeatLabel, RiskLevel } from '@/lib/api'
 import { riskLabel, signedPct, signedUsd, TREND_EXPLAINER, trendWord, vsSolana } from '@/lib/format'
 
@@ -67,6 +68,7 @@ export function Trend({ heat }: { heat: Heat }) {
 
 /** "+$1.20 (+4.3%)" in green, red or grey; without `usd`, just "(+4.3%)". */
 export function PnL({ usd, pct }: { usd?: number | null; pct: number | null }) {
+  useSettings() // re-render when the currency or "hide amounts" changes
   const sign = usd ?? pct
   if (sign == null) return <Text style={styles.muted}>–</Text>
   const up = usd != null ? usd > 0.004 : sign > 0.0004

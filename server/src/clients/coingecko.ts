@@ -45,6 +45,22 @@ export class CoinGeckoClient implements MarketDataSource, PriceSource {
     return p;
   }
 
+  /**
+   * GET /exchange_rates (BTC-based) turned into units per 1 USD for the app's display currencies:
+   * { usd: 1, inr: 84.1, eur: 0.95 }.
+   */
+  async fxPerUsd(currencies: readonly string[] = ["usd", "inr", "eur"]): Promise<Record<string, number>> {
+    const r = await this.get<{ rates?: Record<string, { value?: number }> }>("/exchange_rates", {}, 3600);
+    const usd = r.rates?.usd?.value;
+    if (!usd || !(usd > 0)) throw new Error("CoinGecko returned no USD exchange rate");
+    const out: Record<string, number> = {};
+    for (const c of currencies) {
+      const v = r.rates?.[c]?.value;
+      if (v && v > 0) out[c] = c === "usd" ? 1 : v / usd;
+    }
+    return out;
+  }
+
   categories() {
     return this.get<CgCategory[]>("/coins/categories", {}, config.cacheTtlSec.categories);
   }
