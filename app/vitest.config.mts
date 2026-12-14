@@ -8,7 +8,13 @@ export default defineConfig({
       // Mobile Wallet Adapter is Android-only, so tests resolve the Android variant of native modules.
       platform: 'android',
       // Mocks for the native modules these libraries expect to find at runtime.
-      presets: [presets.asyncStorage(), presets.gestureHandler(), presets.reanimated(), presets.safeAreaContext()],
+      presets: [
+        presets.asyncStorage(),
+        presets.gestureHandler(),
+        presets.reanimated(),
+        presets.safeAreaContext(),
+        presets.svg(),
+      ],
     }),
   ],
   resolve: {

@@ -37,3 +37,26 @@ vi.mock('expo-sharing', () => ({
   isAvailableAsync: vi.fn(async () => true),
   shareAsync: vi.fn(async () => undefined),
 }))
+
+// Animation and effects libraries (installed for the design pass): render children, or nothing, without native code.
+vi.mock('lottie-react-native', () => ({ default: () => null }))
+vi.mock('@rive-app/react-native', () => {
+  const names = new Proxy({}, { get: (_t, k) => k })
+  return {
+    RiveView: () => null,
+    NitroRiveView: () => null,
+    useRive: () => ({ riveViewRef: null, setHybridRef: () => undefined }),
+    useRiveFile: () => ({ riveFile: null, isLoading: false, error: null }),
+    Fit: names,
+    Alignment: names,
+  }
+})
+vi.mock('expo-blur', () => ({ BlurView: (p: { children?: unknown }) => p.children ?? null }))
+vi.mock('expo-linear-gradient', () => ({ LinearGradient: (p: { children?: unknown }) => p.children ?? null }))
+vi.mock('expo-haptics', () => ({
+  ImpactFeedbackStyle: { Light: 'light', Medium: 'medium', Heavy: 'heavy', Rigid: 'rigid', Soft: 'soft' },
+  NotificationFeedbackType: { Success: 'success', Warning: 'warning', Error: 'error' },
+  impactAsync: vi.fn(async () => undefined),
+  notificationAsync: vi.fn(async () => undefined),
+  selectionAsync: vi.fn(async () => undefined),
+}))
