@@ -52,3 +52,21 @@ await demo.confirm(sig);
 console.log(`buy confirmed: https://solscan.io/tx/${sig}?cluster=devnet`);
 
 console.log("portfolio", JSON.stringify(await demo.portfolio(owner, [], () => []), null, 2));
+
+// Cash out the whole basket: ONE transaction, the user burns the coins, the treasury mints demo USDC.
+const t1 = Date.now();
+const out = await demo.buildCashOut(
+  { userPublicKey: owner, coins: built.legs.map((l) => ({ mainnetMint: l.mainnetMint, amountRaw: l.amountOutRaw })) },
+  (m) => {
+    const t = basket.tokens.find((x) => x.mint === m);
+    return t ? { symbol: t.symbol, name: t.name, priceUsd: t.priceUsd } : null;
+  },
+);
+console.log(`cash out built in ${Date.now() - t1} ms:`, out.legs.map((l) => `${l.amount} ${l.symbol} -> $${l.usdOut} (${l.usdSource})`).join(", "), `total $${out.usdcOut}`, out.warnings);
+const ctx = VersionedTransaction.deserialize(Buffer.from(out.transaction, "base64"));
+console.log(`cash-out tx ${ctx.serialize().length} bytes`);
+ctx.addSignature(user.publicKey, await user.signBytes(ctx.message.serialize()));
+const csig = await devnet.sendTransaction(Buffer.from(ctx.serialize()).toString("base64"));
+await demo.confirm(csig);
+console.log(`cash out confirmed: https://solscan.io/tx/${csig}?cluster=devnet`);
+console.log("portfolio after", JSON.stringify(await demo.portfolio(owner, [], () => []), null, 2));

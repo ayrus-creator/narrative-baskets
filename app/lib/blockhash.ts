@@ -68,6 +68,15 @@ function signerLayout(wire: Uint8Array): {
   return { count: sigs.value, countSize: sigs.size, messageAt, signers }
 }
 
+/** The signer keys and the signature count's size of a wire transaction. */
+export function signerKeys(wire: Uint8Array): { countSize: number; signers: Uint8Array[] } {
+  const { countSize, signers } = signerLayout(wire)
+  return { countSize, signers }
+}
+
+/** The message bytes (what every signer signs) of a wire transaction. */
+export const messageOf = (wire: Uint8Array) => wire.subarray(signerLayout(wire).messageAt)
+
 const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i])
 
 /**

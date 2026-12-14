@@ -38,6 +38,8 @@ export interface RejectedToken {
   symbol: string;
   name: string;
   mint: string;
+  /** CoinGecko price (null if unknown). */
+  priceUsd?: number | null;
   stage: RejectionStage;
   reasons: string[];
   checks: CheckResult[];
@@ -106,7 +108,7 @@ function rejectedFrom(s: SafetyResult, stage: RejectionStage, reasons: string[],
   const m = s.token.market;
   const checks = exit ? [...s.checks, exitCheck(exit.result, exit.maxImpact)] : s.checks;
   return {
-    coinId: m.id, symbol: m.symbol.toUpperCase(), name: m.name, mint: s.token.mint, stage, reasons, checks, metrics: s.metrics,
+    coinId: m.id, symbol: m.symbol.toUpperCase(), name: m.name, mint: s.token.mint, priceUsd: m.current_price ?? null, stage, reasons, checks, metrics: s.metrics,
     plain: plainReasons(checks, s.metrics, { exit: exit?.result, note: STAGE_NOTE[stage](reasons) }),
     ...(exit ? { exit: exit.result } : {}),
   };

@@ -152,3 +152,29 @@ export function createMintInstructions(
     initializeTokenMetadata(mint, authority, authority, m),
   ];
 }
+
+/** BurnChecked (15): the owner destroys `amount` base units from `account`. */
+export function burnChecked(account: PublicKey, mint: PublicKey, owner: PublicKey, amount: bigint, decimals: number): TransactionInstruction {
+  return new TransactionInstruction({
+    programId: TOKEN_2022_PROGRAM,
+    keys: [
+      { pubkey: account, isSigner: false, isWritable: true },
+      { pubkey: mint, isSigner: false, isWritable: true },
+      { pubkey: owner, isSigner: true, isWritable: false },
+    ],
+    data: Buffer.concat([Buffer.from([15]), u64(amount), Buffer.from([decimals])]),
+  });
+}
+
+/** CloseAccount (9): an empty token account is closed and its rent goes to `destination`. */
+export function closeAccount(account: PublicKey, destination: PublicKey, owner: PublicKey): TransactionInstruction {
+  return new TransactionInstruction({
+    programId: TOKEN_2022_PROGRAM,
+    keys: [
+      { pubkey: account, isSigner: false, isWritable: true },
+      { pubkey: destination, isSigner: false, isWritable: true },
+      { pubkey: owner, isSigner: true, isWritable: false },
+    ],
+    data: Buffer.from([9]),
+  });
+}

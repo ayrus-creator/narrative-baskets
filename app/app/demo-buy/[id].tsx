@@ -1,13 +1,17 @@
+import AsyncStorage from '@react-native-async-storage/async-storage'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { router, Stack, useLocalSearchParams } from 'expo-router'
 import { useEffect, useState } from 'react'
 import { Linking, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
-import { DemoBanner, DemoFeesNote, FaucetButton } from '@/components/demo'
-import { Banner, Button, Card, Muted, SectionTitle, colors, styles } from '@/components/ui'
+import { DemoBanner, DemoFeesNote, FaucetButton, TryInstantly } from '@/components/demo'
+import { ErrorBox } from '@/components/error-box'
+import { Button, Card, Muted, SectionTitle, colors, styles } from '@/components/ui'
 import { WalletButton } from '@/components/wallet-button'
 import { useWallet } from '@/components/wallet-provider'
 import { api, DemoBuild, SwapStatus } from '@/lib/api'
 import { demoBuyError } from '@/lib/demo'
+import type { PlainError } from '@/lib/errors'
+import { purchaseFromBuild, updatePurchases, upsert } from '@/lib/purchases'
 import { amount, base64ToBytes, parseAmount, solscanTx, usd } from '@/lib/format'
 import { WalletTimeoutError } from '@/lib/mwa'
 
@@ -33,7 +37,7 @@ export default function DemoBuyScreen() {
   const queryClient = useQueryClient()
   const [text, setText] = useState('5')
   const [phase, setPhase] = useState<Phase>({ kind: 'form' })
-  const [error, setError] = useState<{ text: string; needsUsdc?: boolean } | null>(null)
+  const [error, setError] = useState<PlainError | null>(null)
   const parsed = parseAmount(text)
   const owner = wallet.account?.address
   const portfolio = useQuery({
@@ -64,13 +68,25 @@ export default function DemoBuyScreen() {
       // Rebuilt now: the treasury's signature binds the blockhash, so the wallet can't refresh it itself.
       build = await api.demoBuild({ userPublicKey: owner, categoryId: id, amountUsd: previewed.input.amountUsd })
       setPhase({ kind: 'signing', build })
-      const r = await wallet.signAndSendSerialized([base64ToBytes(build.transaction)])
+      const r = await wallet.signAndSendSerialized([base64ToBytes(build.transaction)], {
+        title: `Buy ${build.categoryName ?? 'this basket'}?`,
+        pay: `${build.input.amount} demo USDC`,
+        get: build.legs.map((l) => `${amount(l.amountOut)} ${l.symbol}`),
+      })
       const outcome = r.outcomes[0]
       if (!outcome?.signature) throw new Error(outcome?.error ?? 'The wallet sent nothing')
-      setPhase({ kind: 'sent', build, signature: outcome.signature, status: null, sentAt: Date.now() })
+      // Recorded on the phone for My baskets (what was paid and got), pending until confirmed.
+      const signature = outcome.signature
+      await updatePurchases(AsyncStorage, owner, (list) => upsert(list, purchaseFromBuild(build, signature))).catch(
+        () => undefined,
+      )
+      void queryClient.invalidateQueries({ queryKey: ['demo-purchases'] })
+      setPhase({ kind: 'sent', build, signature, status: null, sentAt: Date.now() })
     } catch (e) {
       if (e instanceof WalletTimeoutError) {
-        setError({ text: 'The wallet took longer than 90 seconds. If it sent the buy anyway, it shows in My baskets.' })
+        setError({
+          text: 'The wallet took longer than 90 seconds. If it sent the buy anyway, the coins show in My baskets.',
+        })
       } else setError(demoBuyError(e))
       setPhase({ kind: 'preview', build })
     }
@@ -86,13 +102,21 @@ export default function DemoBuyScreen() {
         const status = statuses[0] ?? null
         const gaveUp = Date.now() - sent.sentAt > POLL_FOR_MS && status?.state !== 'confirmed'
         setPhase({ ...sent, status, gaveUp })
-        if (status?.state === 'confirmed') void queryClient.invalidateQueries({ queryKey: ['demo-portfolio'] })
+        if ((status?.state === 'confirmed' || status?.state === 'failed') && owner) {
+          await updatePurchases(AsyncStorage, owner, (list) =>
+            status.state === 'failed'
+              ? list.filter((p) => p.id !== sent.signature)
+              : list.map((p) => (p.id === sent.signature ? { ...p, pending: false } : p)),
+          ).catch(() => undefined)
+          void queryClient.invalidateQueries({ queryKey: ['demo-purchases'] })
+          void queryClient.invalidateQueries({ queryKey: ['demo-portfolio'] })
+        }
       } catch {
         setPhase({ ...sent })
       }
     }, POLL_MS)
     return () => clearTimeout(timer)
-  }, [sent, queryClient])
+  }, [sent, queryClient, owner])
 
   return (
     <>
@@ -103,6 +127,7 @@ export default function DemoBuyScreen() {
           <Card>
             <Text style={styles.body}>Connect a wallet to buy with demo USDC.</Text>
             <WalletButton />
+            <TryInstantly />
           </Card>
         ) : (
           <Card>
@@ -117,7 +142,7 @@ export default function DemoBuyScreen() {
           </Card>
         )}
 
-        {error ? <Banner kind="danger">{error.text}</Banner> : null}
+        {error ? <ErrorBox error={error} /> : null}
         {error?.needsUsdc && owner ? <FaucetButton variant="primary" /> : null}
 
         {phase.kind === 'form' || phase.kind === 'building' ? (
@@ -163,7 +188,7 @@ export default function DemoBuyScreen() {
                 {phase.status?.state === 'confirmed'
                   ? 'Basket bought (devnet)'
                   : phase.status?.state === 'failed'
-                    ? 'The buy failed on-chain'
+                    ? "The buy didn't go through"
                     : phase.gaveUp
                       ? 'Not confirmed yet'
                       : 'Confirming on devnet…'}
@@ -175,7 +200,12 @@ export default function DemoBuyScreen() {
                 </Muted>
               ) : null}
               {phase.status?.state === 'failed' ? (
-                <Text style={{ color: colors.danger }}>{JSON.stringify(phase.status.err)}</Text>
+                <ErrorBox
+                  error={{
+                    text: 'The network turned this buy down, so no demo USDC was spent. Try again.',
+                    detail: JSON.stringify(phase.status.err),
+                  }}
+                />
               ) : null}
               <Pressable onPress={() => Linking.openURL(solscanTx(phase.signature, true))} accessibilityRole="link">
                 <Text style={{ color: colors.primary, fontWeight: '600' }}>View on Solscan (devnet) ›</Text>

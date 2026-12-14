@@ -4,7 +4,7 @@ import { config } from "./config.js";
 import type { Deps } from "./context.js";
 import { AuthorityInspector } from "./engine/authority.js";
 import { type BasketResult, buildBasket } from "./engine/basket.js";
-import { type NarrativeList, type NarrativeSummary, listNarratives, markDuplicates, onWatchlist } from "./engine/narratives.js";
+import { type NarrativeList, type NarrativeSummary, type WatchCoin, listNarratives, markDuplicates, onWatchlist, shortReason } from "./engine/narratives.js";
 
 export interface Snapshot {
   /** When the baskets (prices, gates, exit quotes) were last rebuilt. */
@@ -130,7 +130,15 @@ export class SnapshotService {
       const b = baskets[n.id]!;
       const passing = b.rejected.filter((r) => r.stage === "not_selected").map((r) => r.symbol);
       if (onWatchlist(passing.length)) {
-        watchlist.push({ ...n, flag: "watchlist", basket: undefined, passingTokens: passing, needed: config.weights.minTokens });
+        const coins: WatchCoin[] = b.rejected.map((r) => {
+          const passed = r.stage === "not_selected";
+          const failures =
+            r.stage === "history"
+              ? [{ check: "history", short: shortReason("history"), plain: r.plain.at(-1) ?? "Not enough price history." }]
+              : r.checks.flatMap((c, i) => (c.status === "fail" ? [{ check: c.id, short: shortReason(c.id), plain: r.plain[i] ?? c.name }] : []));
+          return { coinId: r.coinId, symbol: r.symbol, name: r.name, mint: r.mint, priceUsd: r.priceUsd ?? null, passed, plain: r.plain, failures: passed ? [] : failures };
+        });
+        watchlist.push({ ...n, flag: "watchlist", basket: undefined, passingTokens: passing, needed: config.weights.minTokens, coins });
       }
     }
     watchlist.sort((a, b) => b.heat.score - a.heat.score);

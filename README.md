@@ -2,6 +2,23 @@
 
 A basket engine that builds safe, diversified token baskets for Solana narratives (CoinGecko categories), using the CoinGecko Pro API and Jupiter quotes.
 
+## For judges: try it in 60 seconds
+
+**APK:** `<APK download link: to be added>` (Android 7+; no wallet app, no SOL and no sign-up needed).
+
+1. Install the APK and open **Narrative Baskets**.
+2. Tap **Try it now (no wallet needed)**. The app creates a demo account on the phone and gives it
+   **10 demo USDC**.
+3. Tap a theme, then **Buy with demo USDC (devnet)**, and approve in the app's sheet. The coins and amounts come
+   from live mainnet data and live Jupiter prices; the buy itself is play money on Solana devnet.
+4. Open **My baskets** to see the basket's value now and its profit or loss, any safety warnings, and
+   **Cash out** to sell it back to demo USDC in one tap.
+
+Tapping **Connect your wallet** (Mobile Wallet Adapter) works too. **Real (mainnet)** mode is optional: it
+buys real coins through Jupiter and needs a mainnet wallet with funds. The in-app demo account never works there.
+
+If the first load takes a moment, the free server is waking up. The app retries by itself.
+
 ## Setup
 
 ```bash
@@ -48,6 +65,11 @@ At those intervals, background refreshes use about 75k CoinGecko calls a month (
 
 `/narratives` also returns `watchlist`: themes where 2–3 coins pass every gate (a basket needs 4). This includes themes whose full basket failed at the exit test with 2–3 coins left. Each entry has `passingTokens`, `needed` and the top failure reasons of the other coins. Each reason has a `plain` sentence ("20 coins trade too little each day."). Watchlist themes are not buyable. Basketable entries also carry `riskometer` and `basketExitCost`.
 
+`GET /watchlist/:id`: one watchlist theme coin by coin. `passed` holds the coins that pass every check (with
+one plain sentence per check); `failedGroups` holds the rest, grouped by the first check each one fails, with a
+plain title ("3 coins have trading pools that are too small."). `banner` reads "Not buyable yet: needs 4 safe
+coins, has 3". Heat labels are HOT / WARM / COOLING in the API; the app shows them as Rising / Steady / Fading.
+
 ### Buying a basket
 
 - `POST /swap/build`, body `{ userPublicKey, inputMint, amountUsd, categoryId }`:
@@ -81,18 +103,32 @@ and prices are the same live mainnet data. Only the execution is play money:
   survives restarts. Mints are created on demand, and ahead of time for the current baskets.
 - `GET /demo/info`: cluster, treasury address and SOL, demo USDC mint.
 - `POST /demo/faucet`, body `{ userPublicKey }`: mints 10 demo USDC to the wallet (creating its token account).
-  At most 3 per wallet and 10 per IP per hour, and only while the wallet holds under 50.
+  At most 6 per wallet and 60 per IP per hour (generous: judges may share a venue's IP), and only while the
+  wallet holds under 50.
 - `POST /demo/swap/build`, body `{ userPublicKey, categoryId, amountUsd }`: ONE legacy transaction (≈800 bytes
   for 4 coins) in which the user transfers `amountUsd` demo USDC to the treasury and the treasury creates the
   user's token accounts and mints each coin. Each coin gets `amountUsd × weight`, and the amount minted is what a
   **live mainnet Jupiter quote** gives for that much USDC (the CoinGecko price if Jupiter can't quote it). The
   transaction is simulated, then signed by the treasury (fee payer, slot 0) with a fresh devnet blockhash
   (~60 s); the wallet adds the user's signature (slot 1) and sends it.
+- `POST /demo/cashout/build`, body `{ userPublicKey, coins: [{ mainnetMint, amountRaw }] }` (1–10 coins):
+  ONE transaction selling demo coins back for demo USDC. The user burns each coin (capped at what the wallet
+  holds; an emptied token account is closed, its rent back to the treasury). The treasury mints the demo USDC
+  that a **live Jupiter mainnet quote** (coin → USDC) gives for them, or the CoinGecko price if Jupiter can't
+  quote. Treasury-signed and fee-paying, like a buy (≈760 bytes for 4 coins). 422 `nothing_to_sell` if the wallet
+  holds none of them.
 - `POST /demo/swap/status`, body `{ signatures }`: devnet confirmation status.
 - `GET /demo/portfolio/:owner`: the wallet's demo coins, valued at the snapshot's mainnet prices, with the
   themes holding each coin, plus its demo USDC.
+- `POST /demo/check`, body `{ categoryIds, mints }` (the guardian): for each mainnet mint, its price and
+  whether it still passes every safety check in the latest snapshot, with a short and a plain reason when it
+  doesn't (`"pool too small"`, "Its biggest trading pool holds only $120k (minimum $250k)."); for each theme,
+  its trend (Rising / Steady / Fading), its 7-day change vs Solana, and whether it's still buyable.
 
-Without `DEVNET_TREASURY_SECRET` the demo endpoints answer 501; a treasury under 0.05 SOL answers 503.
+Builds (buy and cash out) allow 60 a minute per IP. Without `DEVNET_TREASURY_SECRET` the demo endpoints
+answer 501; a treasury under 0.05 SOL answers 503 (`treasury_empty`, which the app shows as a polite "try
+again later"). Below 0.5 SOL the server logs `WARNING: demo treasury is low on devnet SOL … Refill <address>`
+(checked every 5 minutes, logged at most every 10).
 
 **Setting up the treasury.** In `server/`, run `npm run demo:treasury`. Devnet's RPC airdrop is closed, so the
 script tells you to fund the printed address at https://faucet.solana.com (devnet, 5 SOL; signing in with GitHub

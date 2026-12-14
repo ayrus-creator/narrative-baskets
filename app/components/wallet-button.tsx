@@ -13,7 +13,20 @@ export function WalletButton() {
   async function onPress() {
     setBusy(true)
     try {
-      if (account) await disconnect()
+      if (account?.instant) {
+        const ok = await new Promise<boolean>((resolve) =>
+          Alert.alert(
+            'Sign out of the demo account?',
+            'Its demo coins and USDC stay on devnet, but this phone forgets the account, so you can’t use them again.',
+            [
+              { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
+              { text: 'Sign out', style: 'destructive', onPress: () => resolve(true) },
+            ],
+            { cancelable: true, onDismiss: () => resolve(false) },
+          ),
+        )
+        if (ok) await disconnect()
+      } else if (account) await disconnect()
       else await connect()
     } catch (e) {
       Alert.alert('Wallet', describeMwaError(e))
@@ -40,7 +53,11 @@ export function WalletButton() {
       ]}
     >
       <Text style={{ color: account ? colors.primary : '#fff', fontWeight: '700' }}>
-        {busy ? '…' : account ? `${shortAddress(account.address)} · Disconnect` : 'Connect wallet'}
+        {busy
+          ? '…'
+          : account
+            ? `${account.instant ? 'Demo account' : shortAddress(account.address)} · ${account.instant ? 'Sign out' : 'Disconnect'}`
+            : 'Connect wallet'}
       </Text>
     </Pressable>
   )

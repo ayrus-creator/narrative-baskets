@@ -217,20 +217,23 @@ export function normalizeNativeError(e: unknown): unknown {
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
-/** A sentence for the user, keeping the wallet's own words. */
+/** A plain sentence for the user (the technical code and message: lib/errors.ts walletError's detail). */
 export function describeMwaError(e: unknown): string {
   const code = errorCode(e)
-  const raw = message(e)
   if (code.startsWith('ERROR_AUTHORIZATION_FAILED'))
-    return `The wallet didn't authorize the app (${raw}). Open the wallet, make sure it's on the right network (devnet in Demo mode, mainnet in Real), and try again.`
-  if (code.startsWith('ERROR_NOT_SIGNED')) return `The wallet didn't sign (${raw}).`
-  if (code === 'ERROR_WALLET_NOT_FOUND') return 'No Solana wallet app that supports Mobile Wallet Adapter is installed.'
+    return "The wallet didn't connect. Open the wallet, check it's on the right network (devnet in Demo mode, mainnet in Real), and try again."
+  if (code.startsWith('ERROR_NOT_SIGNED')) return 'You declined in the wallet, so nothing happened.'
+  if (code === 'ERROR_WALLET_NOT_FOUND')
+    return 'No Solana wallet app is installed. Install one (for the demo: Fake Wallet) and try again.'
   if (code === 'ERROR_SESSION_CLOSED' || code === 'ERROR_ASSOCIATION_CANCELLED')
-    return `The wallet closed before finishing (${raw}).`
+    return 'The wallet closed before finishing. Nothing was sent; try again.'
   if (code === 'ERROR_SESSION_TIMEOUT') return 'The wallet took too long to open. Try again.'
-  if (code === 'ERROR_REQUEST_TIMEOUT') return 'The wallet took longer than 90 seconds to answer.'
-  return `${raw} [${code}]`
+  if (code === 'ERROR_REQUEST_TIMEOUT') return 'The wallet took longer than 90 seconds to answer. Try again.'
+  return 'The wallet ran into a problem. Please try again.'
 }
+
+/** The technical side of a wallet error: "ERROR_NOT_SIGNED (-3): declined". */
+export const mwaErrorDetail = (e: unknown) => `${errorCode(e)}: ${message(e)}`
 
 /** A display name for the wallet, from the wallet_uri_base it reported ("https://phantom.app/ul/v1"). */
 export function walletName(walletUriBase?: string): string | undefined {

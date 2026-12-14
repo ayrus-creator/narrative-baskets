@@ -16,6 +16,7 @@ import { blockhashOffset } from '@/lib/blockhash'
 import {
   createMwa,
   describeMwaError,
+  mwaErrorDetail,
   errorCode,
   firstSignature,
   normalizeNativeError,
@@ -551,9 +552,10 @@ describe('MWA helpers', () => {
   })
 
   it('describes wallet errors with their code', () => {
-    expect(describeMwaError(protocolError(-1, 'declined'))).toMatch(/didn't authorize the app \(declined\)/)
+    expect(describeMwaError(protocolError(-1, 'declined'))).toMatch(/didn't connect/)
     expect(describeMwaError(sessionError('ERROR_WALLET_NOT_FOUND', 'x'))).toMatch(/No Solana wallet/)
-    expect(describeMwaError(protocolError(-32601, 'nope'))).toBe('nope [METHOD_NOT_FOUND (-32601)]')
+    expect(describeMwaError(protocolError(-32601, 'nope'))).toBe('The wallet ran into a problem. Please try again.')
+    expect(mwaErrorDetail(protocolError(-32601, 'nope'))).toBe('METHOD_NOT_FOUND (-32601): nope')
   })
 })
 

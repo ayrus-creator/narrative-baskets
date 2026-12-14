@@ -1,92 +1,170 @@
-import { useQuery } from '@tanstack/react-query'
 import { router } from 'expo-router'
 import { Linking, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
-import { DemoBanner, DemoFeesNote, FaucetButton } from '@/components/demo'
+import { BalanceCard } from '@/components/balance-card'
+import { DemoBanner, DemoFeesNote, FaucetButton, TryInstantly } from '@/components/demo'
+import { ErrorBox } from '@/components/error-box'
+import { useDemoBook } from '@/components/guardian'
 import { useMode } from '@/components/mode-provider'
-import { Banner, Card, Loading, Muted, SectionTitle, colors, styles } from '@/components/ui'
+import { Banner, Button, Card, Loading, Muted, PnL, SectionTitle, colors, styles } from '@/components/ui'
 import { WalletButton } from '@/components/wallet-button'
-import { useWallet } from '@/components/wallet-provider'
-import { api } from '@/lib/api'
+import { plainError } from '@/lib/errors'
 import { amount, solscanAccount, timeAgo, usd } from '@/lib/format'
+import { EARLIER, GuardianWarning, Purchase, untracked, valuePurchase } from '@/lib/purchases'
 
-/** My baskets (Demo mode): the wallet's mock coins on devnet, valued at real mainnet prices. */
+const day = (iso: string) =>
+  new Date(iso).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' })
+
+/** My baskets (Demo mode): each basket bought, its value now at mainnet prices, profit or loss, warnings. */
 export default function PortfolioScreen() {
   const { isDemo } = useMode()
-  const { account } = useWallet()
-  const owner = account?.address
-  const q = useQuery({
-    queryKey: ['demo-portfolio', owner],
-    queryFn: () => api.demoPortfolio(owner!),
-    enabled: !!owner && isDemo,
-    refetchInterval: 60_000,
-  })
+  const { owner, purchases, portfolio, check, prices, warnings } = useDemoBook()
+  const list = purchases.data ?? []
+  const open = list.filter((p) => !p.cashedOut)
+  const closed = list.filter((p) => p.cashedOut)
+  const earlier = untracked(portfolio.data?.holdings ?? [], open)
+  const earlierValue = earlier.reduce((s, h) => s + (h.valueUsd ?? 0), 0)
+
+  const refreshing = portfolio.isRefetching || check.isRefetching
+  const refresh = () => {
+    void purchases.refetch()
+    void portfolio.refetch()
+    void check.refetch()
+  }
 
   return (
     <ScrollView
       style={styles.screen}
       contentContainerStyle={styles.content}
-      refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => void q.refetch()} />}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
     >
       <DemoBanner />
       {!isDemo ? (
-        <Banner kind="info">My baskets shows Demo mode holdings. Switch to Demo (devnet) on the home screen.</Banner>
+        <Banner kind="info">My baskets shows Demo mode baskets. Switch to Demo (devnet) on the home screen.</Banner>
       ) : !owner ? (
         <Card>
           <Text style={styles.body}>Connect a wallet to see your demo baskets.</Text>
           <WalletButton />
+          <TryInstantly />
         </Card>
-      ) : q.isPending ? (
-        <Loading text="Reading devnet balances…" />
-      ) : q.isError ? (
-        <Banner kind="danger">{q.error.message}</Banner>
+      ) : portfolio.isPending || purchases.isPending ? (
+        <Loading text="Reading your devnet wallet…" />
+      ) : portfolio.isError ? (
+        <ErrorBox error={plainError(portfolio.error)}>
+          <Button title="Try again" variant="secondary" onPress={refresh} />
+        </ErrorBox>
       ) : (
         <>
-          <Card>
-            <Muted>Value at real mainnet prices</Muted>
-            <Text style={styles.title}>{usd(q.data.totalUsd)}</Text>
-            <Text style={styles.body}>
-              + <Text style={{ fontWeight: '700' }}>{q.data.usdc}</Text> demo USDC
-            </Text>
-            {q.data.snapshotUpdatedAt ? <Muted>Prices updated {timeAgo(q.data.snapshotUpdatedAt)}</Muted> : null}
-            <Pressable onPress={() => Linking.openURL(solscanAccount(q.data.owner, true))} accessibilityRole="link">
-              <Text style={{ color: colors.primary, fontWeight: '600' }}>Wallet on Solscan (devnet) ›</Text>
-            </Pressable>
-          </Card>
+          <BalanceCard />
           <FaucetButton />
-          <DemoFeesNote />
 
-          <SectionTitle>Coins ({q.data.holdings.length})</SectionTitle>
-          {q.data.holdings.length === 0 ? (
-            <Muted>No demo coins yet: pick a theme on the home screen and buy it.</Muted>
+          <SectionTitle>Your baskets ({open.length})</SectionTitle>
+          {open.length === 0 && earlier.length === 0 ? (
+            <Muted>No demo baskets yet: pick a theme on the home screen and buy it.</Muted>
           ) : null}
-          {q.data.holdings.map((h) => (
-            <Card key={h.devnetMint}>
+          {open.map((p) => (
+            <PurchaseCard key={p.id} p={p} prices={prices} warnings={warnings.filter((w) => w.purchaseId === p.id)} />
+          ))}
+
+          {earlier.length ? (
+            <Card>
               <View style={styles.between}>
-                <Text style={styles.h2}>{h.symbol}</Text>
-                <Text style={styles.h2}>{h.valueUsd != null ? usd(h.valueUsd) : '–'}</Text>
+                <Text style={styles.h2}>Earlier coins</Text>
+                <Text style={styles.h2}>{usd(earlierValue)}</Text>
               </View>
-              <Text style={styles.body}>
-                {amount(h.amount)} {h.symbol}
-                {h.priceUsd != null ? ` × ${usd(h.priceUsd)}` : ''}
-              </Text>
-              <Muted>{h.name}</Muted>
-              {h.themes.length ? (
-                <View style={styles.row}>
-                  {h.themes.map((t) => (
-                    <Pressable
-                      key={t.id}
-                      onPress={() => router.push({ pathname: '/basket/[id]', params: { id: t.id, name: t.name } })}
-                      accessibilityRole="link"
-                    >
-                      <Text style={{ color: colors.primary }}>{t.name} ›</Text>
-                    </Pressable>
-                  ))}
-                </View>
-              ) : null}
+              <Muted>
+                Coins in this wallet from buys this phone didn’t record (bought before this version, or elsewhere).
+              </Muted>
+              {earlier.map((h) => (
+                <Text key={h.devnetMint} style={styles.body}>
+                  {amount(h.amount)} {h.symbol}
+                  {h.valueUsd != null ? ` · ${usd(h.valueUsd)}` : ''}
+                </Text>
+              ))}
+              <Button
+                title="Cash out"
+                variant="secondary"
+                onPress={() => router.push({ pathname: '/cashout/[id]', params: { id: EARLIER } })}
+              />
+            </Card>
+          ) : null}
+
+          {closed.length ? <SectionTitle>Cashed out ({closed.length})</SectionTitle> : null}
+          {closed.map((p) => (
+            <Card key={p.id}>
+              <View style={styles.between}>
+                <Text style={styles.h2}>{p.categoryName}</Text>
+                <PnL usd={p.cashedOut!.usdcOut - p.paidUsd} pct={(p.cashedOut!.usdcOut - p.paidUsd) / p.paidUsd} />
+              </View>
+              <Muted>
+                Bought {day(p.boughtAt)} for {usd(p.paidUsd)} · cashed out {day(p.cashedOut!.at)} for{' '}
+                {usd(p.cashedOut!.usdcOut)}
+              </Muted>
             </Card>
           ))}
+
+          {portfolio.data?.snapshotUpdatedAt ? (
+            <Muted>Prices updated {timeAgo(portfolio.data.snapshotUpdatedAt)}</Muted>
+          ) : null}
+          <Pressable onPress={() => Linking.openURL(solscanAccount(owner, true))} accessibilityRole="link">
+            <Text style={{ color: colors.primary, fontWeight: '600' }}>Wallet on Solscan (devnet) ›</Text>
+          </Pressable>
+          <DemoFeesNote />
         </>
       )}
     </ScrollView>
+  )
+}
+
+function PurchaseCard({
+  p,
+  prices,
+  warnings,
+}: {
+  p: Purchase
+  prices: Map<string, number>
+  warnings: GuardianWarning[]
+}) {
+  const v = valuePurchase(p, prices)
+  const cashOut = () => router.push({ pathname: '/cashout/[id]', params: { id: p.id } })
+  return (
+    <>
+      {warnings.map((w) => (
+        <View key={w.key} style={{ backgroundColor: colors.warnBg, borderRadius: 10, padding: 12, gap: 6 }}>
+          <Text style={{ color: colors.warn, fontWeight: '700' }}>⚠ {w.text}</Text>
+          {w.detail ? <Text style={{ color: colors.warn }}>{w.detail}</Text> : null}
+          <Button title={`Cash out ${p.categoryName}`} onPress={cashOut} />
+        </View>
+      ))}
+      <Card>
+        <View style={styles.between}>
+          <Pressable
+            onPress={() =>
+              router.push({ pathname: '/basket/[id]', params: { id: p.categoryId, name: p.categoryName } })
+            }
+            accessibilityRole="link"
+            style={{ flexShrink: 1 }}
+          >
+            <Text style={styles.h2}>{p.categoryName} ›</Text>
+          </Pressable>
+          <Text style={styles.h2}>{v.valueUsd != null ? usd(v.valueUsd) : '–'}</Text>
+        </View>
+        <View style={styles.between}>
+          <Muted>
+            Bought {day(p.boughtAt)} for {usd(p.paidUsd)}
+            {p.pending ? ' · confirming…' : ''}
+          </Muted>
+          <PnL usd={v.pnlUsd} pct={v.pnlPct} />
+        </View>
+        {v.coins.map((c) => (
+          <View key={c.mainnetMint} style={styles.between}>
+            <Text style={styles.body}>
+              {amount(c.amount)} {c.symbol}
+            </Text>
+            <Muted>{c.valueUsd != null ? usd(c.valueUsd) : 'no price now'}</Muted>
+          </View>
+        ))}
+        <Button title="Cash out" variant="secondary" onPress={cashOut} disabled={p.pending} />
+      </Card>
+    </>
   )
 }

@@ -1,7 +1,7 @@
-import { PropsWithChildren, ReactNode } from 'react'
+import { PropsWithChildren, ReactNode, useState } from 'react'
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native'
-import type { HeatLabel, RiskLevel } from '@/lib/api'
-import { riskLabel } from '@/lib/format'
+import type { Heat, HeatLabel, RiskLevel } from '@/lib/api'
+import { riskLabel, signedPct, signedUsd, TREND_EXPLAINER, trendWord, vsSolana } from '@/lib/format'
 
 export const colors = {
   text: '#111418',
@@ -39,7 +39,46 @@ export function Pill({ text, bg, fg }: { text: string; bg: string; fg: string })
   )
 }
 
-export const HeatPill = ({ label }: { label: HeatLabel }) => <Pill text={label} {...heatColors[label]} />
+/** Rising / Steady / Fading (the API's HOT / WARM / COOLING). */
+export const HeatPill = ({ label }: { label: HeatLabel }) => <Pill text={trendWord[label]} {...heatColors[label]} />
+
+/** The trend pill, "-2.1% vs Solana this week", and an (i) that explains what it means. */
+export function Trend({ heat }: { heat: Heat }) {
+  const [open, setOpen] = useState(false)
+  const vs = vsSolana(heat.relativeStrength)
+  return (
+    <View style={{ gap: 4 }}>
+      <View style={[styles.row, { alignItems: 'center' }]}>
+        <HeatPill label={heat.label} />
+        {vs ? <Text style={styles.muted}>{vs}</Text> : null}
+        <Pressable
+          onPress={() => setOpen((v) => !v)}
+          accessibilityRole="button"
+          accessibilityLabel="What does this mean?"
+          hitSlop={10}
+        >
+          <Text style={{ color: colors.primary, fontWeight: '700' }}>ⓘ</Text>
+        </Pressable>
+      </View>
+      {open ? <Text style={styles.muted}>{TREND_EXPLAINER}</Text> : null}
+    </View>
+  )
+}
+
+/** "+$1.20 (+4.3%)" in green, red or grey; without `usd`, just "(+4.3%)". */
+export function PnL({ usd, pct }: { usd?: number | null; pct: number | null }) {
+  const sign = usd ?? pct
+  if (sign == null) return <Text style={styles.muted}>–</Text>
+  const up = usd != null ? usd > 0.004 : sign > 0.0004
+  const down = usd != null ? usd < -0.004 : sign < -0.0004
+  const color = up ? colors.success : down ? colors.danger : colors.muted
+  return (
+    <Text style={{ color, fontWeight: '700' }}>
+      {usd != null ? signedUsd(usd) : ''}
+      {pct != null ? `${usd != null ? ' ' : ''}(${signedPct(pct)})` : ''}
+    </Text>
+  )
+}
 
 export const RiskPill = ({ level }: { level: RiskLevel }) => <Pill text={riskLabel[level]} {...riskColors[level]} />
 
@@ -138,6 +177,25 @@ export function Loading({ text }: { text: string }) {
     <View style={styles.center}>
       <ActivityIndicator color={colors.primary} />
       <Muted>{text}</Muted>
+    </View>
+  )
+}
+
+/** While data loads (retrying quietly if the server is waking up or the connection dropped). */
+export function LiveLoading({
+  failures = 0,
+  text = 'Loading live market data…',
+}: {
+  failures?: number
+  text?: string
+}) {
+  return (
+    <View style={styles.center}>
+      <ActivityIndicator color={colors.primary} />
+      <Muted>{text}</Muted>
+      {failures > 0 ? (
+        <Muted>The server is waking up or your connection is slow. Retrying by itself; this can take a minute.</Muted>
+      ) : null}
     </View>
   )
 }

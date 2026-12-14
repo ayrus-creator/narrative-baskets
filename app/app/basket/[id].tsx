@@ -1,30 +1,30 @@
 import { useQuery } from '@tanstack/react-query'
 import { router, Stack, useLocalSearchParams } from 'expo-router'
-import { useState } from 'react'
-import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
+import { RefreshControl, ScrollView, Text, View } from 'react-native'
 import {
   Banner,
   Bullets,
   Button,
   Card,
-  HeatPill,
-  Loading,
+  LiveLoading,
   Muted,
   RiskPill,
   SectionTitle,
+  Trend,
   colors,
   styles,
 } from '@/components/ui'
 import { DemoBanner } from '@/components/demo'
+import { ErrorBox } from '@/components/error-box'
 import { useMode } from '@/components/mode-provider'
-import { api, BasketToken, RejectedToken } from '@/lib/api'
-import { costPct, pct, rejectionReasons, sellCost, stageLabel, timeAgo } from '@/lib/format'
+import { api, BasketToken } from '@/lib/api'
+import { plainError } from '@/lib/errors'
+import { costPct, pct, sellCost, timeAgo } from '@/lib/format'
 
 export default function BasketScreen() {
   const { id, name } = useLocalSearchParams<{ id: string; name?: string }>()
   const q = useQuery({ queryKey: ['basket', id], queryFn: () => api.basket(id) })
   const { isDemo } = useMode()
-  const [showRejected, setShowRejected] = useState(false)
 
   return (
     <>
@@ -36,16 +36,14 @@ export default function BasketScreen() {
       >
         <DemoBanner />
         {q.isPending ? (
-          <Loading text="Loading factsheet…" />
+          <LiveLoading failures={q.failureCount} />
         ) : q.isError ? (
-          <Banner kind="danger">{q.error.message}</Banner>
+          <ErrorBox error={plainError(q.error)} />
         ) : (
           <>
             <Card>
-              <View style={styles.between}>
-                <Text style={styles.h2}>{q.data.category.name}</Text>
-                <HeatPill label={q.data.heat.label} />
-              </View>
+              <Text style={styles.h2}>{q.data.category.name}</Text>
+              <Trend heat={q.data.heat} />
               {q.data.riskometer ? (
                 <View style={styles.row}>
                   <RiskPill level={q.data.riskometer.level} />
@@ -55,7 +53,7 @@ export default function BasketScreen() {
               {q.data.riskometer ? <Bullets items={q.data.riskometer.reasons} color={colors.muted} /> : null}
               {q.data.exitCost ? (
                 <Text style={styles.body}>
-                  Selling the whole basket now costs{' '}
+                  Cost to cash out now:{' '}
                   <Text style={{ fontWeight: '700' }}>{costPct(q.data.exitCost.basketExitCost)}</Text> (tested on $
                   {q.data.basketUsd}).
                 </Text>
@@ -84,16 +82,16 @@ export default function BasketScreen() {
               <TokenCard key={t.coinId} t={t} />
             ))}
 
-            <Pressable onPress={() => setShowRejected((v) => !v)} accessibilityRole="button">
-              <SectionTitle
-                right={
-                  <Text style={{ color: colors.primary, fontWeight: '700' }}>{showRejected ? 'Hide' : 'Show'}</Text>
-                }
-              >
-                Rejected coins ({q.data.rejected.length})
-              </SectionTitle>
-            </Pressable>
-            {showRejected ? q.data.rejected.map((r) => <RejectedCard key={r.coinId} r={r} />) : null}
+            <SectionTitle>Coins left out ({q.data.rejected.length})</SectionTitle>
+            {q.data.rejected.length ? (
+              <Button
+                title={`See why ${q.data.rejected.length} ${q.data.rejected.length === 1 ? 'coin was' : 'coins were'} left out ›`}
+                variant="secondary"
+                onPress={() => router.push({ pathname: '/rejected/[id]', params: { id } })}
+              />
+            ) : (
+              <Muted>Every coin in this theme made the basket.</Muted>
+            )}
           </>
         )}
       </ScrollView>
@@ -111,7 +109,7 @@ function TokenCard({ t }: { t: BasketToken }) {
         <Text style={[styles.h2, { color: colors.primary }]}>{pct(t.weight)}</Text>
       </View>
       <View style={styles.row}>
-        <Muted>Sell cost now: {costPct(sellCost(t))}</Muted>
+        <Muted>Cost to cash out now: {costPct(sellCost(t))}</Muted>
         {t.authority.label !== 'revoked' ? (
           <Muted>
             · {t.authority.label}
@@ -120,18 +118,6 @@ function TokenCard({ t }: { t: BasketToken }) {
         ) : null}
       </View>
       <Bullets items={t.plain} />
-    </Card>
-  )
-}
-
-function RejectedCard({ r }: { r: RejectedToken }) {
-  return (
-    <Card>
-      <View style={styles.between}>
-        <Text style={styles.h2}>{r.symbol}</Text>
-        <Muted>{stageLabel[r.stage]}</Muted>
-      </View>
-      <Bullets items={rejectionReasons(r)} />
     </Card>
   )
 }

@@ -33,6 +33,7 @@
         }
       ],
       "expo-font",
+      "expo-notifications",
       "expo-router",
       [
         "expo-splash-screen",
@@ -46,7 +47,8 @@
           }
         }
       ],
-      "expo-web-browser"
+      "expo-web-browser",
+      "expo-secure-store"
     ],
     "experiments": {
       "reactCompiler": true,

@@ -1,16 +1,23 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { PropsWithChildren } from 'react'
+import { ApprovalProvider } from '@/components/approval-sheet'
 import { ModeProvider, useMode } from '@/components/mode-provider'
 import { WalletProvider } from '@/components/wallet-provider'
 import { AppConfig } from '@/constants/app-config'
+import { retryDelay, retryTransient } from '@/lib/errors'
 
-const queryClient = new QueryClient()
+const queryClient = new QueryClient({
+  // A sleeping server or a dropped connection is retried quietly; screens show "Loading live market data…".
+  defaultOptions: { queries: { retry: retryTransient, retryDelay } },
+})
 
 export function AppProviders({ children }: PropsWithChildren) {
   return (
     <QueryClientProvider client={queryClient}>
       <ModeProvider>
-        <ModeWallet>{children}</ModeWallet>
+        <ApprovalProvider>
+          <ModeWallet>{children}</ModeWallet>
+        </ApprovalProvider>
       </ModeProvider>
     </QueryClientProvider>
   )

@@ -45,8 +45,8 @@ describe('parseAmount', () => {
 describe('formatting', () => {
   it('shows costs floored at 0 with small values readable', () => {
     expect(costPct(0.0027)).toBe('0.27%')
-    expect(costPct(-0.001)).toBe('0%')
-    expect(costPct(0.00004)).toBe('<0.01%')
+    expect(costPct(-0.001)).toBe('under 0.01%')
+    expect(costPct(0.00004)).toBe('under 0.01%')
     expect(costPct(null)).toBe('–')
   })
   it('timeAgo', () => {
@@ -63,7 +63,7 @@ describe('formatting', () => {
   })
   it('explains Jupiter slippage failures', () => {
     expect(errorText({ InstructionError: [3, { Custom: 6001 }] })).toMatch(/^Price moved more than 1%/)
-    expect(errorText({ InstructionError: [3, { Custom: 60010 }] })).toMatch(/^Failed on-chain/)
+    expect(errorText({ InstructionError: [3, { Custom: 60010 }] })).toMatch(/^The network rejected/)
   })
 })
 
@@ -144,5 +144,20 @@ describe('sameDeal', () => {
     expect(sameDeal(a, build([leg('WIF', 'ready'), leg('BONK', 'ready'), leg('POPCAT', 'ready')]))).toBe(false)
     expect(sameDeal(a, build([leg('WIF', 'ready'), leg('POPCAT', 'failed')]))).toBe(false)
     expect(sameDeal(a, build(a.legs, 6))).toBe(false)
+  })
+})
+
+describe('plain words', () => {
+  it('trend words, vs Solana, signed money', async () => {
+    const { trendWord, vsSolana, signedUsd, signedPct } = await import('@/lib/format')
+    expect(trendWord.HOT).toBe('Rising')
+    expect(trendWord.WARM).toBe('Steady')
+    expect(trendWord.COOLING).toBe('Fading')
+    expect(vsSolana(-0.021)).toBe('−2.1% vs Solana this week')
+    expect(vsSolana(0.05)).toBe('+5.0% vs Solana this week')
+    expect(vsSolana(undefined)).toBeNull()
+    expect(signedUsd(1.2)).toBe('+$1.20')
+    expect(signedUsd(-0.47)).toBe('−$0.47')
+    expect(signedPct(0.043)).toBe('+4.3%')
   })
 })

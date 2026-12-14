@@ -33,7 +33,20 @@ A switch on Home: **Demo (devnet)** (the default, stored on the phone) or **Real
     already co-signed (it would void the treasury's signature). If the wallet only signs, the app puts the
     wallet's signature into the co-signed transaction before sending it (`mergeSignatures`, `lib/blockhash.ts`).
     Results link to Solscan with `?cluster=devnet`.
-  - **My baskets** (`app/portfolio.tsx`): the wallet's mock coins on devnet, valued at real mainnet prices.
+  - **My baskets** (`app/portfolio.tsx`): each basket bought (theme, date, coins and amounts, kept on the phone
+    per wallet in `lib/purchases.ts`), its value now at mainnet prices, and the profit or loss in $ and %. Coins
+    the phone has no record of (older buys) show as "Earlier coins". **Cash out** (`app/cashout/[id].tsx`) sells
+    a basket back to demo USDC in ONE treasury-signed transaction at live Jupiter prices.
+  - **Guardian** (`components/guardian.tsx`): My baskets re-checks every held coin and theme against the latest
+    snapshot (`POST /demo/check`). A coin that now fails a safety check, or a theme now Fading, gets a warning
+    card ("GRIFFAIN no longer passes: pool too small. Consider cashing out.") with a one-tap cash out. When the
+    app opens or returns to the foreground, each new warning also raises one local notification
+    (expo-notifications).
+  - **Try it now / Try instantly** (Demo only): an in-app devnet keypair in secure storage
+    (`expo-secure-store`, `lib/instant.ts`). The first-run screen creates it and funds it with 10 demo USDC in
+    one tap. Its transactions are approved in the app's own bottom sheet (what you pay, what you get, Approve /
+    Cancel), signed in the app (Ed25519, `@noble/curves`) and sent to devnet. The key is never created, loaded
+    or used on mainnet (`instantAllowed`). "Connect wallet" (MWA) stays the standard way in.
 - **Real**: everything below (Jupiter swaps on mainnet).
 
 The wallet authorization is stored per chain, so switching modes doesn't forget the other one.
@@ -69,12 +82,18 @@ different debug key: uninstall the old one before updating.
 
 ## Screens
 
-- **Home** (`app/index.tsx`): the buyable themes (heat, number of coins, riskometer, sell-all cost),
-  then the **Watchlist**: themes where only 2–3 coins pass every check, with the reasons the others fail.
+- **Home** (`app/index.tsx`): first run in Demo mode shows **Try it now (no wallet needed)** and **Connect your
+  wallet**. Then: your balance ("Your money: 10 demo USDC + $4.98 in baskets (−0.4%)", opens My baskets), the
+  buyable themes (trend Rising / Steady / Fading with "−2.1% vs Solana this week" and an ⓘ explanation, number
+  of coins, riskometer, "Cost to cash out now"), and the **Watchlist** (tap a theme for every coin:
+  `app/watchlist/[id].tsx`).
 - **Basket factsheet** (`app/basket/[id].tsx`): each coin's weight, its plain-English check results and
-  its selling cost now. Also the basket's exit cost and riskometer, a collapsible list of rejected coins
-  with their reasons, and when the snapshot was updated.
-- **Wallet test** (`app/debug.tsx`, "Wallet test (debug)" at the bottom of Home): sends one memo
+  what cashing it out costs now. Also the basket's riskometer and when the snapshot was updated. "See why N
+  coins were left out" opens `app/rejected/[id].tsx`: every rejected coin with its plain reasons.
+- Errors are plain sentences everywhere (`lib/errors.ts`); the technical text sits behind "Show details".
+  A sleeping server or a dropped connection is retried quietly for about five minutes ("Loading live market
+  data…").
+- **Wallet test** (`app/debug.tsx`, hidden: long-press the "Narrative Baskets" title on Home): sends one memo
   transaction (legacy, no lookup tables) through the same signing path, showing each `[MWA]` step with
   timings. Its switches, saved on the phone, also apply to buying: visible authorize (skip the stored
   token), skip `get_capabilities`, sign-only then RPC send, leave out `min_context_slot`, and simple swap

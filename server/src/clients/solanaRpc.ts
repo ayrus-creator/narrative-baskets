@@ -161,7 +161,7 @@ export class SolanaRpcClient implements ChainSource, WalletChain {
     const out: boolean[] = [];
     for (let i = 0; i < addresses.length; i += 100) {
       const batch = addresses.slice(i, i + 100);
-      const r = await this.call<{ value: Array<unknown | null> }>("getMultipleAccounts", [batch, { encoding: "base64", dataSlice: { offset: 0, length: 0 } }]);
+      const r = await this.call<{ value: Array<unknown | null> }>("getMultipleAccounts", [batch, { encoding: "base64", commitment: "confirmed", dataSlice: { offset: 0, length: 0 } }]);
       out.push(...r.value.map((v) => v != null));
     }
     return out;

@@ -1,15 +1,48 @@
 import { fromUint8Array, toUint8Array } from 'js-base64'
-import type { BasketToken, CheckResult, RejectedToken, RiskLevel, SwapBuild, SwapLeg, SwapStatus } from '@/lib/api'
+import type {
+  BasketToken,
+  CheckResult,
+  HeatLabel,
+  RejectedToken,
+  RiskLevel,
+  SwapBuild,
+  SwapLeg,
+  SwapStatus,
+} from '@/lib/api'
 
 export const pct = (f: number | null | undefined, digits = 1) => (f == null ? '–' : `${(f * 100).toFixed(digits)}%`)
 
-/** Small costs need more precision: 0.27%, <0.01%. */
+/** Small costs need more precision: 0.27%, "under 0.01%" (never a bare 0%). */
 export const costPct = (f: number | null | undefined) => {
   if (f == null) return '–'
   const v = Math.max(0, f)
-  if (v > 0 && v < 0.0001) return '<0.01%'
+  if (v < 0.0001) return 'under 0.01%'
   return `${+(v * 100).toFixed(2)}%`
 }
+
+/** HOT / WARM / COOLING in plain words. */
+export const trendWord: Record<HeatLabel, 'Rising' | 'Steady' | 'Fading'> = {
+  HOT: 'Rising',
+  WARM: 'Steady',
+  COOLING: 'Fading',
+}
+
+/** "-2.1% vs Solana this week" (the theme's 7-day change minus Solana's). */
+export const vsSolana = (rel: number | null | undefined) =>
+  rel == null ? null : `${rel >= 0 ? '+' : '−'}${Math.abs(rel * 100).toFixed(1)}% vs Solana this week`
+
+export const TREND_EXPLAINER =
+  'How the theme’s coins did this week compared with the Solana market as a whole. Rising: clearly beating ' +
+  'Solana, with most of its coins up. Steady: about in line. Fading: falling behind. It describes the past ' +
+  'week, not a prediction.'
+
+/** "+$1.20 (+4.3%)" */
+export function signedUsd(n: number): string {
+  const sign = n > 0.004 ? '+' : n < -0.004 ? '−' : ''
+  return `${sign}${usd(Math.abs(n))}`
+}
+export const signedPct = (f: number | null) =>
+  f == null || !Number.isFinite(f) ? '' : `${f > 0.0004 ? '+' : f < -0.0004 ? '−' : ''}${Math.abs(f * 100).toFixed(1)}%`
 
 export const usd = (n: number) => (n >= 100 ? `$${Math.round(n).toLocaleString('en-US')}` : `$${n.toFixed(2)}`)
 
@@ -101,7 +134,7 @@ export function errorText(err: unknown): string {
   const s = typeof err === 'string' ? err : JSON.stringify(err)
   if (/"Custom":6001\b/.test(s))
     return 'Price moved more than 1% (slippage), so nothing was bought; only the network fee was paid.'
-  return `Failed on-chain: ${s.slice(0, 120)}`
+  return 'The network rejected this transaction, so nothing was bought; only the network fee was paid.'
 }
 
 /**

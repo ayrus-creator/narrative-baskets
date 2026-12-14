@@ -54,6 +54,7 @@ import { WalletTimeoutError } from '@/lib/mwa'
 import { mwaLog } from '@/lib/smoke-test'
 import BasketScreen from '@/app/basket/[id]'
 import DebugScreen from '@/app/debug'
+import RejectedScreen from '@/app/rejected/[id]'
 
 function withQuery(ui: ReactNode) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -85,7 +86,7 @@ const NARRATIVES = {
       name: 'Meme',
       flag: 'basketable',
       solanaTokenCount: 99,
-      heat: { label: 'COOLING', score: 0.2 },
+      heat: { label: 'COOLING', score: 0.2, relativeStrength: -0.021 },
       gates: { passed: 20, failed: 79, topFailureReasons: [] },
       basket: {
         tokens: [
@@ -182,14 +183,34 @@ describe('Home', () => {
     stubFetch({ '/narratives': () => NARRATIVES })
     const s = await render(withQuery(<HomeScreen />))
     await waitFor(() => expect(s.getByText('Meme')).toBeTruthy())
-    expect(s.getByText('COOLING')).toBeTruthy()
+    expect(s.getAllByText('Fading').length).toBeGreaterThan(0)
+    expect(s.queryByText('COOLING')).toBeNull()
     expect(s.getByText('2 coins')).toBeTruthy()
     expect(s.getByText('High risk')).toBeTruthy()
     expect(s.getByText('Cat-Themed')).toBeTruthy()
-    expect(s.getByText(/3 of 4 coins pass/)).toBeTruthy()
+    expect(s.getByText(/Not buyable yet: needs 4 safe coins, has 3/)).toBeTruthy()
     expect(s.getByText('• 20 coins trade too little each day.')).toBeTruthy()
     await fireEvent.press(s.getByText('Meme'))
     expect(push).toHaveBeenCalledWith({ pathname: '/basket/[id]', params: { id: 'meme-token', name: 'Meme' } })
+    await fireEvent.press(s.getByText('Cat-Themed'))
+    expect(push).toHaveBeenCalledWith({
+      pathname: '/watchlist/[id]',
+      params: { id: 'cat-themed-coins', name: 'Cat-Themed' },
+    })
+    // No visible debug link: it opens on a long press of the title.
+    expect(s.queryByText(/Wallet test/)).toBeNull()
+    await fireEvent(s.getByText('Narrative Baskets'), 'longPress')
+    expect(push).toHaveBeenCalledWith('/debug')
+  })
+
+  it('explains the trend behind the (i)', async () => {
+    stubFetch({ '/narratives': () => NARRATIVES })
+    const s = await render(withQuery(<HomeScreen />))
+    await waitFor(() => expect(s.getByText('Meme')).toBeTruthy())
+    expect(s.getByText('−2.1% vs Solana this week')).toBeTruthy()
+    expect(s.queryByText(/compared with the Solana market/)).toBeNull()
+    await fireEvent.press(s.getAllByLabelText('What does this mean?')[0]!)
+    expect(s.getByText(/compared with the Solana market/)).toBeTruthy()
   })
 
   it('shows the server error', async () => {
@@ -241,14 +262,18 @@ describe('Basket factsheet', () => {
     const s = await render(withQuery(<BasketScreen />))
     await waitFor(() => expect(s.getByText('20.7%')).toBeTruthy())
     expect(s.getByText('• Top 10 holders own 35% (under 50%).')).toBeTruthy()
-    expect(s.getByText('Sell cost now: 0.27%')).toBeTruthy()
-    expect(s.getByText(/costs/)).toBeTruthy()
+    expect(s.getByText('Cost to cash out now: 0.27%')).toBeTruthy()
+    expect(s.getByText(/Cost to cash out now: 0.39%/)).toBeTruthy()
     expect(s.queryByText('MELANIA')).toBeNull()
-    await fireEvent.press(s.getByText('Rejected coins (1)'))
-    expect(s.getByText('MELANIA')).toBeTruthy()
-    expect(s.getByText('• Top 10 holders own 80% (50% or more).')).toBeTruthy()
+    await fireEvent.press(s.getByText('See why 1 coin was left out ›'))
+    expect(push).toHaveBeenCalledWith({ pathname: '/rejected/[id]', params: { id: 'meme-token' } })
     await fireEvent.press(s.getByText('Buy this basket'))
     expect(push).toHaveBeenCalledWith({ pathname: '/buy/[id]', params: { id: 'meme-token' } })
+    await cleanup()
+    // The "coins left out" screen lists every rejected coin with its plain reasons.
+    const r = await render(withQuery(<RejectedScreen />))
+    await waitFor(() => expect(r.getByText(/^MELANIA/)).toBeTruthy())
+    expect(r.getByText('• Top 10 holders own 80% (50% or more).')).toBeTruthy()
   })
 })
 
@@ -330,7 +355,10 @@ describe('Buy', () => {
     await fireEvent.press(s.getByText('Preview'))
     await waitFor(() => expect(s.getByText('Confirm and sign 2 swaps')).toBeTruthy())
     await fireEvent.press(s.getByText('Confirm and sign 2 swaps'))
-    await waitFor(() => expect(s.getByText(/The wallet didn't sign \(User declined\)/)).toBeTruthy())
+    await waitFor(() => expect(s.getByText(/You declined in the wallet/)).toBeTruthy())
+    expect(s.queryByText(/User declined/)).toBeNull()
+    await fireEvent.press(s.getByText('Show details'))
+    expect(s.getByText(/User declined/)).toBeTruthy()
     expect(s.getByText('Confirm and sign 2 swaps')).toBeTruthy()
   })
 

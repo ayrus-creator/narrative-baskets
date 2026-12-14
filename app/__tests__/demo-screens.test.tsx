@@ -7,10 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // --- mocks: router, wallet, mode (Demo) ---
 const push = vi.fn()
+const params = { current: { id: 'meme-token' } as Record<string, string> }
 vi.mock('expo-router', () => ({
-  router: { push: (...a: unknown[]) => push(...a) },
+  router: { push: (...a: unknown[]) => push(...a), replace: (...a: unknown[]) => push(...a) },
   Stack: { Screen: () => null },
-  useLocalSearchParams: () => ({ id: 'meme-token' }),
+  useLocalSearchParams: () => params.current,
 }))
 
 const ADDRESS = 'User1111111111111111111111111111111111111111'
@@ -18,10 +19,15 @@ const wallet = {
   account: { address: ADDRESS, label: 'test' } as { address: string; label: string } | undefined,
   connect: vi.fn(async () => ({ address: ADDRESS, label: 'test' })),
   disconnect: vi.fn(),
-  signAndSendSerialized: vi.fn(async (txs: Uint8Array[]) => ({
+  signAndSendSerialized: vi.fn(async (txs: Uint8Array[], _summary?: unknown) => ({
     outcomes: txs.map((_, i) => ({ signature: `demosig${i + 1}` })),
     transactions: txs,
   })),
+  instantAllowed: true,
+  tryInstantly: vi.fn(async () => {
+    wallet.account = { address: ADDRESS, label: 'Demo account' }
+    return wallet.account
+  }),
 }
 vi.mock('@/components/wallet-provider', () => ({ useWallet: () => wallet }))
 
@@ -34,6 +40,12 @@ import BasketScreen from '@/app/basket/[id]'
 import DemoBuyScreen from '@/app/demo-buy/[id]'
 import HomeScreen from '@/app/index'
 import PortfolioScreen from '@/app/portfolio'
+import CashOutScreen from '@/app/cashout/[id]'
+import WatchlistScreen from '@/app/watchlist/[id]'
+import { GuardianNotifier } from '@/components/guardian'
+import { WELCOMED_KEY } from '@/components/welcome'
+import * as Notifications from 'expo-notifications'
+import { purchasesKey, type Purchase } from '@/lib/purchases'
 
 function withQuery(ui: ReactNode) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -70,6 +82,8 @@ const PORTFOLIO = {
       mainnetMint: 'nos',
       devnetMint: 'devnos',
       amount: 5.1,
+      amountRaw: '5100000',
+      decimals: 6,
       priceUsd: 0.29,
       valueUsd: 1.48,
       themes: [{ id: 'artificial-intelligence', name: 'AI' }],
@@ -129,6 +143,8 @@ beforeEach(async () => {
   push.mockReset()
   wallet.signAndSendSerialized.mockClear()
   wallet.account = { address: ADDRESS, label: 'test' }
+  wallet.tryInstantly.mockClear()
+  params.current = { id: 'meme-token' }
   mode.current = 'demo'
   mode.set.mockReset()
   builds = 0
@@ -235,7 +251,7 @@ describe('Demo buy', () => {
     const s = await render(withQuery(<DemoBuyScreen />))
     await act(async () => {})
     await fireEvent.press(s.getByText('Preview'))
-    await waitFor(() => expect(s.getByText(/Not enough demo USDC/)).toBeTruthy())
+    await waitFor(() => expect(s.getByText(/You don't have enough demo USDC/)).toBeTruthy())
     expect(s.getAllByText('Get 10 demo USDC')).toHaveLength(2)
     expect(wallet.signAndSendSerialized).not.toHaveBeenCalled()
   })
@@ -253,29 +269,278 @@ describe('Demo buy', () => {
     await fireEvent.press(s.getByText('Preview'))
     await waitFor(() => expect(s.getByText('Buy for 5 demo USDC')).toBeTruthy())
     await fireEvent.press(s.getByText('Buy for 5 demo USDC'))
-    await waitFor(() => expect(s.getByText(/didn't sign/)).toBeTruthy())
+    await waitFor(() => expect(s.getByText(/You declined/)).toBeTruthy())
     expect(s.getByText('Buy for 5 demo USDC')).toBeTruthy()
   })
 })
 
+const PURCHASE: Purchase = {
+  id: 'buysig1',
+  categoryId: 'artificial-intelligence',
+  categoryName: 'AI',
+  boughtAt: '2026-12-10T12:00:00.000Z',
+  paidUsd: 4,
+  coins: [
+    { symbol: 'NOS', name: 'Nosana', mainnetMint: 'nos', amount: 5.1, amountRaw: '5100000' },
+    { symbol: 'GRIFFAIN', name: 'Griffain', mainnetMint: 'grif', amount: 10, amountRaw: '10000000' },
+  ],
+}
+const CHECK = {
+  snapshotUpdatedAt: now,
+  coins: {
+    nos: { coinId: 'nosana', symbol: 'NOS', name: 'Nosana', mint: 'nos', priceUsd: 0.3, status: 'pass', failures: [] },
+    grif: {
+      coinId: 'griffain',
+      symbol: 'GRIFFAIN',
+      name: 'Griffain',
+      mint: 'grif',
+      priceUsd: 0.2,
+      status: 'fail',
+      failures: [
+        {
+          check: 'liquidity',
+          short: 'pool too small',
+          plain: 'Its biggest trading pool holds only $120k (minimum $250k).',
+        },
+      ],
+    },
+  },
+  themes: {
+    'artificial-intelligence': {
+      id: 'artificial-intelligence',
+      name: 'AI',
+      trend: 'Steady',
+      vsSolana7d: 0.01,
+      buyable: true,
+    },
+  },
+}
+const PORTFOLIO_HELD = {
+  ...PORTFOLIO,
+  holdings: [
+    { ...PORTFOLIO.holdings[0], amount: 6.1, amountRaw: '6100000', valueUsd: 1.77 },
+    {
+      coinId: 'griffain',
+      symbol: 'GRIFFAIN',
+      name: 'Griffain',
+      mainnetMint: 'grif',
+      devnetMint: 'devgrif',
+      amount: 10,
+      amountRaw: '10000000',
+      decimals: 6,
+      priceUsd: 0.2,
+      valueUsd: 2,
+      themes: [],
+    },
+  ],
+}
+
 describe('My baskets', () => {
-  it('shows the demo coins valued at mainnet prices', async () => {
-    stubFetch({ '/demo/portfolio/User1111111111111111111111111111111111111111': () => ({ body: PORTFOLIO }) })
-    const s = await render(withQuery(<PortfolioScreen />))
-    await waitFor(() => expect(s.getByText('$4.98')).toBeTruthy())
-    expect(s.getByText(/5\.1 NOS/)).toBeTruthy()
-    expect(s.getByText('$1.48')).toBeTruthy()
-    await fireEvent.press(s.getByText('AI ›'))
-    expect(push).toHaveBeenCalledWith({
-      pathname: '/basket/[id]',
-      params: { id: 'artificial-intelligence', name: 'AI' },
+  it('shows each basket bought: date, coins, value now, profit or loss, and a guardian warning', async () => {
+    await AsyncStorage.setItem(purchasesKey(ADDRESS), JSON.stringify([PURCHASE]))
+    const calls = stubFetch({
+      [`/demo/portfolio/${ADDRESS}`]: () => ({ body: PORTFOLIO_HELD }),
+      '/demo/check': () => ({ body: CHECK }),
     })
+    const s = await render(withQuery(<PortfolioScreen />))
+    // 5.1 NOS x $0.30 + 10 GRIFFAIN x $0.20 = $3.53, paid $4: -$0.47 (-11.8%).
+    await waitFor(() => expect(s.getByText('$3.53')).toBeTruthy())
+    expect(s.getByText('AI ›')).toBeTruthy()
+    expect(s.getByText(/Bought Dec 10, 2026 for \$4\.00/)).toBeTruthy()
+    expect(s.getAllByText('−$0.47 (−11.8%)').length).toBeGreaterThan(0)
+    expect(s.getByText('5.1 NOS')).toBeTruthy()
+    expect(s.getByText('⚠ GRIFFAIN no longer passes: pool too small. Consider cashing out.')).toBeTruthy()
+    expect(calls.find((c) => c.path === '/demo/check')?.body).toEqual({
+      categoryIds: ['artificial-intelligence'],
+      mints: ['nos', 'grif'],
+    })
+    // The extra 1 NOS no purchase accounts for.
+    expect(s.getByText('Earlier coins')).toBeTruthy()
+    expect(s.getByText(/^1 NOS/)).toBeTruthy()
+    await fireEvent.press(s.getByText('Cash out AI'))
+    expect(push).toHaveBeenCalledWith({ pathname: '/cashout/[id]', params: { id: 'buysig1' } })
   })
 
-  it('needs a connected wallet', async () => {
+  it('needs a connected wallet, and offers the instant demo account', async () => {
     wallet.account = undefined
     stubFetch({})
     const s = await render(withQuery(<PortfolioScreen />))
     expect(s.getByText('Connect a wallet to see your demo baskets.')).toBeTruthy()
+    expect(s.getByText('No wallet? Try instantly ›')).toBeTruthy()
+  })
+})
+
+describe('Cash out', () => {
+  it('quotes, then rebuilds and signs ONE transaction, and marks the basket cashed out', async () => {
+    await AsyncStorage.setItem(purchasesKey(ADDRESS), JSON.stringify([{ ...PURCHASE, pending: false }]))
+    params.current = { id: 'buysig1' }
+    let n = 0
+    const calls = stubFetch({
+      [`/demo/portfolio/${ADDRESS}`]: () => ({ body: PORTFOLIO_HELD }),
+      '/demo/check': () => ({ body: CHECK }),
+      '/demo/cashout/build': () => {
+        n++
+        return {
+          body: {
+            cluster: 'devnet',
+            legs: [
+              {
+                symbol: 'NOS',
+                name: 'Nosana',
+                mainnetMint: 'nos',
+                devnetMint: 'devnos',
+                amount: 5.1,
+                amountRaw: '5100000',
+                usdOut: 1.5,
+                usdSource: 'jupiter',
+              },
+              {
+                symbol: 'GRIFFAIN',
+                name: 'Griffain',
+                mainnetMint: 'grif',
+                devnetMint: 'devgrif',
+                amount: 10,
+                amountRaw: '10000000',
+                usdOut: 2,
+                usdSource: 'price',
+              },
+            ],
+            usdcOut: 3.5,
+            transaction: Buffer.from([n, 4, 4]).toString('base64'),
+            lastValidBlockHeight: 1,
+            warnings: [],
+          },
+        }
+      },
+      '/demo/swap/status': () => ({ body: { statuses: [{ signature: 'demosig1', state: 'confirmed', err: null }] } }),
+    })
+    const s = await render(withQuery(<CashOutScreen />))
+    await waitFor(() => expect(s.getByText('Cash out for $3.50')).toBeTruthy())
+    expect(calls.find((c) => c.path === '/demo/cashout/build')?.body).toEqual({
+      userPublicKey: ADDRESS,
+      coins: [
+        { mainnetMint: 'nos', amountRaw: '5100000' },
+        { mainnetMint: 'grif', amountRaw: '10000000' },
+      ],
+    })
+    expect(s.getByText('−$0.50 (−12.5%)')).toBeTruthy()
+    await fireEvent.press(s.getByText('Cash out for $3.50'))
+    await waitFor(() => expect(s.getByText('Cashed out (devnet)')).toBeTruthy(), { timeout: 5_000 })
+    // The second (fresh) build is the one signed, with a summary for the approval sheet.
+    const [txs, summary] = wallet.signAndSendSerialized.mock.calls[0]!
+    expect([...txs[0]!]).toEqual([2, 4, 4])
+    expect(summary).toMatchObject({ pay: '5.1 NOS, 10 GRIFFAIN', get: ['$3.50 demo USDC'] })
+    const saved = JSON.parse((await AsyncStorage.getItem(purchasesKey(ADDRESS)))!) as Purchase[]
+    expect(saved[0]!.cashedOut).toMatchObject({ signature: 'demosig1', usdcOut: 3.5 })
+  })
+})
+
+describe('Guardian', () => {
+  it('sends one local notification per new warning when the app opens', async () => {
+    await AsyncStorage.setItem(purchasesKey(ADDRESS), JSON.stringify([PURCHASE]))
+    stubFetch({
+      [`/demo/portfolio/${ADDRESS}`]: () => ({ body: PORTFOLIO_HELD }),
+      '/demo/check': () => ({ body: CHECK }),
+    })
+    const schedule = vi.mocked(Notifications.scheduleNotificationAsync)
+    schedule.mockClear()
+    await render(withQuery(<GuardianNotifier />))
+    await waitFor(() => expect(schedule).toHaveBeenCalledTimes(1))
+    expect(schedule.mock.calls[0]![0]).toMatchObject({
+      content: { title: 'Basket warning', body: 'GRIFFAIN no longer passes: pool too small. Consider cashing out.' },
+    })
+    await cleanup()
+    // Opened again: the same warning isn't sent twice.
+    await render(withQuery(<GuardianNotifier />))
+    await act(async () => new Promise((r) => setTimeout(r, 200)))
+    expect(schedule).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('Watchlist theme', () => {
+  it('shows the banner, the safe coins with checks, and the rest grouped by reason', async () => {
+    params.current = { id: 'cats', name: 'Cats' }
+    stubFetch({
+      '/watchlist/cats': () => ({
+        body: {
+          updatedAt: now,
+          id: 'cats',
+          name: 'Cats',
+          trend: 'Fading',
+          vsSolana7d: -0.021,
+          needed: 4,
+          passing: 3,
+          banner: 'Not buyable yet: needs 4 safe coins, has 3',
+          passed: [
+            {
+              coinId: 'popcat',
+              symbol: 'POPCAT',
+              name: 'Popcat',
+              passed: true,
+              plain: ['Has traded for 400 days (minimum 30).'],
+              failures: [],
+            },
+          ],
+          failedGroups: [
+            {
+              check: 'liquidity',
+              title: '1 coin has trading pools that are too small.',
+              coins: [
+                {
+                  coinId: 'mew',
+                  symbol: 'MEW',
+                  name: 'cat in a dogs world',
+                  passed: false,
+                  plain: [],
+                  failures: [
+                    {
+                      check: 'liquidity',
+                      short: 'pool too small',
+                      plain: 'Its biggest trading pool holds only $90k (minimum $250k).',
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    })
+    const s = await render(withQuery(<WatchlistScreen />))
+    await waitFor(() => expect(s.getByText('Not buyable yet: needs 4 safe coins, has 3')).toBeTruthy())
+    expect(s.getByText('Fading')).toBeTruthy()
+    expect(s.getByText('−2.1% vs Solana this week')).toBeTruthy()
+    expect(s.getByText('• Has traded for 400 days (minimum 30).')).toBeTruthy()
+    expect(s.getByText('1 coin has trading pools that are too small.')).toBeTruthy()
+    expect(s.getByText('• Its biggest trading pool holds only $90k (minimum $250k).')).toBeTruthy()
+  })
+})
+
+describe('First run', () => {
+  it('"Try it now" makes the demo account, funds it with 10 demo USDC, and lands on the themes', async () => {
+    wallet.account = undefined
+    const calls = stubFetch({
+      '/narratives': () => ({ body: NARRATIVES }),
+      '/demo/faucet': () => ({ body: { signature: 'f', amount: 10, balance: 10 } }),
+      [`/demo/portfolio/${ADDRESS}`]: () => ({ body: { ...PORTFOLIO, usdc: 10, holdings: [], totalUsd: 0 } }),
+    })
+    const s = await render(withQuery(<HomeScreen />))
+    await waitFor(() => expect(s.getByText('Try it now (no wallet needed)')).toBeTruthy())
+    expect(s.getByText('Connect your wallet')).toBeTruthy()
+    await fireEvent.press(s.getByText('Try it now (no wallet needed)'))
+    await waitFor(() => expect(calls.some((c) => c.path === '/demo/faucet')).toBe(true))
+    expect(calls.find((c) => c.path === '/demo/faucet')?.body).toEqual({ userPublicKey: ADDRESS })
+    expect(wallet.tryInstantly).toHaveBeenCalled()
+    expect(await AsyncStorage.getItem(WELCOMED_KEY)).toBe('1')
+  })
+
+  it('is not shown once dismissed', async () => {
+    wallet.account = undefined
+    await AsyncStorage.setItem(WELCOMED_KEY, '1')
+    stubFetch({ '/narratives': () => ({ body: NARRATIVES }) })
+    const s = await render(withQuery(<HomeScreen />))
+    await waitFor(() => expect(s.getByText('Buyable themes')).toBeTruthy())
+    expect(s.queryByText('Try it now (no wallet needed)')).toBeNull()
+    expect(s.getByText('No wallet? Try instantly ›')).toBeTruthy()
   })
 })

@@ -80,11 +80,14 @@ export const config = {
     /** No faucet once the wallet holds this much demo USDC. */
     faucetMaxBalanceUsdc: 50,
     /** Faucet drips per wallet and per client IP, per hour. */
-    faucetPerWalletPerHour: 3,
-    faucetPerIpPerHour: 10,
-    buildsPerIpPerMinute: 20,
+    // Generous: judges at one venue may share an IP address.
+    faucetPerWalletPerHour: 6,
+    faucetPerIpPerHour: 60,
+    buildsPerIpPerMinute: 60,
     /** Below this the treasury can't pay rent and fees: the demo endpoints answer 503. */
     minTreasuryLamports: 50_000_000,
+    /** Below this the server logs a refill warning. */
+    warnTreasuryLamports: 500_000_000,
     /** How long to wait for a server-sent devnet transaction to confirm. */
     confirmTimeoutMs: 45_000,
     usdc: { symbol: "USDC", name: "USD Coin (demo)", decimals: 6 },

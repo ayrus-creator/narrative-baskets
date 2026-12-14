@@ -5,6 +5,7 @@ import { useMode } from '@/components/mode-provider'
 import { Banner, Button, colors, styles } from '@/components/ui'
 import { useWallet } from '@/components/wallet-provider'
 import { api } from '@/lib/api'
+import { plainError } from '@/lib/errors'
 import { solscanTx } from '@/lib/format'
 
 /** "Demo (devnet)" / "Real (mainnet)". */
@@ -73,7 +74,7 @@ export function FaucetButton({ variant = 'secondary' }: { variant?: 'primary' | 
         { text: 'OK' },
       ])
     } catch (e) {
-      Alert.alert('Faucet', e instanceof Error ? e.message : String(e))
+      Alert.alert('Demo USDC', plainError(e).text)
     } finally {
       setBusy(false)
     }
@@ -89,5 +90,33 @@ export function DemoFeesNote() {
       Play money on Solana devnet. The demo treasury pays every network fee and account rent, so your wallet needs no
       SOL.
     </Text>
+  )
+}
+
+/**
+ * "No wallet? Try instantly" (Demo mode only): an in-app devnet account with its own approval sheet, for anyone
+ * without a Mobile Wallet Adapter wallet. "Connect wallet" stays the main way in.
+ */
+export function TryInstantly() {
+  const { isDemo } = useMode()
+  const { account, instantAllowed, tryInstantly } = useWallet()
+  const [busy, setBusy] = useState(false)
+  if (!isDemo || !instantAllowed || account) return null
+  async function onPress() {
+    setBusy(true)
+    try {
+      await tryInstantly()
+    } catch (e) {
+      Alert.alert('Demo account', plainError(e).text)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Pressable onPress={onPress} disabled={busy} accessibilityRole="button" hitSlop={8}>
+      <Text style={{ color: colors.primary, fontWeight: '600' }}>
+        {busy ? 'Creating a demo account…' : 'No wallet? Try instantly ›'}
+      </Text>
+    </Pressable>
   )
 }

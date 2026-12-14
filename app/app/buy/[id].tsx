@@ -19,7 +19,9 @@ import {
   solscanTx,
   usd,
 } from '@/lib/format'
-import { describeMwaError, WalletTimeoutError } from '@/lib/mwa'
+import { WalletTimeoutError } from '@/lib/mwa'
+import { plainError, walletError, type PlainError } from '@/lib/errors'
+import { ErrorBox } from '@/components/error-box'
 import { BuyModePref, buyPerCoin, CoinStep, isExpiry, loadBuyMode, saveBuyMode } from '@/lib/per-coin'
 
 const POLL_MS = 2_500
@@ -56,7 +58,7 @@ export default function BuyScreen() {
   const [asset, setAsset] = useState<'USDC' | 'SOL'>('USDC')
   const [text, setText] = useState('5')
   const [phase, setPhase] = useState<Phase>({ kind: 'form' })
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<PlainError | null>(null)
   const [mode, setMode] = useState<BuyModePref>({ perCoin: false })
   /** Set when the app turned per-coin mode on by itself, to explain why. */
   const [autoSwitched, setAutoSwitched] = useState(false)
@@ -93,7 +95,7 @@ export default function BuyScreen() {
         ...(mode.simpleRoutes ? { simpleRoutes: true } : {}),
       })
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(plainError(e))
       return null
     }
   }
@@ -183,10 +185,8 @@ export default function BuyScreen() {
         })
         return
       }
-      setError(
-        `The wallet didn't complete the request: ${describeMwaError(e)} ` +
-          `If some swaps were sent, they show in your wallet's activity.`,
-      )
+      const w = walletError(e)
+      setError({ ...w, text: `${w.text} If some coins were bought, they show in your wallet's activity.` })
       setPhase({ kind: 'preview', build: b })
     }
   }
@@ -202,7 +202,7 @@ export default function BuyScreen() {
           <WalletButton />
         </View>
 
-        {error ? <Banner kind="danger">{error}</Banner> : null}
+        {error ? <ErrorBox error={error} /> : null}
         {autoSwitched ? (
           <Banner kind="info">
             Your wallet was too slow to approve the whole basket at once on this phone, so from now on you approve each

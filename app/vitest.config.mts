@@ -25,5 +25,6 @@ export default defineConfig({
       reporter: ['text', 'lcov'],
     },
     include: ['**/*.test.{ts,tsx}'],
+    setupFiles: ['./test/setup.ts'],
   },
 })

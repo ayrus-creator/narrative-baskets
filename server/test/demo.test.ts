@@ -336,3 +336,131 @@ describe("demo routes", () => {
     expect((await app.request("/demo/portfolio/bad")).status).toBe(400);
   });
 });
+
+describe("cash out", () => {
+  it("builds ONE treasury-signed transaction: the user burns each coin, the treasury mints demo USDC at Jupiter's price", async () => {
+    const s = await service();
+    const t = basket.tokens[0]!;
+    const devnet = (await s.demo.devnetMint(t.mint)).toBase58();
+    s.chain.tokenAccounts = async () => [{ mint: devnet, raw: 2_500_000n, decimals: 6 }];
+    const r = await s.demo.buildCashOut(
+      { userPublicKey: user.publicKey.toBase58(), coins: [{ mainnetMint: t.mint, amountRaw: "3000000" }] },
+      () => ({ symbol: t.symbol, name: t.name, priceUsd: 2 }),
+    );
+    // Capped at the 2.5 coins held; Jupiter's coin -> USDC quote prices it.
+    expect(r.legs).toEqual([expect.objectContaining({ symbol: t.symbol, amount: 2.5, amountRaw: "2500000", usdSource: "jupiter", closesAccount: true })]);
+    expect(s.jup.calls).toContain(`${t.mint}>${config.usdcMint}:2500000`);
+    expect(r.usdcOutRaw).toBe((2_500_000n * 1000n).toString());
+    expect(r.warnings.join(" ")).toMatch(/holds less/);
+
+    const tx = VersionedTransaction.deserialize(Buffer.from(r.transaction, "base64"));
+    const keys = tx.message.staticAccountKeys.map((k) => k.toBase58());
+    expect(keys[0]).toBe(s.demo.treasury.publicKey.toBase58());
+    expect(keys[1]).toBe(user.publicKey.toBase58());
+    expect(tx.signatures[0]!.some((b) => b !== 0)).toBe(true);
+    expect(tx.signatures[1]!.every((b) => b === 0)).toBe(true);
+    const ixs = instructions(tx);
+    expect(ixs.map((i) => (i.program === ATA_PROGRAM.toBase58() ? "ata" : i.data[0]))).toEqual([15, 9, "ata", 7]);
+    expect(ixs[0]!.data.readBigUInt64LE(1)).toBe(2_500_000n);
+    // The emptied account's rent goes back to the treasury.
+    expect(ixs[1]!.accounts[1]).toBe(s.demo.treasury.publicKey.toBase58());
+  });
+
+  it("prices from CoinGecko when Jupiter can't quote; 422 when the wallet holds none of the coins", async () => {
+    const s = await service({}, [config.usdcMint]);
+    const t = basket.tokens[0]!;
+    const devnet = (await s.demo.devnetMint(t.mint)).toBase58();
+    s.chain.tokenAccounts = async () => [{ mint: devnet, raw: 1_000_000n, decimals: 6 }];
+    const r = await s.demo.buildCashOut(
+      { userPublicKey: user.publicKey.toBase58(), coins: [{ mainnetMint: t.mint, amountRaw: "500000" }] },
+      () => ({ symbol: t.symbol, name: t.name, priceUsd: 2 }),
+    );
+    expect(r.legs[0]).toMatchObject({ usdSource: "price", usdOut: 1, closesAccount: false });
+    s.chain.tokenAccounts = async () => [];
+    await expect(
+      s.demo.buildCashOut({ userPublicKey: user.publicKey.toBase58(), coins: [{ mainnetMint: t.mint, amountRaw: "1" }] }, () => null),
+    ).rejects.toMatchObject({ status: 422, details: { code: "nothing_to_sell" } });
+  });
+
+  it("logs a refill warning when the treasury runs low, at most every 10 minutes", async () => {
+    const logs: string[] = [];
+    const f = fakeChain({ lamports: 200_000_000n });
+    const demo = await DemoService.create(secret, f.chain, fakeJup(), d.rpc, (m) => logs.push(m));
+    await demo.checkTreasury();
+    await demo.checkTreasury();
+    expect(logs.filter((l) => l.includes("WARNING"))).toHaveLength(1);
+    expect(logs[0]).toMatch(/low on devnet SOL: 0.2 SOL.*faucet.solana.com/);
+  });
+});
+
+describe("guardian and watchlist routes", () => {
+  const dir = mkdtempSync(join(tmpdir(), "nb-guard-"));
+  let app: ReturnType<typeof createApp>;
+  let snapshots: SnapshotService;
+  beforeAll(async () => {
+    const s = await service({ usdc: () => 1_000_000_000n });
+    snapshots = new SnapshotService(d, { file: join(dir, "s.json"), log: () => {} });
+    await snapshots.refresh(Date.parse(d.fx.recordedAt));
+    app = createApp({ ...d, demo: s.demo }, snapshots);
+  });
+  const post = (path: string, body: unknown, ip = "4.4.4.4") =>
+    app.request(path, { method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": ip }, body: JSON.stringify(body) });
+
+  it("check: each held coin's status with plain reasons, each theme's trend", async () => {
+    const snap = snapshots.current!;
+    const b = snap.baskets[CATEGORY]!;
+    const good = b.tokens[0]!;
+    const bad = b.rejected.find((r) => r.stage === "safety" && r.checks.some((c) => c.status === "fail"))!;
+    const res = await post("/demo/check", { categoryIds: [CATEGORY, "gone-theme"], mints: [good.mint, bad.mint, "unknownmint"] });
+    expect(res.status).toBe(200);
+    const r = (await res.json()) as {
+      coins: Record<string, { status: string; priceUsd: number | null; failures: { short: string; plain: string }[] } | null>;
+      themes: Record<string, { trend: string | null; buyable: boolean; note?: string }>;
+    };
+    expect(r.coins[good.mint]).toMatchObject({ status: "pass", failures: [] });
+    expect(r.coins[bad.mint]!.status).toBe("fail");
+    expect(r.coins[bad.mint]!.failures[0]!.short).toMatch(/\w/);
+    expect(r.coins[bad.mint]!.failures[0]!.plain).toMatch(/\.$/);
+    expect(r.coins.unknownmint).toBeNull();
+    expect(["Rising", "Steady", "Fading"]).toContain(r.themes[CATEGORY]!.trend);
+    expect(r.themes["gone-theme"]).toMatchObject({ trend: null, buyable: false });
+    expect((await post("/demo/check", { categoryIds: "x", mints: [] })).status).toBe(400);
+  });
+
+  it("cash-out build validates its input", async () => {
+    expect((await post("/demo/cashout/build", { userPublicKey: user.publicKey.toBase58(), coins: [] })).status).toBe(400);
+    expect((await post("/demo/cashout/build", { userPublicKey: user.publicKey.toBase58(), coins: [{ mainnetMint: "x", amountRaw: "1" }] })).status).toBe(400);
+    const t = basket.tokens[0]!;
+    // The fake wallet holds no coins: nothing to sell.
+    const r = await post("/demo/cashout/build", { userPublicKey: user.publicKey.toBase58(), coins: [{ mainnetMint: t.mint, amountRaw: "1" }] });
+    expect(r.status).toBe(422);
+  });
+
+  it("watchlist detail: 404 off the list; /narratives leaves out per-coin data", async () => {
+    expect((await app.request("/watchlist/not-a-theme")).status).toBe(404);
+    const n = (await (await app.request("/narratives")).json()) as { watchlist: Record<string, unknown>[] };
+    for (const w of n.watchlist) expect(w.coins).toBeUndefined();
+  });
+
+  it("watchlist detail: passing coins, the rest grouped by their first failed check, and the banner", async () => {
+    const snap = snapshots.current!;
+    const base = snap.narratives.narratives[0] ?? snap.narratives.noSafeBasket![0]!;
+    const coin = (symbol: string, passed: boolean, check?: string) => ({
+      coinId: symbol.toLowerCase(), symbol, name: symbol, mint: `${symbol}mint`, priceUsd: 1, passed,
+      plain: [`${symbol} sentence.`],
+      failures: check ? [{ check, short: "pool too small", plain: `${symbol} pool is small.` }] : [],
+    });
+    snap.narratives.watchlist.push({
+      ...base, id: "cats", name: "Cats", flag: "watchlist", passingTokens: ["A", "B", "C"], needed: 4,
+      coins: [coin("A", true), coin("B", true), coin("C", true), coin("D", false, "liquidity"), coin("E", false, "liquidity"), coin("F", false, "holders")],
+    });
+    const r = (await (await app.request("/watchlist/cats")).json()) as {
+      banner: string; trend: string; passed: { symbol: string }[]; failedGroups: { check: string; title: string; coins: { symbol: string }[] }[];
+    };
+    expect(r.banner).toBe("Not buyable yet: needs 4 safe coins, has 3");
+    expect(r.passed.map((c) => c.symbol)).toEqual(["A", "B", "C"]);
+    expect(r.failedGroups.map((g) => [g.check, g.coins.length])).toEqual([["liquidity", 2], ["holders", 1]]);
+    expect(r.failedGroups[0]!.title).toBe("2 coins have trading pools that are too small.");
+    snap.narratives.watchlist.pop();
+  });
+});

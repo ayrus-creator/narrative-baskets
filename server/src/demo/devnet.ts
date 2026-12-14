@@ -9,6 +9,8 @@ import {
   TOKEN_2022_PROGRAM,
   type TokenMetadata,
   associatedTokenAddress,
+  burnChecked,
+  closeAccount,
   createAtaIdempotent,
   createMintInstructions,
   metadataExtensionLen,
@@ -104,6 +106,8 @@ export interface DemoLeg {
 export interface DemoBuildResult {
   cluster: "devnet";
   categoryId: string;
+  /** The theme's name, for the purchase record ("My baskets"). */
+  categoryName: string;
   snapshotUpdatedAt: string;
   builtAt: string;
   userPublicKey: string;
@@ -117,6 +121,36 @@ export interface DemoBuildResult {
   warnings: string[];
 }
 
+export interface CashOutLeg {
+  symbol: string;
+  name: string;
+  mainnetMint: string;
+  devnetMint: string;
+  /** Coins sold (whole units): what was asked, capped at what the wallet holds. */
+  amount: number;
+  amountRaw: string;
+  /** Demo USDC paid for them: a live Jupiter mainnet quote (coin -> USDC), else the CoinGecko price. */
+  usdOut: number;
+  usdSource: "jupiter" | "price";
+  /** The coin's token account is emptied, so it is closed (rent back to the treasury). */
+  closesAccount: boolean;
+}
+
+export interface CashOutResult {
+  cluster: "devnet";
+  builtAt: string;
+  userPublicKey: string;
+  feePayer: string;
+  legs: CashOutLeg[];
+  /** Demo USDC the wallet receives. */
+  usdcOut: number;
+  usdcOutRaw: string;
+  /** ONE legacy transaction, treasury-signed; the wallet signs second and sends it. */
+  transaction: string;
+  lastValidBlockHeight: number;
+  warnings: string[];
+}
+
 export interface DemoHolding {
   coinId: string;
   symbol: string;
@@ -124,6 +158,8 @@ export interface DemoHolding {
   mainnetMint: string;
   devnetMint: string;
   amount: number;
+  amountRaw: string;
+  decimals: number;
   /** Real mainnet price (CoinGecko, from the latest snapshot) and the holding's value at it. */
   priceUsd: number | null;
   valueUsd: number | null;
@@ -224,8 +260,29 @@ export class DemoService {
   }
 
   /** 503 when the treasury can no longer pay fees and rent. */
+  private lastLowWarning = 0;
+
+  /** Logs a clear warning (at most every 10 minutes) when the treasury runs low on devnet SOL. */
+  warnIfLow(lamports: bigint, now = Date.now()): void {
+    if (lamports >= BigInt(D.warnTreasuryLamports) || now - this.lastLowWarning < 600_000) return;
+    this.lastLowWarning = now;
+    const empty = lamports < BigInt(D.minTreasuryLamports);
+    this.log(
+      `WARNING: demo treasury ${empty ? "is OUT of" : "is low on"} devnet SOL: ${Number(lamports) / 1e9} SOL. ` +
+        `Refill ${this.treasury.publicKey.toBase58()} at https://faucet.solana.com (devnet).`,
+    );
+  }
+
+  /** Checks the treasury's balance and logs if it's low (run every few minutes by the server). */
+  async checkTreasury(): Promise<bigint | null> {
+    const lamports = await this.chain.lamports(this.treasury.publicKey.toBase58()).catch(() => null);
+    if (lamports != null) this.warnIfLow(lamports);
+    return lamports;
+  }
+
   async assertFunded(): Promise<bigint> {
     const lamports = await this.chain.lamports(this.treasury.publicKey.toBase58());
+    this.warnIfLow(lamports);
     if (lamports < BigInt(D.minTreasuryLamports)) {
       throw new DemoError(503, `The demo treasury is out of devnet SOL (${Number(lamports) / 1e9} SOL). Refill ${this.treasury.publicKey.toBase58()} at https://faucet.solana.com.`, {
         code: "treasury_empty",
@@ -399,6 +456,7 @@ export class DemoService {
     return {
       cluster: "devnet",
       categoryId: req.categoryId,
+      categoryName: basket.category.name,
       snapshotUpdatedAt,
       builtAt: new Date(now).toISOString(),
       userPublicKey: req.userPublicKey,
@@ -408,6 +466,103 @@ export class DemoService {
       transaction,
       lastValidBlockHeight,
       balances: { usdc: Number(have) / 1e6 },
+      warnings,
+    };
+  }
+
+  /**
+   * ONE transaction selling demo coins back for demo USDC: the user burns each coin (closing its token
+   * account when emptied, rent back to the treasury) and the treasury mints the demo USDC a live Jupiter
+   * mainnet quote gives for them (the snapshot price if Jupiter can't quote). Amounts are capped at the
+   * wallet's balance; coins it no longer holds are skipped. Treasury-signed, like a buy.
+   */
+  async buildCashOut(
+    req: { userPublicKey: string; coins: { mainnetMint: string; amountRaw: string }[] },
+    coinOf: (mainnetMint: string) => { symbol: string; name: string; priceUsd: number | null } | null,
+    now = Date.now(),
+  ): Promise<CashOutResult> {
+    await this.assertFunded();
+    const user = new PublicKey(req.userPublicKey);
+    const usdcMint = await this.ensureMint(this.usdc);
+    const accounts = await this.chain.tokenAccounts(req.userPublicKey, TOKEN_2022_PROGRAM.toBase58());
+    const warnings: string[] = [];
+
+    const wanted = await Promise.all(
+      req.coins.map(async (c) => {
+        const devnetMint = (await this.devnetMint(c.mainnetMint)).toBase58();
+        const held = accounts.filter((a) => a.mint === devnetMint);
+        const balance = held.reduce((sum, a) => sum + a.raw, 0n);
+        const decimals = held[0]?.decimals ?? null;
+        const asked = BigInt(c.amountRaw);
+        const raw = asked < balance ? asked : balance;
+        const info = coinOf(c.mainnetMint) ?? this.known.get(devnetMint) ?? null;
+        const symbol = info?.symbol ?? "coin";
+        if (raw <= 0n || decimals == null) {
+          warnings.push(`${symbol}: none left in this wallet; skipped.`);
+          return null;
+        }
+        if (raw < asked) warnings.push(`${symbol}: the wallet holds less than this basket bought; selling what's there.`);
+        const q = await this.jup.quote(c.mainnetMint, config.usdcMint, raw).catch(() => null);
+        let usdRaw: bigint;
+        let source: CashOutLeg["usdSource"] = "jupiter";
+        if (q && BigInt(q.outAmount) > 0n) usdRaw = BigInt(q.outAmount);
+        else if (info?.priceUsd) {
+          source = "price";
+          usdRaw = BigInt(Math.floor((Number(raw) / 10 ** decimals) * info.priceUsd * 1e6));
+          warnings.push(`${symbol}: no Jupiter quote right now; priced at the CoinGecko price.`);
+        } else {
+          warnings.push(`${symbol}: no price right now; skipped.`);
+          return null;
+        }
+        return { c, devnetMint, decimals, raw, balance, usdRaw, source, symbol, name: info?.name ?? symbol };
+      }),
+    );
+    const legsIn = wanted.filter((x) => x !== null);
+    if (legsIn.length === 0) throw new DemoError(422, "Nothing to cash out: this wallet holds none of these coins.", { code: "nothing_to_sell" });
+
+    const instructions: TransactionInstruction[] = [];
+    const legs: CashOutLeg[] = [];
+    let usdcRaw = 0n;
+    for (const x of legsIn) {
+      const mint = new PublicKey(x.devnetMint);
+      const ata = await associatedTokenAddress(user, mint);
+      instructions.push(burnChecked(ata, mint, user, x.raw, x.decimals));
+      const closes = x.raw === x.balance;
+      if (closes) instructions.push(closeAccount(ata, this.treasury.publicKey, user));
+      usdcRaw += x.usdRaw;
+      legs.push({
+        symbol: x.symbol,
+        name: x.name,
+        mainnetMint: x.c.mainnetMint,
+        devnetMint: x.devnetMint,
+        amount: Number(x.raw) / 10 ** x.decimals,
+        amountRaw: x.raw.toString(),
+        usdOut: Number(x.usdRaw) / 1e6,
+        usdSource: x.source,
+        closesAccount: closes,
+      });
+    }
+    const userUsdc = await associatedTokenAddress(user, usdcMint);
+    instructions.push(createAtaIdempotent(this.treasury.publicKey, userUsdc, user, usdcMint), mintTo(usdcMint, userUsdc, this.treasury.publicKey, usdcRaw));
+
+    const { tx, lastValidBlockHeight } = await this.compile(instructions);
+    const size = tx.serialize().length;
+    if (size > 1232) throw new DemoError(422, `transaction too large (${size} > 1232 bytes)`);
+    const sim = await this.chain.simulate(Buffer.from(tx.serialize()).toString("base64"));
+    if (sim.err) {
+      const line = [...sim.logs].reverse().find((l) => /Error|failed|insufficient/i.test(l));
+      throw new DemoError(422, `the cash-out transaction failed simulation: ${line ?? JSON.stringify(sim.err)}`, { code: "simulation_failed", logs: sim.logs.slice(-12) });
+    }
+    return {
+      cluster: "devnet",
+      builtAt: new Date(now).toISOString(),
+      userPublicKey: req.userPublicKey,
+      feePayer: this.treasury.publicKey.toBase58(),
+      legs,
+      usdcOut: Number(usdcRaw) / 1e6,
+      usdcOutRaw: usdcRaw.toString(),
+      transaction: await this.sign(tx, [this.treasury]),
+      lastValidBlockHeight,
       warnings,
     };
   }
@@ -437,6 +592,8 @@ export class DemoService {
         mainnetMint: c.mint,
         devnetMint: mint,
         amount,
+        amountRaw: raw.toString(),
+        decimals,
         priceUsd: c.priceUsd || null,
         valueUsd: c.priceUsd ? round(amount * c.priceUsd, 4) : null,
         themes: themesOf(c.mint),

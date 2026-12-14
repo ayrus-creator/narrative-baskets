@@ -28,6 +28,9 @@ if (demo) {
   };
   setInterval(warm, 60_000).unref();
   setTimeout(warm, 5_000).unref();
+  const treasury = () => void demo.checkTreasury();
+  setInterval(treasury, 5 * 60_000).unref();
+  setTimeout(treasury, 3_000).unref();
 }
 
 const app = createApp({ ...deps, demo }, snapshots, {

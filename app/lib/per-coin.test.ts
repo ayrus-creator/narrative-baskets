@@ -134,7 +134,7 @@ describe('buyPerCoin', () => {
     const r = await t.p
     expect(r.steps.map((s) => s.state)).toEqual(['failed', 'sent', 'sent'])
     expect(r.signatures).toEqual(['', 'sig-3', 'sig-4'])
-    expect(r.sendErrors[0]).toMatch(/didn't sign/)
+    expect(r.sendErrors[0]).toMatch(/declined/)
   })
 
   it('stops after a wallet timeout: that coin is looked up on-chain, the rest can be retried', async () => {

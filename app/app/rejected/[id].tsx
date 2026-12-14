@@ -1,0 +1,59 @@
+import { useQuery } from '@tanstack/react-query'
+import { Stack, useLocalSearchParams } from 'expo-router'
+import { FlatList, Text, View } from 'react-native'
+import { ErrorBox } from '@/components/error-box'
+import { Bullets, Card, LiveLoading, Muted, styles } from '@/components/ui'
+import { api, RejectedToken } from '@/lib/api'
+import { plainError } from '@/lib/errors'
+import { rejectionReasons, stageLabel } from '@/lib/format'
+
+/** Every coin of a theme that didn't make its basket, with the plain reasons why. */
+export default function RejectedScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>()
+  // Same query as the factsheet: usually already cached.
+  const q = useQuery({ queryKey: ['basket', id], queryFn: () => api.basket(id) })
+
+  return (
+    <>
+      <Stack.Screen options={{ title: q.data ? `Left out of ${q.data.category.name}` : 'Coins left out' }} />
+      {q.isPending ? (
+        <View style={[styles.screen, styles.content]}>
+          <LiveLoading failures={q.failureCount} />
+        </View>
+      ) : q.isError ? (
+        <View style={[styles.screen, styles.content]}>
+          <ErrorBox error={plainError(q.error)} />
+        </View>
+      ) : (
+        <FlatList
+          style={styles.screen}
+          contentContainerStyle={styles.content}
+          data={q.data.rejected}
+          keyExtractor={(r, i) => `${r.coinId}:${i}`}
+          ListHeaderComponent={
+            <Muted>
+              {q.data.rejected.length} {q.data.rejected.length === 1 ? 'coin' : 'coins'} in this theme didn’t make the
+              basket. Here is why, coin by coin.
+            </Muted>
+          }
+          ListEmptyComponent={<Muted>Every coin in this theme made the basket.</Muted>}
+          renderItem={({ item }) => <RejectedCard r={item} />}
+        />
+      )}
+    </>
+  )
+}
+
+function RejectedCard({ r }: { r: RejectedToken }) {
+  return (
+    <Card>
+      <View style={styles.between}>
+        <Text style={[styles.h2, { flexShrink: 1 }]}>
+          {r.symbol} <Text style={styles.muted}>{r.name}</Text>
+        </Text>
+        <Muted>{stageLabel[r.stage]}</Muted>
+      </View>
+      <Bullets items={rejectionReasons(r)} />
+    </Card>
+  )
+}

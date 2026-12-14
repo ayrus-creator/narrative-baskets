@@ -3,27 +3,31 @@ import { router } from 'expo-router'
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import {
-  Banner,
   Bullets,
   Button,
   Card,
-  HeatPill,
-  Loading,
+  LiveLoading,
   Muted,
   RiskPill,
   SectionTitle,
+  Trend,
   colors,
   styles,
 } from '@/components/ui'
-import { DemoBanner, DemoFeesNote, FaucetButton, ModeSwitch } from '@/components/demo'
+import { BalanceCard } from '@/components/balance-card'
+import { DemoBanner, DemoFeesNote, FaucetButton, ModeSwitch, TryInstantly } from '@/components/demo'
+import { ErrorBox } from '@/components/error-box'
+import { useFirstRun, Welcome } from '@/components/welcome'
 import { useMode } from '@/components/mode-provider'
 import { WalletButton } from '@/components/wallet-button'
 import { api, Narrative } from '@/lib/api'
+import { plainError } from '@/lib/errors'
 import { costPct, timeAgo } from '@/lib/format'
 
 export default function HomeScreen() {
   const q = useQuery({ queryKey: ['narratives'], queryFn: () => api.narratives(), refetchInterval: 5 * 60_000 })
   const { isDemo } = useMode()
+  const firstRun = useFirstRun()
 
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
@@ -32,13 +36,22 @@ export default function HomeScreen() {
         refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => void q.refetch()} />}
       >
         <View style={styles.between}>
-          <Text style={styles.title}>Narrative Baskets</Text>
+          {/* Long-press the title for the wallet test screen (kept out of sight). */}
+          <Pressable
+            onLongPress={() => router.push('/debug')}
+            delayLongPress={800}
+            accessibilityLabel="Narrative Baskets"
+          >
+            <Text style={styles.title}>Narrative Baskets</Text>
+          </Pressable>
           <WalletButton />
         </View>
         <Muted>Buy a Solana theme as one safety-checked basket of coins.</Muted>
         <ModeSwitch />
         <DemoBanner />
-        {isDemo ? (
+        {firstRun ? null : <TryInstantly />}
+        <BalanceCard onPress={() => router.push('/portfolio')} />
+        {isDemo && !firstRun ? (
           <View style={{ gap: 8 }}>
             <Muted>
               Themes, safety checks, baskets and amounts all come from live mainnet data; only the buying happens on
@@ -56,10 +69,14 @@ export default function HomeScreen() {
           </View>
         ) : null}
 
-        {q.isPending ? (
-          <Loading text="Loading themes…" />
+        {firstRun ? (
+          <Welcome />
+        ) : q.isPending ? (
+          <LiveLoading failures={q.failureCount} />
         ) : q.isError ? (
-          <Banner kind="danger">{q.error.message}</Banner>
+          <ErrorBox error={plainError(q.error)}>
+            <Button title="Try again" variant="secondary" onPress={() => void q.refetch()} />
+          </ErrorBox>
         ) : (
           <>
             <SectionTitle right={<Muted>updated {timeAgo(q.data.updatedAt)}</Muted>}>Buyable themes</SectionTitle>
@@ -79,9 +96,6 @@ export default function HomeScreen() {
             ))}
           </>
         )}
-        <Pressable onPress={() => router.push('/debug')} accessibilityRole="link" style={{ paddingVertical: 16 }}>
-          <Muted>Wallet test (debug) ›</Muted>
-        </Pressable>
       </ScrollView>
     </SafeAreaView>
   )
@@ -93,12 +107,12 @@ function ThemeCard({ n }: { n: Narrative }) {
     <Card onPress={() => router.push({ pathname: '/basket/[id]', params: { id: n.id, name: n.name } })}>
       <View style={styles.between}>
         <Text style={styles.h2}>{n.name}</Text>
-        <HeatPill label={n.heat.label} />
       </View>
+      <Trend heat={n.heat} />
       <View style={styles.row}>
         <Text style={styles.body}>{coins.length} coins</Text>
         {n.riskometer ? <RiskPill level={n.riskometer.level} /> : null}
-        {n.basketExitCost != null ? <Muted>sell-all cost {costPct(n.basketExitCost)}</Muted> : null}
+        {n.basketExitCost != null ? <Muted>Cost to cash out now: {costPct(n.basketExitCost)}</Muted> : null}
       </View>
       <Muted>{coins.map((c) => c.symbol).join(' · ')}</Muted>
     </Card>
@@ -106,19 +120,18 @@ function ThemeCard({ n }: { n: Narrative }) {
 }
 
 function WatchCard({ n }: { n: Narrative }) {
+  const passing = n.passingTokens?.length ?? n.gates.passed
   return (
-    <Card>
-      <View style={styles.between}>
-        <Text style={styles.h2}>{n.name}</Text>
-        <HeatPill label={n.heat.label} />
-      </View>
+    <Card onPress={() => router.push({ pathname: '/watchlist/[id]', params: { id: n.id, name: n.name } })}>
+      <Text style={styles.h2}>{n.name}</Text>
+      <Trend heat={n.heat} />
       <Text style={styles.body}>
-        {n.passingTokens?.length ?? n.gates.passed} of {n.needed ?? 4} coins pass
-        {n.passingTokens?.length ? `: ${n.passingTokens.join(', ')}` : ''}
+        Not buyable yet: needs {n.needed ?? 4} safe coins, has {passing}
+        {n.passingTokens?.length ? ` (${n.passingTokens.join(', ')})` : ''}
       </Text>
-      {n.reason ? <Text style={[styles.muted, { color: colors.danger }]}>{n.reason}</Text> : null}
       <Text style={styles.muted}>Why the others don’t:</Text>
       <Bullets items={n.gates.topFailureReasons.map((r) => r.plain)} />
+      <Text style={{ color: colors.primary, fontWeight: '600' }}>See every coin ›</Text>
     </Card>
   )
 }

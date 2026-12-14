@@ -7,6 +7,8 @@ import { buildBasket } from "./engine/basket.js";
 import { UnknownCategoryError } from "./engine/universe.js";
 import { HttpError } from "./lib/http.js";
 import { type CoinInfo, DemoError } from "./demo/devnet.js";
+import { TREND, coinIndex, themeStatus } from "./demo/guardian.js";
+import { plainFailure } from "./engine/explain.js";
 import type { Snapshot, SnapshotService } from "./snapshot.js";
 import { SwapRequestError, buildSwaps, validateSwapRequest } from "./swap/build.js";
 
@@ -91,6 +93,42 @@ export function createApp(deps: Deps, snapshots: SnapshotService, opts: AppOptio
       basketUsd: s.basketUsd,
       ...n,
       narratives: all ? n.narratives : n.narratives.filter((x) => !x.duplicate_of),
+      // Per-coin watchlist results are served by GET /watchlist/:id.
+      watchlist: n.watchlist.map(({ coins: _coins, ...w }) => w),
+    });
+  });
+
+  /**
+   * A watchlist theme in detail: every coin; those passing with their checks, the others grouped by the
+   * first check they fail, in plain words. `banner`: "Not buyable yet: needs 4 safe coins, has 3".
+   */
+  app.get("/watchlist/:id", (c) => {
+    const s = snapshots.current;
+    if (!s) return c.json(warmingUp, 503, { "Retry-After": "60" });
+    const w = s.narratives.watchlist.find((x) => x.id === c.req.param("id"));
+    if (!w) return c.json({ error: "This theme isn't on the watchlist right now." }, 404);
+    const coins = w.coins ?? [];
+    const passed = coins.filter((x) => x.passed);
+    const groups = new Map<string, typeof coins>();
+    for (const x of coins.filter((x) => !x.passed)) {
+      const key = x.failures[0]?.check ?? "not_evaluated";
+      groups.set(key, [...(groups.get(key) ?? []), x]);
+    }
+    const passing = w.passingTokens?.length ?? passed.length;
+    const needed = w.needed ?? config.weights.minTokens;
+    return c.json({
+      updatedAt: s.updatedAt,
+      id: w.id,
+      name: w.name,
+      trend: TREND[w.heat.label],
+      vsSolana7d: w.heat.relativeStrength,
+      needed,
+      passing,
+      banner: `Not buyable yet: needs ${needed} safe coins, has ${passing}`,
+      passed,
+      failedGroups: [...groups.entries()]
+        .sort((a, b) => b[1].length - a[1].length)
+        .map(([check, list]) => ({ check, title: plainFailure(check, list.length), coins: list })),
     });
   });
 
@@ -205,6 +243,51 @@ export function createApp(deps: Deps, snapshots: SnapshotService, opts: AppOptio
     return c.json({ cluster: "devnet", statuses: statuses.map((x) => ({ ...x, state: toState(x) })) });
   });
 
+  /**
+   * Guardian: body { categoryIds, mints } (mainnet mints of coins held). For each coin, its price and
+   * whether it still passes every safety check in the latest snapshot (with plain reasons if not); for each
+   * theme, its trend and whether it's still buyable.
+   */
+  app.post("/demo/check", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { categoryIds?: unknown; mints?: unknown } | null;
+    const ids = body?.categoryIds ?? [];
+    const mints = body?.mints ?? [];
+    const okList = (v: unknown, max: number) => Array.isArray(v) && v.length <= max && v.every((x) => typeof x === "string" && x.length > 0 && x.length <= 100);
+    if (!okList(ids, 50) || !okList(mints, 200)) throw new DemoError(400, "categoryIds and mints must be lists of ids");
+    const s = snapshots.current;
+    if (!s) return c.json(warmingUp, 503, { "Retry-After": "60" });
+    const index = coinIndex(s);
+    return c.json({
+      snapshotUpdatedAt: s.updatedAt,
+      coins: Object.fromEntries((mints as string[]).map((m) => [m, index.get(m) ?? null])),
+      themes: Object.fromEntries((ids as string[]).map((id) => [id, themeStatus(s, id)])),
+    });
+  });
+
+  /**
+   * Body: { userPublicKey, coins: [{ mainnetMint, amountRaw }] } (1-10). ONE devnet transaction selling those
+   * demo coins back for demo USDC at live Jupiter mainnet quotes; treasury-signed, the wallet signs and sends.
+   */
+  app.post("/demo/cashout/build", async (c) => {
+    if (!deps.demo) return c.json(demoOff, 501);
+    const wait = demoBuildLimit.take(clientIp((n) => c.req.header(n)));
+    if (wait) throw tooMany(wait);
+    const body = (await c.req.json().catch(() => null)) as { userPublicKey?: unknown; coins?: unknown } | null;
+    const userPublicKey = demoAddress(body?.userPublicKey);
+    const coins = body?.coins;
+    if (
+      !Array.isArray(coins) ||
+      coins.length === 0 ||
+      coins.length > 10 ||
+      !coins.every((x) => x && typeof x.mainnetMint === "string" && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(x.mainnetMint) && typeof x.amountRaw === "string" && /^\d{1,30}$/.test(x.amountRaw))
+    ) {
+      throw new DemoError(400, "coins must be 1-10 entries of { mainnetMint, amountRaw }");
+    }
+    const s = snapshots.current;
+    const index = s ? coinIndex(s) : new Map();
+    return c.json(await deps.demo.buildCashOut({ userPublicKey, coins: coins as { mainnetMint: string; amountRaw: string }[] }, (m) => index.get(m) ?? null));
+  });
+
   /** The wallet's demo coins on devnet, valued at real mainnet prices (latest snapshot). */
   app.get("/demo/portfolio/:owner", async (c) => {
     if (!deps.demo) return c.json(demoOff, 501);
@@ -212,7 +295,10 @@ export function createApp(deps: Deps, snapshots: SnapshotService, opts: AppOptio
     const s = snapshots.current;
     const themesOf = (mint: string) =>
       s ? s.narratives.narratives.filter((n) => s.baskets[n.id]?.tokens.some((t) => t.mint === mint)).map((n) => ({ id: n.id, name: n.name })) : [];
-    return c.json({ snapshotUpdatedAt: s?.updatedAt ?? null, ...(await deps.demo.portfolio(owner, s ? snapshotCoins(s) : [], themesOf)) });
+    const coins: CoinInfo[] = s
+      ? [...coinIndex(s).values()].map((x) => ({ coinId: x.coinId, symbol: x.symbol, name: x.name, mint: x.mint, priceUsd: x.priceUsd ?? 0, decimals: x.decimals }))
+      : [];
+    return c.json({ snapshotUpdatedAt: s?.updatedAt ?? null, ...(await deps.demo.portfolio(owner, coins, themesOf)) });
   });
 
   app.onError((err, c) => {

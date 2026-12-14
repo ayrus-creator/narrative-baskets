@@ -15,12 +15,20 @@ export interface FailureReason {
   plain: string
 }
 
+/** The API's HOT / WARM / COOLING, shown as Rising / Steady / Fading (lib/format.ts trendWord). */
+export interface Heat {
+  label: HeatLabel
+  score: number
+  /** The theme's 7-day change minus Solana's, as a fraction. */
+  relativeStrength?: number
+}
+
 export interface Narrative {
   id: string
   name: string
   flag: 'basketable' | 'no_safe_basket' | 'hot_no_safe_basket' | 'watchlist'
   solanaTokenCount: number
-  heat: { label: HeatLabel; score: number }
+  heat: Heat
   gates: { passed: number; failed: number; topFailureReasons: FailureReason[] }
   basket?: { tokens: { coinId: string; symbol: string; weight: number }[] } | null
   riskometer?: { level: RiskLevel; basketVolatility: number } | null
@@ -89,7 +97,7 @@ export interface Basket {
   rejected: RejectedToken[]
   exitCost: { basketExitCost: number; weightedPriceImpact: number } | null
   riskometer: { level: RiskLevel; basketVolatility: number; reasons: string[] } | null
-  heat: { label: HeatLabel; score: number }
+  heat: Heat
 }
 
 export interface SwapLeg {
@@ -151,6 +159,7 @@ export interface DemoLeg {
   decimals: number
   /** Mock tokens minted to the wallet: what a live mainnet Jupiter quote gives for usdIn. */
   amountOut: number
+  amountOutRaw: string
   amountSource: 'jupiter' | 'price'
   priceImpact: number | null
   route: string[]
@@ -159,6 +168,7 @@ export interface DemoLeg {
 export interface DemoBuild {
   cluster: 'devnet'
   categoryId: string
+  categoryName?: string
   builtAt: string
   userPublicKey: string
   feePayer: string
@@ -178,6 +188,8 @@ export interface DemoHolding {
   mainnetMint: string
   devnetMint: string
   amount: number
+  amountRaw: string
+  decimals: number
   /** Real mainnet price (CoinGecko) and the holding's value at it. */
   priceUsd: number | null
   valueUsd: number | null
@@ -198,6 +210,83 @@ export interface DemoFaucet {
   amount: number
   balance: number
   mint: string
+}
+
+export interface CoinFailure {
+  check: string
+  /** "pool too small" */
+  short: string
+  plain: string
+}
+
+/** Guardian (POST /demo/check): a held coin in the latest snapshot. */
+export interface CoinStatus {
+  coinId: string
+  symbol: string
+  name: string
+  mint: string
+  priceUsd: number | null
+  status: 'pass' | 'fail' | 'unknown'
+  failures: CoinFailure[]
+}
+
+export interface ThemeStatus {
+  id: string
+  name: string
+  trend: 'Rising' | 'Steady' | 'Fading' | null
+  vsSolana7d: number | null
+  buyable: boolean
+  note?: string
+}
+
+export interface DemoCheck {
+  snapshotUpdatedAt: string
+  coins: Record<string, CoinStatus | null>
+  themes: Record<string, ThemeStatus>
+}
+
+export interface CashOutLeg {
+  symbol: string
+  name: string
+  mainnetMint: string
+  devnetMint: string
+  amount: number
+  amountRaw: string
+  usdOut: number
+  usdSource: 'jupiter' | 'price'
+}
+
+export interface CashOut {
+  cluster: 'devnet'
+  legs: CashOutLeg[]
+  usdcOut: number
+  /** ONE transaction, treasury-signed; the wallet signs second. */
+  transaction: string
+  lastValidBlockHeight: number
+  warnings: string[]
+}
+
+export interface WatchCoin {
+  coinId: string
+  symbol: string
+  name: string
+  passed: boolean
+  plain: string[]
+  failures: CoinFailure[]
+}
+
+export interface WatchlistDetail {
+  updatedAt: string
+  id: string
+  name: string
+  trend: 'Rising' | 'Steady' | 'Fading'
+  vsSolana7d: number
+  needed: number
+  passing: number
+  /** "Not buyable yet: needs 4 safe coins, has 3" */
+  banner: string
+  passed: WatchCoin[]
+  failedGroups: { check: string; title: string; coins: WatchCoin[] }[]
 }
 
 export class ApiError extends Error {
@@ -261,6 +350,14 @@ export const api = {
       { method: 'POST', body: JSON.stringify({ signatures }) },
       fetcher,
     ),
+  watchlist: (id: string, fetcher?: typeof fetch) =>
+    request<WatchlistDetail>(`/watchlist/${encodeURIComponent(id)}`, undefined, fetcher),
+  demoCheck: (body: { categoryIds: string[]; mints: string[] }, fetcher?: typeof fetch) =>
+    request<DemoCheck>('/demo/check', { method: 'POST', body: JSON.stringify(body) }, fetcher),
+  demoCashOut: (
+    body: { userPublicKey: string; coins: { mainnetMint: string; amountRaw: string }[] },
+    fetcher?: typeof fetch,
+  ) => request<CashOut>('/demo/cashout/build', { method: 'POST', body: JSON.stringify(body) }, fetcher),
   demoPortfolio: (owner: string, fetcher?: typeof fetch) =>
     request<DemoPortfolio>(`/demo/portfolio/${encodeURIComponent(owner)}`, undefined, fetcher),
   swapStatus: (signatures: string[], fetcher?: typeof fetch) =>

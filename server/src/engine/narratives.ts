@@ -1,5 +1,5 @@
 import { config } from "../config.js";
-import { plainFailure } from "./explain.js";
+import { plainFailure, plainReasons } from "./explain.js";
 import type { ChainSource, MarketDataSource } from "../clients/types.js";
 import { AuthorityInspector, type AuthorityLabel } from "./authority.js";
 import { type HeatResult, aggregate7dChange, computeHeat, market7dChange, volumeTrend } from "./heat.js";
@@ -67,6 +67,48 @@ export interface NarrativeSummary {
   /** Watchlist: symbols of the tokens that pass every gate, and how many a basket needs. */
   passingTokens?: string[];
   needed?: number;
+  /** Watchlist (snapshot): every Solana coin's result, for the watchlist detail screen (GET /watchlist/:id). */
+  coins?: WatchCoin[];
+}
+
+/** One coin of a watchlist theme: whether it passes, its plain sentences, and the checks it fails. */
+export interface WatchCoin {
+  coinId: string;
+  symbol: string;
+  name: string;
+  mint: string;
+  priceUsd: number | null;
+  passed: boolean;
+  /** One plain sentence per check. */
+  plain: string[];
+  failures: { check: string; short: string; plain: string }[];
+}
+
+/** Short reason per check, for grouping and warnings ("pool too small"). */
+const SHORT_REASON: Record<string, string> = {
+  asset_type: "it's a stablecoin or wrapped token",
+  volume_24h: "it trades too little",
+  fdv_mcap: "too many coins are still locked",
+  authorities: "someone can still mint or freeze it",
+  honeypot: "flagged as a honeypot",
+  liquidity: "pool too small",
+  wash_trading: "trading looks inflated",
+  pool_age: "too new",
+  holders: "owned mostly by its top 10 holders",
+  exit_impact: "too costly to sell",
+  history: "not enough price history",
+  not_evaluated: "not checked (only the largest coins get on-chain checks)",
+};
+export const shortReason = (check: string) => SHORT_REASON[check] ?? check.replace(/_/g, " ");
+
+export function watchCoins(results: SafetyResult[]): WatchCoin[] {
+  return results.map((r) => {
+    const plain = plainReasons(r.checks, r.metrics);
+    const failures = r.checks.flatMap((c, i) => (c.status === "fail" ? [{ check: c.id, short: shortReason(c.id), plain: plain[i]! }] : []));
+    if (!r.passed && failures.length === 0) failures.push({ check: "not_evaluated", short: shortReason("not_evaluated"), plain: "Not checked: only the largest coins in a theme get on-chain checks." });
+    const m = r.token.market;
+    return { coinId: m.id, symbol: m.symbol.toUpperCase(), name: m.name, mint: r.token.mint, priceUsd: m.current_price ?? null, passed: r.passed, plain, failures };
+  });
 }
 
 export interface NarrativeList {
@@ -264,6 +306,7 @@ export async function listNarratives(src: MarketDataSource, opts: ListOptions = 
           ...summarize(u, heat, gates, "watchlist"),
           passingTokens: results.filter((r) => r.passed).map((r) => r.token.market.symbol.toUpperCase()),
           needed: config.weights.minTokens,
+          coins: watchCoins(results),
         });
       }
       return out;
