@@ -1,4 +1,4 @@
-# Narrative Baskets: Android app
+# Orbit: Android app
 
 Expo app, created from the official Solana Mobile template `expo-kit-minimal`
 (`npx solana-mobile@latest create app --template expo-kit-minimal`, then its own `npm run reset-project`).
@@ -7,7 +7,7 @@ The wallet connects through Mobile Wallet Adapter, used directly (`lib/mwa.ts`,
 ordinary Android phones declined its authorization). It works with Phantom, Solflare and Seed Vault on
 Seeker (Real mode, mainnet), and with the Mock MWA Wallet in Demo mode (devnet). Android only.
 
-The identity the wallet shows (connect and sign) is "Narrative Baskets" at `https://ayrus-creator.github.io`,
+The identity the wallet shows (connect and sign) is "Orbit" at `https://ayrus-creator.github.io`,
 icon `/icon.png`. That's a GitHub Pages site (repo `ayrus-creator/ayrus-creator.github.io`) serving
 `/.well-known/assetlinks.json`, which links the package `com.ayruscreator.narrativebaskets` to the SHA-256
 fingerprint of the EAS signing certificate, so wallets can verify the app. If the EAS keystore ever changes,
@@ -15,7 +15,7 @@ add its fingerprint there. Earlier identities failed: Phantom blocks onrender.co
 verify github.com. The API base URL is still the Render server. A stored auth token issued to another
 identity is cleared at app start.
 
-The app holds **no API keys**. It only talks to the basket engine in `../server`, live at
+The app holds **no API keys**. It only talks to the orbit engine in `../server`, live at
 https://narrative-baskets.onrender.com. That is the default URL, and both EAS profiles set it.
 `EXPO_PUBLIC_API_URL` overrides it, e.g. `http://localhost:8787` in `.env.local`.
 
@@ -24,22 +24,22 @@ https://narrative-baskets.onrender.com. That is the default URL, and both EAS pr
 A switch on Home: **Demo (devnet)** (the default, stored on the phone) or **Real (mainnet)**.
 
 - **Demo**: a banner on every screen ("Demo mode: devnet play money"), MWA chain `solana:devnet`. Themes,
-  checks and baskets are the same live mainnet data; buying uses demo USDC on devnet (server `POST /demo/*`, see
+  checks and orbits are the same live mainnet data; buying uses demo USDC on devnet (server `POST /demo/*`, see
   the root README). The server's treasury pays every fee and token account, so the wallet needs **no SOL**.
-  - **Get 10 demo USDC** (Home, Buy, My baskets): `POST /demo/faucet`.
+  - **Get 10 demo USDC** (Home, Buy, My orbits): `POST /demo/faucet`.
   - **Buy** (`app/demo-buy/[id].tsx`): preview from `POST /demo/swap/build` (each coin's amount from a live
     Jupiter mainnet quote), then on confirm the app rebuilds it and sends the ONE treasury-signed transaction to
     the wallet (`sign_and_send_transactions`). The app never rewrites the blockhash of a transaction that is
     already co-signed (it would void the treasury's signature). If the wallet only signs, the app puts the
     wallet's signature into the co-signed transaction before sending it (`mergeSignatures`, `lib/blockhash.ts`).
     Results link to Solscan with `?cluster=devnet`.
-  - **My baskets** (`app/portfolio.tsx`): each basket bought (theme, date, coins and amounts, kept on the phone
+  - **My orbits** (`app/portfolio.tsx`): each orbit bought (theme, date, coins and amounts, kept on the phone
     per wallet in `lib/purchases.ts`), its value now at mainnet prices, and the profit or loss in $ and %. Coins
-    the phone has no record of (older buys) show as "Earlier coins". **Cash out** (`app/cashout/[id].tsx`) sells
-    a basket back to demo USDC in ONE treasury-signed transaction at live Jupiter prices.
-  - **Guardian** (`components/guardian.tsx`): My baskets re-checks every held coin and theme against the latest
+    the phone has no record of (older buys) show as "Earlier coins". **Leave orbit** (`app/cashout/[id].tsx`) sells
+    an orbit back to demo USDC in ONE treasury-signed transaction at live Jupiter prices.
+  - **Guardian** (`components/guardian.tsx`): My orbits re-checks every held coin and theme against the latest
     snapshot (`POST /demo/check`). A coin that now fails a safety check, or a theme now Fading, gets a warning
-    card ("GRIFFAIN no longer passes: pool too small. Consider cashing out.") with a one-tap cash out. When the
+    card ("GRIFFAIN no longer passes: pool too small. Consider leaving the orbit.") with a one-tap leave orbit. When the
     app opens or returns to the foreground, each new warning also raises one local notification
     (expo-notifications).
   - **Try it now / Try instantly** (Demo only): an in-app devnet keypair in secure storage
@@ -64,7 +64,7 @@ without it, the app's sign-only fallback puts it back (`mergeSignatures`, `lib/b
    (the `v1` build speaks MWA 2, which the app uses; `legacy` is MWA 1).
 2. Open it and tap **Generate** under "Seed phrase" once. Without a seed it makes a new random account on
    every fresh connect, and you'd lose sight of your demo coins.
-3. In Narrative Baskets (Demo mode): **Connect wallet** → Fake Wallet → **Authorize** (the cluster shows
+3. In Orbit (Demo mode): **Connect wallet** → Fake Wallet → **Authorize** (the cluster shows
    devnet).
 4. **Get 10 demo USDC**, then buy a theme. In Fake Wallet: **Authorize** (signs), then **Send transaction to
    cluster**. Don't press "Simulate submitted": it reports success without sending anything.
@@ -83,17 +83,17 @@ different debug key: uninstall the old one before updating.
 ## Screens
 
 - **Home** (`app/index.tsx`): first run in Demo mode shows **Try it now (no wallet needed)** and **Connect your
-  wallet**. Then: your balance ("Your money: 10 demo USDC + $4.98 in baskets (−0.4%)", opens My baskets), the
+  wallet**. Then: your balance ("Your money: 10 demo USDC + $4.98 in orbits (−0.4%)", opens My orbits), the
   buyable themes (trend Rising / Steady / Fading with "−2.1% vs Solana this week" and an ⓘ explanation, number
-  of coins, riskometer, "Cost to cash out now"), and the **Watchlist** (tap a theme for every coin:
+  of coins, riskometer, "Cost to leave orbit now"), and the **Watchlist** (tap a theme for every coin:
   `app/watchlist/[id].tsx`).
-- **Basket factsheet** (`app/basket/[id].tsx`): each coin's weight, its plain-English check results and
-  what cashing it out costs now. Also the basket's riskometer and when the snapshot was updated. "See why N
+- **Orbit factsheet** (`app/basket/[id].tsx`): each coin's weight, its plain-English check results and
+  what cashing it out costs now. Also the orbit's riskometer and when the snapshot was updated. "See why N
   coins were left out" opens `app/rejected/[id].tsx`: every rejected coin with its plain reasons.
 - Errors are plain sentences everywhere (`lib/errors.ts`); the technical text sits behind "Show details".
   A sleeping server or a dropped connection is retried quietly for about five minutes ("Loading live market
   data…").
-- **Wallet test** (`app/debug.tsx`, hidden: long-press the "Narrative Baskets" title on Home): sends one memo
+- **Wallet test** (`app/debug.tsx`, hidden: long-press the "Orbit" title on Home): sends one memo
   transaction (legacy, no lookup tables) through the same signing path, showing each `[MWA]` step with
   timings. Its switches, saved on the phone, also apply to buying: visible authorize (skip the stored
   token), skip `get_capabilities`, sign-only then RPC send, leave out `min_context_slot`, and simple swap
@@ -129,15 +129,15 @@ different debug key: uninstall the old one before updating.
        (`lastValidBlockHeight`). Anything not found by then is shown as not sent.
 
      Every step and error is logged to the Metro console as `[MWA] …`.
-     **Per-coin mode** (for slower phones): one wallet approval per coin instead of one for the whole basket.
+     **Per-coin mode** (for slower phones): one wallet approval per coin instead of one for the whole orbit.
      Each coin is rebuilt (fresh quote and blockhash, `POST /swap/build` with `coinIds`) right before its own
      wallet request, with progress ("Buying 2 of 4: NOS…"). A coin whose minimum dropped more than 1%, that
      can't be built, or that you decline is marked ✗ and the next coin goes on; a wallet timeout stops the
      run. Turn it on with "Approve each coin separately (for slower phones)" on the preview. The app turns it
-     on by itself (stored per device) after the wallet times out on a whole basket or a swap expires before
-     landing. One approval for the whole basket stays the default.
+     on by itself (stored per device) after the wallet times out on a whole orbit or a swap expires before
+     landing. One approval for the whole orbit stays the default.
 
-  "Retry N missing coins" appears when a basket ended partial (not sent, or failed on-chain). It previews
+  "Retry N missing coins" appears when an orbit ended partial (not sent, or failed on-chain). It previews
   just those coins.
 
   5. The app polls `POST /swap/status` and shows each swap as confirmed, failed or not sent, with a

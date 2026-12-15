@@ -16,7 +16,7 @@ import { usd } from '@/lib/format'
 import { BASKETS_WIDGET, THEME_WIDGET } from '@/widgets/widget-data'
 import { useScrollPause } from '@/lib/scroll-activity'
 
-const README_URL = 'https://github.com/ayrus-creator/narrative-baskets#readme'
+const README_URL = 'https://github.com/ayrus-creator/orbit#readme'
 
 /** Profile tab: wallet or demo account, Seeker identity, mode, currency, hide amounts, widgets, digest, about. */
 export default function ProfileScreen() {
