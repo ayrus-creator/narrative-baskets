@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { LayoutChangeEvent, StyleProp, View, ViewStyle } from 'react-native'
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated'
 import { CoinArt, ShineBand, faceDiameter } from '@/components/chrome-coin'
-import { Planet } from '@/components/planet'
+import { Planet, heatTurnMs } from '@/components/planet'
+import type { HeatLabel } from '@/lib/api'
 import { knownLogo } from '@/lib/known-coins'
 import { orbitDepth, orbitPoint, orbitPose, orbitZ, useOrbitClock } from '@/lib/orbit'
 
@@ -82,11 +83,11 @@ export function OrbitMoon({
 }
 
 /** The planet in the middle of a frame, between the back and front moons. */
-export function PlanetAt({ frame, id, name }: { frame: OrbitFrame; id: string; name: string }) {
+export function PlanetAt({ frame, id, name, heat }: { frame: OrbitFrame; id: string; name: string; heat?: HeatLabel }) {
   const s = planetSize(frame)
   return (
     <View style={{ position: 'absolute', left: frame.cx - s / 2, top: frame.cy - s / 2, zIndex: 50 }}>
-      <Planet id={id} name={name} size={s} />
+      <Planet id={id} name={name} size={s} heat={heat} />
     </View>
   )
 }
@@ -96,7 +97,8 @@ export const phases = (n: number) => Array.from({ length: n }, (_, i) => (i / Ma
 
 /**
  * A theme's planet with its safe coins circling as moons. `turnMs`: one orbit (slow on cards). Uses the same clock
- * as the coin ring, so it stops off-screen, in the background and with reduce motion.
+ * as the coin ring, so it stops off-screen, in the background and with reduce motion. `heat` picks the body (star,
+ * ringed planet, cooling planet); Fading systems also turn slower.
  */
 export function OrbitSystem({
   id,
@@ -106,11 +108,13 @@ export function OrbitSystem({
   max = 6,
   turnMs = 24_000,
   shine = false,
+  heat,
   label,
   style,
 }: {
   id: string
   name: string
+  heat?: HeatLabel
   moons: MoonCoin[]
   height?: number
   max?: number
@@ -120,7 +124,7 @@ export function OrbitSystem({
   style?: StyleProp<ViewStyle>
 }) {
   const [width, setWidth] = useState(0)
-  const t = useOrbitClock({ turnMs })
+  const t = useOrbitClock({ turnMs: heatTurnMs(turnMs, heat) })
   const shown = moons.slice(0, max)
   const onLayout = (e: LayoutChangeEvent) => setWidth(Math.round(e.nativeEvent.layout.width))
   const frame = width > 0 ? frameFor(width, height, shown.length) : null
@@ -134,7 +138,7 @@ export function OrbitSystem({
     >
       {frame ? (
         <>
-          <PlanetAt frame={frame} id={id} name={name} />
+          <PlanetAt frame={frame} id={id} name={name} heat={heat} />
           {shown.map((m, i) => (
             <OrbitMoon key={`${m.symbol}${i}`} coin={m} phase={ph[i]!} t={t} frame={frame} shine={shine} />
           ))}

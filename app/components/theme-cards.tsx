@@ -17,7 +17,7 @@ export function ThemeCard({ n }: { n: Narrative }) {
       onPress={() => router.push({ pathname: '/basket/[id]', params: { id: n.id, name: n.name } })}
     >
       <Text style={[styles.h2, { flexShrink: 1 }]}>{n.name}</Text>
-      <OrbitSystem id={n.id} name={n.name} moons={coins} height={118} max={6} turnMs={40_000} />
+      <OrbitSystem id={n.id} name={n.name} heat={n.heat.label} moons={coins} height={118} max={6} turnMs={40_000} />
       <Trend heat={n.heat} />
       <BasketSparkline categoryId={n.id} />
       <View style={styles.row}>

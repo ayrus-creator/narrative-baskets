@@ -1,5 +1,5 @@
 import { Image as CachedImage } from 'expo-image'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { LayoutChangeEvent, StyleProp, View, ViewStyle } from 'react-native'
 import { OrbitMoon } from '@/components/orbit'
 import { Glow } from '@/components/ui'
@@ -10,6 +10,8 @@ export { RING_COINS, type RingCoin }
 
 /** One turn of the wheel. */
 export const RING_TURN_MS = 30_000
+/** Never more coins than this (low-end phones: each coin is two animated views). */
+export const RING_MAX = 10
 
 /** The pose maths, shared with every planet's moons (lib/orbit). */
 export { orbitPose as ringPose } from '@/lib/orbit'
@@ -18,13 +20,16 @@ export { orbitPose as ringPose } from '@/lib/orbit'
  * A ring of chrome coins with real token logos, turning like a 3D wheel on a tilted ellipse (~30 s a turn) over
  * black with a crimson glow. Decorative. Transforms and opacity only, on the UI thread; logos are prefetched and
  * cached. It stops while its screen is not focused, the app is in the background, a big animation holds the rings
- * (useHoldRings), `paused` is set, or reduce motion is on (then it rests, still).
+ * (useHoldRings), `paused` is set, or reduce motion is on (then it rests, still). `bare` drops the black backing
+ * and glow, for the space background where the ring floats over the starfield.
  */
 export function CoinRing3D({
   coins = RING_COINS,
   height = 300,
   dim = 0,
   paused = false,
+  bare = false,
+  turnMs = RING_TURN_MS,
   style,
 }: {
   coins?: RingCoin[]
@@ -32,20 +37,23 @@ export function CoinRing3D({
   /** 0 = full strength; 0.4 = dimmed by 40% (behind text). */
   dim?: number
   paused?: boolean
+  bare?: boolean
+  turnMs?: number
   style?: StyleProp<ViewStyle>
 }) {
   const [width, setWidth] = useState(0)
-  const t = useOrbitClock({ turnMs: RING_TURN_MS, paused, yieldToShows: true })
+  const t = useOrbitClock({ turnMs, paused, yieldToShows: true })
 
+  const shown = useMemo(() => coins.slice(0, RING_MAX), [coins])
   useEffect(() => {
     void CachedImage.prefetch(
-      coins.map((c) => c.image),
+      shown.map((c) => c.image),
       'memory-disk',
     ).catch(() => undefined)
-  }, [coins])
+  }, [shown])
 
   const onLayout = (e: LayoutChangeEvent) => setWidth(Math.round(e.nativeEvent.layout.width))
-  const n = coins.length
+  const n = shown.length
   // Same motion as a planet's moons: the ring is the empty system the orbits come from.
   const frame = {
     cx: width / 2,
@@ -63,12 +71,12 @@ export function CoinRing3D({
       pointerEvents="none"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      style={[{ height, backgroundColor: '#000', overflow: 'hidden' }, style]}
+      style={[{ height, overflow: 'hidden' }, bare ? null : { backgroundColor: '#000' }, style]}
     >
-      <Glow opacity={0.9} style={{ left: '10%', right: '10%', top: '12%', bottom: '12%' }} />
+      {bare ? null : <Glow opacity={0.9} style={{ left: '10%', right: '10%', top: '12%', bottom: '12%' }} />}
       {width > 0 ? (
         <View style={{ flex: 1, opacity: 1 - dim }}>
-          {coins.map((c, i) => (
+          {shown.map((c, i) => (
             <OrbitMoon key={`${c.symbol}${i}`} coin={c} phase={(i / n) * Math.PI * 2} t={t} frame={frame} />
           ))}
         </View>

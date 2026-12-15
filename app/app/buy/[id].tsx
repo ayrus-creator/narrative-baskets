@@ -27,6 +27,7 @@ import { plainError, walletError, type PlainError } from '@/lib/errors'
 import { ErrorBox } from '@/components/error-box'
 import { fonts } from '@/components/theme'
 import { BuyModePref, buyPerCoin, CoinStep, isExpiry, loadBuyMode, saveBuyMode } from '@/lib/per-coin'
+import { useHoldRings } from '@/lib/ring-pause'
 
 const POLL_MS = 2_500
 const POLL_FOR_MS = 90_000
@@ -57,6 +58,8 @@ type Phase =
     }
 
 export default function BuyScreen() {
+  // The space background holds still for the whole buy / confirm / success (or cash-out) flow.
+  useHoldRings()
   const { id } = useLocalSearchParams<{ id: string }>()
   const wallet = useWallet()
   const [asset, setAsset] = useState<'USDC' | 'SOL'>('USDC')
@@ -338,6 +341,7 @@ function Preview({
         <OrbitCapture
           id={build.categoryId}
           name={basket.data?.category.name ?? ''}
+          heat={basket.data?.heat.label}
           moons={build.legs.map((l) => ({
             symbol: l.symbol,
             image: basket.data?.tokens.find((x) => x.coinId === l.coinId)?.image ?? null,
@@ -577,6 +581,7 @@ function Results({
             <OrbitLaunch
               id={build.categoryId}
               name={basket.data?.category.name ?? ''}
+              heat={basket.data?.heat.label}
               moons={results.map((r) => ({ symbol: r.leg.symbol, image: logo(r.leg.coinId) }))}
               label={launchLabel(basket.data?.category.name, ok)}
             />

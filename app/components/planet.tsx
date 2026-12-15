@@ -1,7 +1,9 @@
 import { useId } from 'react'
 import { View } from 'react-native'
+import Animated, { useAnimatedStyle } from 'react-native-reanimated'
 import Svg, {
   Circle,
+  ClipPath,
   Defs,
   Ellipse,
   G,
@@ -13,6 +15,8 @@ import Svg, {
   Text as SvgText,
 } from 'react-native-svg'
 import { fonts } from '@/components/theme'
+import type { HeatLabel } from '@/lib/api'
+import { useOrbitClock } from '@/lib/orbit'
 
 export type PlanetIcon =
   'chip' | 'frog' | 'dog' | 'cat' | 'gamepad' | 'columns' | 'antenna' | 'building' | 'dollar' | 'rocket'
@@ -105,73 +109,251 @@ function IconPaths({ icon }: { icon: PlanetIcon }) {
   }
 }
 
+/** What a theme looks like by heat: Rising burns as a star, Steady is a ringed crimson planet, Fading cools. */
+export type BodyKind = 'star' | 'ringed' | 'cooling'
+export const bodyKind = (heat: HeatLabel = 'WARM'): BodyKind =>
+  heat === 'HOT' ? 'star' : heat === 'COOLING' ? 'cooling' : 'ringed'
+
+/** Fading systems move slower: their orbits take this much longer. */
+export const COOLING_SLOWDOWN = 1.6
+export const heatTurnMs = (turnMs: number, heat?: HeatLabel) =>
+  heat === 'COOLING' ? Math.round(turnMs * COOLING_SLOWDOWN) : turnMs
+
+/** One breath of a star's corona. */
+const CORONA_MS = 4_000
+
+/** Ink for the theme icon on each body: kept soft so it sits on the surface rather than on top of it. */
+const INK: Record<BodyKind, { color: string; opacity: number }> = {
+  star: { color: '#8A2E06', opacity: 0.55 },
+  ringed: { color: '#FFF1F2', opacity: 0.82 },
+  cooling: { color: '#EAF1F8', opacity: 0.7 },
+}
+
+/** Tapered rays around a star, as one path (on a box of `box`, centred). */
+function rayPath(c: number, inner: number, outer: number, count: number): string {
+  let d = ''
+  for (let i = 0; i < count; i++) {
+    const a = (i / count) * Math.PI * 2
+    const long = i % 2 ? 0.78 : 1
+    const w = (Math.PI / count) * 0.42
+    const tip = inner + (outer - inner) * long
+    const p = (ang: number, r: number) => `${(c + Math.cos(ang) * r).toFixed(2)} ${(c + Math.sin(ang) * r).toFixed(2)}`
+    d += `M${p(a - w, inner)}L${p(a, tip)}L${p(a + w, inner)}Z`
+  }
+  return d
+}
+
+/** A star's corona: soft rays that breathe (scale and fade) on the shared orbit clock; still with reduce motion. */
+function Corona({ uid, box }: { uid: string; box: number }) {
+  const t = useOrbitClock({ turnMs: CORONA_MS })
+  const style = useAnimatedStyle(() => {
+    const k = Math.sin(t.value)
+    // A gentle sway, not a spin: the clock restarts each loop, and only periodic functions of it stay seamless.
+    return {
+      opacity: 0.72 + 0.28 * k,
+      transform: [{ scale: 1 + 0.06 * k }, { rotate: `${(Math.cos(t.value) * 5).toFixed(2)}deg` }],
+    }
+  })
+  const c = box / 2
+  return (
+    <Animated.View style={[{ position: 'absolute', left: 0, top: 0, width: box, height: box }, style]}>
+      <Svg width={box} height={box}>
+        <Defs>
+          <RadialGradient id={`ray${uid}`} cx="50%" cy="50%" rx="50%" ry="50%">
+            <Stop offset="0.3" stopColor="#FFC56B" stopOpacity={0.75} />
+            <Stop offset="1" stopColor="#FF7A2E" stopOpacity={0} />
+          </RadialGradient>
+        </Defs>
+        <Path d={rayPath(c, box * 0.3, box * 0.5, 16)} fill={`url(#ray${uid})`} />
+      </Svg>
+    </Animated.View>
+  )
+}
+
+function Icon({
+  icon,
+  name,
+  c,
+  size,
+  kind,
+}: {
+  icon: PlanetIcon | null
+  name: string
+  c: number
+  size: number
+  kind: BodyKind
+}) {
+  const ink = INK[kind]
+  const iconBox = size * 0.42
+  return icon ? (
+    <G
+      transform={`translate(${c - iconBox / 2} ${c - iconBox / 2}) scale(${iconBox / 24})`}
+      stroke={ink.color}
+      strokeOpacity={ink.opacity}
+      strokeWidth={1.7}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      fill="none"
+    >
+      <IconPaths icon={icon} />
+    </G>
+  ) : (
+    <SvgText
+      x={c}
+      y={c + size * 0.14}
+      textAnchor="middle"
+      fontFamily={fonts.display}
+      fontSize={size * 0.38}
+      fill={ink.color}
+      fillOpacity={ink.opacity}
+    >
+      {(name.trim()[0] ?? '?').toUpperCase()}
+    </SvgText>
+  )
+}
+
 /**
- * A theme as a planet: a glowing crimson sphere (lit from the top-left, warm rim light on the far edge, a soft
- * halo) with the theme's icon inside, or its first letter. Static SVG, no blur.
+ * A theme as a celestial body, by heat, in a flat illustrated style (soft gradients, a crescent of shade, no 3D
+ * glints, no blur): Rising is a star (white-orange core, a breathing corona), Steady a crimson planet with a
+ * tilted ring, Fading a dim grey-blue planet with a frosty halo. The theme's icon sits softly on the body.
+ * Static SVG except the star's corona.
  */
-export function Planet({ id, name, size }: { id: string; name: string; size: number }) {
+export function Planet({ id, name, size, heat }: { id: string; name: string; size: number; heat?: HeatLabel }) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '')
+  const kind = bodyKind(heat)
   const icon = planetIcon(id, name)
   const box = size * 1.6
   const c = box / 2
   const r = size / 2
-  const iconBox = size * 0.46
+  const off = -(box - size) / 2
   return (
-    <View style={{ width: size, height: size }} accessibilityLabel={`${name} planet`} testID="planet">
-      <Svg width={box} height={box} style={{ position: 'absolute', left: -(box - size) / 2, top: -(box - size) / 2 }}>
-        <Defs>
-          <RadialGradient id={`halo${uid}`} cx="50%" cy="50%" rx="50%" ry="50%">
-            <Stop offset="0.55" stopColor="#DE2B50" stopOpacity={0.5} />
-            <Stop offset="0.75" stopColor="#A00116" stopOpacity={0.18} />
-            <Stop offset="1" stopColor="#5F0213" stopOpacity={0} />
-          </RadialGradient>
-          <RadialGradient id={`body${uid}`} cx="36%" cy="30%" rx="72%" ry="72%" fx="34%" fy="28%">
-            <Stop offset="0" stopColor="#FF9AA8" />
-            <Stop offset="0.22" stopColor="#E8344F" />
-            <Stop offset="0.58" stopColor="#B0011A" />
-            <Stop offset="1" stopColor="#2A0008" />
-          </RadialGradient>
-          <RadialGradient id={`shade${uid}`} cx="70%" cy="74%" rx="60%" ry="60%">
-            <Stop offset="0" stopColor="#000" stopOpacity={0.45} />
-            <Stop offset="1" stopColor="#000" stopOpacity={0} />
-          </RadialGradient>
-          <LinearGradient id={`rim${uid}`} x1="0.15" y1="0.1" x2="0.9" y2="0.95">
-            <Stop offset="0.45" stopColor="#EF9958" stopOpacity={0} />
-            <Stop offset="1" stopColor="#EF9958" stopOpacity={0.95} />
-          </LinearGradient>
-        </Defs>
-        <Circle cx={c} cy={c} r={box / 2} fill={`url(#halo${uid})`} />
-        <Circle cx={c} cy={c} r={r} fill={`url(#body${uid})`} />
-        <Circle cx={c} cy={c} r={r} fill={`url(#shade${uid})`} />
-        {/* Specular glint. */}
-        <Ellipse cx={c - r * 0.36} cy={c - r * 0.44} rx={r * 0.24} ry={r * 0.13} fill="#FFFFFF" opacity={0.32} />
-        <Circle cx={c} cy={c} r={r - size * 0.012} stroke={`url(#rim${uid})`} strokeWidth={size * 0.028} fill="none" />
-        {icon ? (
-          <G
-            transform={`translate(${c - iconBox / 2} ${c - iconBox / 2}) scale(${iconBox / 24})`}
-            stroke="#FFF4F5"
-            strokeOpacity={0.94}
-            strokeWidth={1.7}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            fill="none"
-          >
-            <IconPaths icon={icon} />
+    <View
+      style={{ width: size, height: size }}
+      accessibilityLabel={`${name} ${kind === 'star' ? 'star' : 'planet'}`}
+      testID="planet"
+    >
+      <View style={{ position: 'absolute', left: off, top: off, width: box, height: box }}>
+        {kind === 'star' ? <Corona uid={uid} box={box} /> : null}
+        <Svg width={box} height={box}>
+          <Defs>
+            <ClipPath id={`clip${uid}`}>
+              <Circle cx={c} cy={c} r={r} />
+            </ClipPath>
+            {kind === 'star' ? (
+              <>
+                <RadialGradient id={`halo${uid}`} cx="50%" cy="50%" rx="50%" ry="50%">
+                  <Stop offset="0.5" stopColor="#FFB45C" stopOpacity={0.55} />
+                  <Stop offset="0.75" stopColor="#F2622A" stopOpacity={0.16} />
+                  <Stop offset="1" stopColor="#B8300E" stopOpacity={0} />
+                </RadialGradient>
+                <RadialGradient id={`body${uid}`} cx="45%" cy="42%" rx="60%" ry="60%">
+                  <Stop offset="0" stopColor="#FFFFFF" />
+                  <Stop offset="0.3" stopColor="#FFF0C8" />
+                  <Stop offset="0.65" stopColor="#FFB04A" />
+                  <Stop offset="1" stopColor="#F26A1E" />
+                </RadialGradient>
+              </>
+            ) : kind === 'ringed' ? (
+              <>
+                <RadialGradient id={`halo${uid}`} cx="50%" cy="50%" rx="50%" ry="50%">
+                  <Stop offset="0.55" stopColor="#DE2B50" stopOpacity={0.32} />
+                  <Stop offset="1" stopColor="#5F0213" stopOpacity={0} />
+                </RadialGradient>
+                <LinearGradient id={`body${uid}`} x1="0.2" y1="0.05" x2="0.8" y2="1">
+                  <Stop offset="0" stopColor="#F04A63" />
+                  <Stop offset="0.55" stopColor="#C2122E" />
+                  <Stop offset="1" stopColor="#7A0418" />
+                </LinearGradient>
+                <LinearGradient id={`ring${uid}`} x1="0" y1="0" x2="1" y2="0">
+                  <Stop offset="0" stopColor="#F2A5A0" stopOpacity={0.35} />
+                  <Stop offset="0.5" stopColor="#FFD2C2" stopOpacity={0.9} />
+                  <Stop offset="1" stopColor="#F2A5A0" stopOpacity={0.35} />
+                </LinearGradient>
+              </>
+            ) : (
+              <>
+                <RadialGradient id={`halo${uid}`} cx="50%" cy="50%" rx="50%" ry="50%">
+                  <Stop offset="0.55" stopColor="#CFE3F5" stopOpacity={0.22} />
+                  <Stop offset="0.8" stopColor="#8FB0CC" stopOpacity={0.08} />
+                  <Stop offset="1" stopColor="#8FB0CC" stopOpacity={0} />
+                </RadialGradient>
+                <LinearGradient id={`body${uid}`} x1="0.2" y1="0.05" x2="0.8" y2="1">
+                  <Stop offset="0" stopColor="#8EA2B6" />
+                  <Stop offset="0.6" stopColor="#5C6E82" />
+                  <Stop offset="1" stopColor="#323E4D" />
+                </LinearGradient>
+              </>
+            )}
+          </Defs>
+          <Circle cx={c} cy={c} r={box / 2} fill={`url(#halo${uid})`} />
+          {kind === 'ringed' ? (
+            // The back half of the ring, behind the planet.
+            <G transform={`translate(${c} ${c}) rotate(-18)`}>
+              <Ellipse
+                rx={r * 1.55}
+                ry={r * 0.4}
+                stroke={`url(#ring${uid})`}
+                strokeOpacity={0.6}
+                strokeWidth={size * 0.055}
+                fill="none"
+              />
+            </G>
+          ) : null}
+          <Circle cx={c} cy={c} r={r} fill={`url(#body${uid})`} />
+          <G clipPath={`url(#clip${uid})`}>
+            {kind === 'ringed' ? (
+              <>
+                {/* Soft cloud bands. */}
+                <Ellipse cx={c} cy={c - r * 0.35} rx={r * 1.2} ry={r * 0.1} fill="#FF8A9A" opacity={0.22} />
+                <Ellipse cx={c} cy={c + r * 0.1} rx={r * 1.2} ry={r * 0.14} fill="#5E0414" opacity={0.25} />
+                <Ellipse cx={c} cy={c + r * 0.5} rx={r * 1.2} ry={r * 0.08} fill="#FF8A9A" opacity={0.16} />
+              </>
+            ) : kind === 'cooling' ? (
+              <>
+                {/* Old craters. */}
+                <Circle cx={c - r * 0.38} cy={c + r * 0.3} r={r * 0.16} fill="#3A4757" opacity={0.45} />
+                <Circle cx={c + r * 0.42} cy={c - r * 0.3} r={r * 0.11} fill="#3A4757" opacity={0.4} />
+                <Circle cx={c + r * 0.15} cy={c + r * 0.55} r={r * 0.08} fill="#3A4757" opacity={0.35} />
+              </>
+            ) : null}
+            {/* The crescent of shade: flat, the way illustrations draw it. */}
+            {kind === 'star' ? null : (
+              <Circle
+                cx={c + r * 0.5}
+                cy={c + r * 0.42}
+                r={r * 1.05}
+                fill={kind === 'cooling' ? '#0B1220' : '#2A0008'}
+                opacity={kind === 'cooling' ? 0.45 : 0.38}
+              />
+            )}
+            {/* A soft lit cap, top-left. */}
+            <Circle
+              cx={c - r * 0.55}
+              cy={c - r * 0.55}
+              r={r * 0.75}
+              fill="#FFFFFF"
+              opacity={kind === 'star' ? 0.25 : kind === 'cooling' ? 0.08 : 0.1}
+            />
           </G>
-        ) : (
-          <SvgText
-            x={c}
-            y={c + size * 0.15}
-            textAnchor="middle"
-            fontFamily={fonts.display}
-            fontSize={size * 0.42}
-            fill="#FFF4F5"
-            fillOpacity={0.94}
-          >
-            {(name.trim()[0] ?? '?').toUpperCase()}
-          </SvgText>
-        )}
-      </Svg>
+          {kind === 'cooling' ? (
+            // A thin rim of frost.
+            <Circle cx={c} cy={c} r={r} stroke="#DCEBF8" strokeOpacity={0.35} strokeWidth={size * 0.02} fill="none" />
+          ) : null}
+          <Icon icon={icon} name={name} c={c} size={size} kind={kind} />
+          {kind === 'ringed' ? (
+            // The front half of the ring, over the planet.
+            <G transform={`translate(${c} ${c}) rotate(-18)`}>
+              <Path
+                d={`M${-r * 1.55} 0A${r * 1.55} ${r * 0.4} 0 0 0 ${r * 1.55} 0`}
+                stroke={`url(#ring${uid})`}
+                strokeWidth={size * 0.055}
+                strokeLinecap="round"
+                fill="none"
+              />
+            </G>
+          ) : null}
+        </Svg>
+      </View>
     </View>
   )
 }

@@ -413,7 +413,8 @@ export function LiveLoading({
 }
 
 export const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: palette.bg },
+  // Transparent: the space background (app/_layout.tsx) shows behind every screen.
+  screen: { flex: 1, backgroundColor: 'transparent' },
   content: { padding: 18, gap: 14, paddingBottom: 48 },
   card: {
     backgroundColor: palette.surface,

@@ -16,9 +16,11 @@ import Animated, {
 } from 'react-native-reanimated'
 import { CoinArt } from '@/components/chrome-coin'
 import { MoonCoin, OrbitFrame, OrbitMoon, PlanetAt, frameFor, phases } from '@/components/orbit'
+import { heatTurnMs } from '@/components/planet'
 import { fonts, palette } from '@/components/theme'
 import { Glow, styles } from '@/components/ui'
 import confetti from '@/assets/lottie/confetti.json'
+import type { HeatLabel } from '@/lib/api'
 import { knownLogo } from '@/lib/known-coins'
 import { useMotion } from '@/lib/motion'
 import { bezier, lerp, orbitPoint, orbitPose, orbitZ, useOrbitClock, type Pt } from '@/lib/orbit'
@@ -211,9 +213,11 @@ export function OrbitCapture({
   moons,
   rejected = [],
   height = 300,
+  heat,
 }: {
   id: string
   name: string
+  heat?: HeatLabel
   moons: (MoonCoin & { caption?: string })[]
   rejected?: (MoonCoin & { reason: string })[]
   height?: number
@@ -221,7 +225,7 @@ export function OrbitCapture({
   const motion = useMotion()
   useHoldRings(motion)
   const [width, onLayout] = useWidth()
-  const t = useOrbitClock({ turnMs: SHOW_TURN_MS })
+  const t = useOrbitClock({ turnMs: heatTurnMs(SHOW_TURN_MS, heat) })
   const frame = width > 0 ? frameFor(width, height, moons.length) : null
   const ph = phases(moons.length)
   const flung = rejected.slice(0, 6)
@@ -236,7 +240,7 @@ export function OrbitCapture({
         <Glow opacity={0.6} />
         {frame ? (
           <>
-            <PlanetAt frame={frame} id={id} name={name} />
+            <PlanetAt frame={frame} id={id} name={name} heat={heat} />
             {moons.map((m, i) => {
               const side = i % 2 ? 1 : -1
               return motion ? (
@@ -441,9 +445,11 @@ export function OrbitLaunch({
   label,
   direction = 'in',
   height = 340,
+  heat,
 }: {
   id: string
   name: string
+  heat?: HeatLabel
   moons: MoonCoin[]
   label: string
   direction?: 'in' | 'out'
@@ -452,7 +458,7 @@ export function OrbitLaunch({
   const motion = useMotion()
   useHoldRings(motion)
   const [width, onLayout] = useWidth()
-  const t = useOrbitClock({ turnMs: SHOW_TURN_MS })
+  const t = useOrbitClock({ turnMs: heatTurnMs(SHOW_TURN_MS, heat) })
   const n = moons.length
   const [moved, setMoved] = useState(motion ? 0 : n)
   const done = moved >= n
@@ -502,7 +508,7 @@ export function OrbitLaunch({
       <Glow opacity={0.6} style={{ bottom: 50 }} />
       {frame ? (
         <>
-          <PlanetAt frame={frame} id={id} name={name} />
+          <PlanetAt frame={frame} id={id} name={name} heat={heat} />
           {moons.map((m, i) => {
             const key = `${m.symbol}${i}`
             if (!motion) {

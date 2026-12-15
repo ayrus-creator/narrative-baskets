@@ -7,7 +7,7 @@ import { OrbitSystem } from '@/components/orbit'
 import { planetIcon } from '@/components/planet'
 import { CountUp, Stagger } from '@/components/motion'
 import { setMotionOverride } from '@/lib/motion-flag'
-import { vaultInterpolator, vaultSpec } from '@/lib/transitions'
+import { fadeInterpolator, fadeSpec, vaultInterpolator, vaultSpec } from '@/lib/transitions'
 
 const COINS = [{ symbol: 'WIF' }, { symbol: 'BONK' }, { symbol: 'POPCAT' }, { symbol: 'MEW' }]
 
@@ -145,7 +145,7 @@ describe('vault page transition', () => {
   const value = (v: unknown) => (v as { __getValue(): number }).__getValue()
   const screen = { width: 400, height: 800 }
 
-  it('slides the new screen up from the bottom and dims what is under it', () => {
+  it('slides the new screen up from the bottom, with no dimming overlay over the space background', () => {
     const progress = new Animated.Value(0)
     const style = vaultInterpolator({
       current: { progress },
@@ -158,13 +158,12 @@ describe('vault page transition', () => {
     } as never)
     const t = (style.cardStyle as { transform: Record<string, unknown>[] }).transform
     expect(value(t[0]!.translateY)).toBe(800)
-    expect(value((style.overlayStyle as { opacity: unknown }).opacity)).toBe(0)
+    expect(style.overlayStyle).toBeUndefined()
     progress.setValue(1)
     expect(value(t[0]!.translateY)).toBe(0)
-    expect(value((style.overlayStyle as { opacity: unknown }).opacity)).toBeCloseTo(0.6)
   })
 
-  it('scales the screen below to 0.94 and rounds its corners as the next one arrives', () => {
+  it('scales the screen below to 0.94, rounds its corners and fades it out as the next one arrives', () => {
     const next = new Animated.Value(1)
     const style = vaultInterpolator({
       current: { progress: new Animated.Value(1) },
@@ -176,9 +175,36 @@ describe('vault page transition', () => {
       index: 0,
       insets: { top: 0, right: 0, bottom: 0, left: 0 },
     } as never)
-    const card = style.cardStyle as { transform: Record<string, unknown>[]; borderRadius: unknown }
+    const card = style.cardStyle as { transform: Record<string, unknown>[]; borderRadius: unknown; opacity: unknown }
     expect(value(card.transform[1]!.scale)).toBeCloseTo(0.94)
+    // Cards are see-through over the shared background: the one below must not show through the new one.
+    expect(value(card.opacity)).toBe(0)
+    next.setValue(0)
+    expect(value(card.opacity)).toBe(1)
+    next.setValue(1)
     expect(value(card.borderRadius)).toBe(28)
     expect(vaultSpec.open.animation).toBe('spring')
+  })
+
+  it('reduce motion: a cross-fade, the screen below out as the new one comes in', () => {
+    const progress = new Animated.Value(0.25)
+    const next = new Animated.Value(0.25)
+    const base = {
+      layouts: { screen },
+      closing: new Animated.Value(0),
+      swiping: new Animated.Value(0),
+      inverted: new Animated.Value(1),
+      insets: { top: 0, right: 0, bottom: 0, left: 0 },
+    }
+    const top = fadeInterpolator({ ...base, current: { progress }, index: 1 } as never)
+    const under = fadeInterpolator({
+      ...base,
+      current: { progress: new Animated.Value(1) },
+      next: { progress: next },
+      index: 0,
+    } as never)
+    expect(value((top.cardStyle as { opacity: unknown }).opacity)).toBeCloseTo(0.25)
+    expect(value((under.cardStyle as { opacity: unknown }).opacity)).toBeCloseTo(0.75)
+    expect(fadeSpec.open.animation).toBe('timing')
   })
 })

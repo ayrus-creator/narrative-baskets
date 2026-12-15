@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query'
 import { router } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Linking, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
@@ -15,6 +16,7 @@ import { useSettings } from '@/components/settings-provider'
 import { ShareButton } from '@/components/share-card'
 import { Banner, Button, Card, Loading, Muted, PnL, SectionTitle, colors, styles } from '@/components/ui'
 import { WalletButton } from '@/components/wallet-button'
+import { api } from '@/lib/api'
 import { plainError } from '@/lib/errors'
 import { amount, solscanAccount, timeAgo, usd } from '@/lib/format'
 import { EARLIER, GuardianWarning, Purchase, untracked, valuePurchase } from '@/lib/purchases'
@@ -140,6 +142,12 @@ function PurchaseCard({
   warnings: GuardianWarning[]
 }) {
   useSettings()
+  // The theme's factsheet (shared with its screen, usually cached): today's heat picks the body it circles.
+  const theme = useQuery({
+    queryKey: ['basket', p.categoryId],
+    queryFn: () => api.basket(p.categoryId),
+    staleTime: 300_000,
+  })
   const v = valuePurchase(p, prices)
   const cashOut = () => router.push({ pathname: '/cashout/[id]', params: { id: p.id } })
   return (
@@ -181,7 +189,14 @@ function PurchaseCard({
           </Muted>
           <PnL usd={v.pnlUsd} pct={v.pnlPct} />
         </View>
-        <OrbitSystem id={p.categoryId} name={p.categoryName} moons={p.coins} height={110} turnMs={40_000} />
+        <OrbitSystem
+          id={p.categoryId}
+          name={p.categoryName}
+          heat={theme.data?.heat.label}
+          moons={p.coins}
+          height={110}
+          turnMs={40_000}
+        />
         <BasketSparkline categoryId={p.categoryId} />
         {v.coins.map((c) => (
           <View key={c.mainnetMint} style={styles.between}>

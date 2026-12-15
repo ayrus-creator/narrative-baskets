@@ -17,6 +17,7 @@ import { purchaseFromBuild, updatePurchases, upsert } from '@/lib/purchases'
 import { amount, base64ToBytes, parseAmount, rejectionReasons, solscanTx, usd } from '@/lib/format'
 import { secret } from '@/lib/money'
 import { WalletTimeoutError } from '@/lib/mwa'
+import { useHoldRings } from '@/lib/ring-pause'
 
 const POLL_MS = 2_000
 const POLL_FOR_MS = 90_000
@@ -35,6 +36,8 @@ type Phase =
  * every fee; the wallet adds its signature and sends it (sign_and_send_transactions).
  */
 export default function DemoBuyScreen() {
+  // The space background holds still for the whole buy / confirm / success (or cash-out) flow.
+  useHoldRings()
   const { id } = useLocalSearchParams<{ id: string }>()
   const wallet = useWallet()
   const queryClient = useQueryClient()
@@ -206,6 +209,7 @@ export default function DemoBuyScreen() {
                   <OrbitLaunch
                     id={phase.build.categoryId}
                     name={phase.build.categoryName ?? basket.data?.category.name ?? ''}
+                    heat={basket.data?.heat.label}
                     moons={phase.build.legs.map((l) => ({
                       symbol: l.symbol,
                       image: basket.data?.tokens.find((t) => t.coinId === l.coinId)?.image ?? null,
@@ -249,6 +253,7 @@ function Preview({ build, basket }: { build: DemoBuild; basket?: Basket }) {
         <OrbitCapture
           id={build.categoryId}
           name={build.categoryName ?? basket?.category.name ?? ''}
+          heat={basket?.heat.label}
           moons={build.legs.map((l) => ({
             symbol: l.symbol,
             image: logo(l.coinId),

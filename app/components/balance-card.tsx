@@ -1,6 +1,5 @@
 import { Pressable, Text, View } from 'react-native'
 import { useDemoBook } from '@/components/guardian'
-import { CoinRing3D } from '@/components/coin-ring'
 import { CountUp } from '@/components/motion'
 import { useSettings } from '@/components/settings-provider'
 import { fonts, palette } from '@/components/theme'
@@ -26,14 +25,9 @@ export function BalanceCard({ onPress }: { onPress?: () => void }) {
   const { on, purchases, portfolio, prices } = useDemoBook()
   const { hidden, toggleHidden } = useSettings()
   if (!on || !portfolio.data) {
-    // Real mode (or still loading): the wheel with the tagline instead of a total.
+    // Real mode (or still loading): the tagline instead of a total, over the background coin ring.
     return (
       <View style={{ minHeight: HERO_H, alignItems: 'center', justifyContent: 'center', gap: 6 }}>
-        <CoinRing3D
-          height={HERO_H}
-          dim={0.4}
-          style={{ position: 'absolute', left: -16, right: -16, top: 0, borderRadius: 24 }}
-        />
         <Label>{on ? 'Your money' : 'Orbit · safety-checked'}</Label>
         <Text style={[styles.title, HERO_SHADOW, { textAlign: 'center', fontSize: 26 }]}>
           {on ? '…' : 'Put your money in orbit.'}
@@ -58,12 +52,6 @@ export function BalanceCard({ onPress }: { onPress?: () => void }) {
   const empty = inBaskets === 0 && open.length === 0
   return (
     <View style={{ minHeight: HERO_H, paddingVertical: 18, alignItems: 'center', justifyContent: 'center', gap: 6 }}>
-      {/* The coin wheel behind the total, dimmed so the number stays readable. */}
-      <CoinRing3D
-        height={HERO_H}
-        dim={0.4}
-        style={{ position: 'absolute', left: -16, right: -16, top: 0, borderRadius: 24 }}
-      />
       <Label>Your money</Label>
       <Pressable
         onPress={toggleHidden}

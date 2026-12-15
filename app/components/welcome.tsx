@@ -6,7 +6,6 @@ import { ErrorBox } from '@/components/error-box'
 import { useMode } from '@/components/mode-provider'
 import { fonts, palette } from '@/components/theme'
 import { Button, Label, colors, styles } from '@/components/ui'
-import { CoinRing3D } from '@/components/coin-ring'
 import { useWallet } from '@/components/wallet-provider'
 import { api } from '@/lib/api'
 import { plainError, type PlainError } from '@/lib/errors'
@@ -75,7 +74,8 @@ export function Welcome() {
 
   return (
     <View style={{ gap: 16, paddingVertical: 8 }}>
-      <CoinRing3D height={300} style={{ marginHorizontal: -16, borderRadius: 24 }} />
+      {/* Room for the coin ring of the space background, which turns behind this. */}
+      <View style={{ height: 220 }} />
       <Label color={palette.warm2}>Orbit · Solana themes, safety-checked</Label>
       <Text style={[styles.title, { fontSize: 34, lineHeight: 38, letterSpacing: -1 }]}>
         Put your money in orbit, only around safe coins.

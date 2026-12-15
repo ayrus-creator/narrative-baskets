@@ -9,9 +9,9 @@ export default function TabsLayout() {
       tabBar={(p) => <GlassTabBar {...p} />}
       screenOptions={{
         headerShown: false,
-        sceneStyle: { backgroundColor: palette.bg },
+        sceneStyle: { backgroundColor: 'transparent' },
         animation: 'fade',
-        headerStyle: { backgroundColor: palette.bg },
+        headerStyle: { backgroundColor: 'transparent' },
         headerTintColor: palette.text,
         headerTitleStyle: { fontFamily: fonts.display, fontSize: 18, color: palette.text },
       }}

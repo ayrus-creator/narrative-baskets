@@ -55,6 +55,7 @@ export default function BasketScreen() {
               <OrbitSystem
                 id={q.data.category.id}
                 name={q.data.category.name}
+                heat={q.data.heat.label}
                 moons={q.data.tokens}
                 height={180}
                 max={10}

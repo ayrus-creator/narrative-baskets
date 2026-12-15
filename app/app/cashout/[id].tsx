@@ -18,6 +18,7 @@ import { useSettings } from '@/components/settings-provider'
 import { fonts } from '@/components/theme'
 import { WalletTimeoutError } from '@/lib/mwa'
 import { EARLIER, untracked, updatePurchases } from '@/lib/purchases'
+import { useHoldRings } from '@/lib/ring-pause'
 
 const POLL_MS = 2_000
 const POLL_FOR_MS = 90_000
@@ -34,6 +35,8 @@ type Phase =
  * Jupiter mainnet prices. The wallet gives up the coins, the demo treasury pays the USDC and every fee.
  */
 export default function CashOutScreen() {
+  // The space background holds still for the whole buy / confirm / success (or cash-out) flow.
+  useHoldRings()
   const { id } = useLocalSearchParams<{ id: string }>()
   const wallet = useWallet()
   const owner = wallet.account?.address
@@ -232,6 +235,7 @@ export default function CashOutScreen() {
                     direction="out"
                     id={categoryId ?? 'earlier'}
                     name={title}
+                    heat={basket.data?.heat.label}
                     moons={phase.build.legs.map((l) => ({ symbol: l.symbol, image: logo(l.symbol) }))}
                     label={`Left orbit: ${usdcAmount(phase.build.usdcOut)} demo USDC`}
                   />
