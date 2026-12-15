@@ -679,5 +679,17 @@ describe('Tabs', () => {
     const order = s.getAllByText(/^(Cat-Themed|Meme)$/).map((n) => n.props.children)
     expect(order).toEqual(['Meme', 'Cat-Themed'])
     expect(s.getByTestId('forming')).toBeTruthy()
+    // Heat filter chips with counts, and sort.
+    await fireEvent.press(s.getByText('Fading 1'))
+    await waitFor(() => expect(s.queryByText('Cat-Themed')).toBeNull())
+    expect(s.getByText('Meme')).toBeTruthy()
+    expect(s.getByTestId('theme-count').props.children).toBe('1 Fading theme · 1 ready to launch')
+    await fireEvent.press(s.getByText('Steady 1'))
+    await waitFor(() => expect(s.getByText('Cat-Themed')).toBeTruthy())
+    expect(s.queryByText('Meme')).toBeNull()
+    await fireEvent.press(s.getByText('All 2'))
+    await fireEvent.press(s.getByText('A–Z'))
+    // Recycled rows keep their tree order, so order is checked in lib/themes.test; here: both are back.
+    await waitFor(() => expect(s.getAllByText(/^(Cat-Themed|Meme)$/)).toHaveLength(2))
   })
 })
