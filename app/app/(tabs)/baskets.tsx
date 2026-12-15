@@ -21,6 +21,7 @@ import { plainError } from '@/lib/errors'
 import { amount, solscanAccount, timeAgo, usd } from '@/lib/format'
 import { EARLIER, GuardianWarning, isOpen, openPurchases, Purchase, untracked, valuePurchase } from '@/lib/purchases'
 import { useScrollPause } from '@/lib/scroll-activity'
+import { CARD_COIN_SCALE } from '@/components/theme-cards'
 
 const day = (iso: string) =>
   new Date(iso).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' })
@@ -211,6 +212,7 @@ function PurchaseCard({
           moons={p.coins}
           height={170}
           turnMs={40_000}
+          coinScale={CARD_COIN_SCALE}
           paused
           detail={false}
         />

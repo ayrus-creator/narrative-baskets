@@ -64,15 +64,17 @@ export function metalOf(tint: CoinTint | null) {
   const a = tint?.[0] ?? SILVER
   const b = tint?.[1] ?? a
   return {
+    // Chrome: bright sky, the tint, a sharp dark horizon just below the middle, then the ground with a bounce.
     face: [
-      mixHex(a, '#FFFFFF', 0.62),
+      mixHex(a, '#FFFFFF', 0.8),
       mixHex(a, '#FFFFFF', 0.12),
-      mixHex(b, '#000000', 0.32),
-      mixHex(b, '#FFFFFF', 0.3),
+      mixHex(b, '#000000', 0.7),
+      mixHex(b, '#000000', 0.35),
+      mixHex(b, '#FFFFFF', 0.15),
     ] as const,
-    well: [mixHex(a, '#000000', 0.22), mixHex(b, '#FFFFFF', 0.4)] as const,
-    edge: [mixHex(a, '#FFFFFF', 0.25), mixHex(a, '#000000', 0.25), mixHex(b, '#000000', 0.62)] as const,
-    back: mixHex(b, '#000000', 0.55),
+    well: [mixHex(a, '#FFFFFF', 0.3), mixHex(b, '#000000', 0.55)] as const,
+    edge: [mixHex(a, '#FFFFFF', 0.6), mixHex(a, '#000000', 0.2), mixHex(b, '#000000', 0.8)] as const,
+    back: mixHex(b, '#000000', 0.72),
   }
 }
 
@@ -126,9 +128,9 @@ function Face({
     >
       <LinearGradient
         colors={metal.face}
-        locations={[0, 0.42, 0.82, 1]}
-        start={{ x: 0.1, y: 0 }}
-        end={{ x: 0.9, y: 1 }}
+        locations={[0, 0.44, 0.54, 0.8, 1]}
+        start={{ x: 0.4, y: 0 }}
+        end={{ x: 0.6, y: 1 }}
         style={StyleSheet.absoluteFill}
       />
       <LinearGradient

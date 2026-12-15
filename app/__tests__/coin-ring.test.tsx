@@ -104,7 +104,7 @@ describe('the same coin everywhere', () => {
     expect(coinTint('ZZZZZ', 'https://coin-images.coingecko.com/x.png')).toBeNull()
     // Two colours: the face runs from one into the other (SOL's purple to teal).
     const sol = metalOf(['#9945FF', '#14F1B5'])
-    expect(sol.face[0]).not.toBe(sol.face[3])
+    expect(sol.face[0]).not.toBe(sol.face[4])
     expect(JSON.stringify((await render(<ChromeCoin symbol="SOL" />)).toJSON())).toContain(sol.back)
     expect(metalOf(null).face[1]).toBe(mixHex('#B9BDC5', '#FFFFFF', 0.12))
     expect(mixHex('#000000', '#FFFFFF', 0.5)).toBe('#808080')

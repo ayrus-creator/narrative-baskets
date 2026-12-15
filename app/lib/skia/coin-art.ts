@@ -16,12 +16,14 @@ import { knownLogo } from '@/lib/known-coins'
 
 /**
  * Each coin's metal, drawn ONCE into cached Skia images (JS thread), so an animation frame only places images:
- *  - face: tinted, brushed radial metal, a bevelled rim, the logo crisp in a well (or the symbol);
- *  - edge: a reeded metal strip, stretched across the coin's thickness as it turns.
- * Fully opaque. Cached per coin, tint and logo.
+ *  - face: polished metal in the coin's tint lit like chrome (a bright sky above a sharp dark horizon, a dim
+ *    ground bounce below), brushed grain with its bow-tie sheen, a raised mirror rim with a reeded lip, an inner
+ *    bevel reflecting the other way, and the logo crisp and bright in a darker well;
+ *  - edge: the rim band seen side-on, a reeded cylinder lit the same way, rounded (darker) at both lips.
+ * Fully opaque. Cached per coin, tint and logo. The moving light (specular sweep, hot spot) is drawn per frame.
  */
-export const FACE_PX = 160
-export const EDGE_W = 24
+export const FACE_PX = 224
+export const EDGE_W = 32
 
 export interface CoinArtImages {
   face: SkImage
@@ -81,132 +83,223 @@ export function symbolFont(size: number): SkFont | null {
   }
 }
 
+/** A coin's metal ramp in its tint: near-white highlights, the tint in the midtones, near-black shadows. */
+export function metalRamp(a: string, b: string = a) {
+  return {
+    hi: shade(a, 0.86),
+    lt: shade(a, 0.5),
+    md: a,
+    dk: shade(b, -0.6),
+    vd: shade(b, -0.82),
+    bounce: shade(b, 0.12),
+  }
+}
+
+/**
+ * Chrome lighting down a surface (0 = top, 1 = bottom): bright sky, a sharp dark horizon a little below the middle,
+ * then the ground with a faint bounce. The contrast is what makes it read as polished metal, not plastic.
+ */
+function chrome(m: ReturnType<typeof metalRamp>, flip = false) {
+  const colors = [m.hi, m.lt, m.md, m.vd, m.dk, m.bounce]
+  const pos = [0, 0.3, 0.47, 0.55, 0.78, 1]
+  return {
+    colors: (flip ? [...colors].reverse() : colors).map((x) => Skia.Color(x)),
+    pos: flip ? pos.map((x) => 1 - x).reverse() : pos,
+  }
+}
+
 function drawFace(c: SkCanvas, tint: CoinTint | null, logo: SkImage | null, symbol: string) {
   const P = FACE_PX
   const r = P / 2
   const a = tint?.[0] ?? SILVER
   const b = tint?.[1] ?? a
-  const p = paint()
-  // Base metal: lit from the top-left, two-tone coins run from one colour into the other.
-  p.setShader(
+  const m = metalRamp(a, b)
+  const ring = (rr: number, width: number, p: SkPaint) => {
+    p.setStyle(1)
+    p.setStrokeWidth(width)
+    c.drawCircle(r, r, rr, p)
+  }
+  const lit = (flip = false, tiltX = 0.18) => {
+    const g = chrome(m, flip)
+    return Skia.Shader.MakeLinearGradient(
+      { x: r - r * tiltX, y: 0 },
+      { x: r + r * tiltX, y: P },
+      g.colors,
+      g.pos,
+      TileMode.Clamp,
+    )
+  }
+
+  // The reeded outer lip: dark metal under everything (also what the coin's silhouette anti-aliases against).
+  const lip = paint()
+  lip.setColor(Skia.Color(m.vd))
+  c.drawCircle(r, r, r, lip)
+
+  // Raised mirror rim (outer) and the bevel sloping down from it (inner, reflecting the other way round).
+  const rim = paint()
+  rim.setShader(lit(false))
+  ring(r * 0.917, r * 0.118, rim)
+  const bevel = paint()
+  bevel.setShader(lit(true))
+  ring(r * 0.83, r * 0.06, bevel)
+
+  // Field: brushed metal, the same sky/horizon reflection a little softer (satin inside a mirror rim).
+  const field = paint()
+  const satin = chrome({ ...m, hi: shade(a, 0.72), vd: shade(b, -0.62), dk: shade(b, -0.38) })
+  field.setShader(
     Skia.Shader.MakeLinearGradient(
-      { x: 0, y: 0 },
-      { x: P, y: P },
-      [shade(a, 0.55), shade(a, 0.08), shade(b, -0.28), shade(b, 0.18)].map((x) => Skia.Color(x)),
-      [0, 0.45, 0.82, 1],
+      { x: r * 0.75, y: r * 0.2 },
+      { x: r * 1.25, y: P - r * 0.2 },
+      satin.colors,
+      satin.pos,
       TileMode.Clamp,
     ),
   )
-  c.drawCircle(r, r, r, p)
-  // Brushed metal: an anisotropic sheen (sweep) and fine concentric grain.
+  c.drawCircle(r, r, r * 0.8, field)
+  // Brushed: the bow-tie sheen of concentric brushing, then the fine grain itself.
   const sheen = paint()
   sheen.setShader(
     Skia.Shader.MakeSweepGradient(
       r,
       r,
-      ['#FFFFFF55', '#00000033', '#FFFFFF44', '#00000033', '#FFFFFF55'].map((x) => Skia.Color(x)),
+      ['#FFFFFF73', '#00000047', '#FFFFFF66', '#00000047', '#FFFFFF73'].map((x) => Skia.Color(x)),
       null,
       TileMode.Clamp,
     ),
   )
-  c.drawCircle(r, r, r, sheen)
+  c.drawCircle(r, r, r * 0.8, sheen)
   const grain = paint()
-  grain.setStyle(1)
-  grain.setStrokeWidth(0.6)
-  for (let rr = r * 0.2; rr < r; rr += 2.2) {
-    grain.setColor(Skia.Color(rr % 4.4 < 2.2 ? '#FFFFFF14' : '#0000001A'))
-    c.drawCircle(r, r, rr, grain)
+  for (let rr = r * 0.66; rr < r * 0.8; rr += 1.4) {
+    grain.setColor(Skia.Color(Math.round(rr / 1.4) % 2 ? '#FFFFFF18' : '#00000022'))
+    ring(rr, 0.6, grain)
   }
-  // Raised rim: light top-left, dark bottom-right; then the inner bevel the other way round.
-  const rim = paint()
-  rim.setStyle(1)
-  rim.setStrokeWidth(r * 0.12)
-  rim.setShader(
-    Skia.Shader.MakeLinearGradient(
-      { x: 0, y: 0 },
-      { x: P, y: P },
-      [shade(a, 0.75), shade(a, 0.1), shade(b, -0.55)].map((x) => Skia.Color(x)),
-      null,
-      TileMode.Clamp,
-    ),
-  )
-  c.drawCircle(r, r, r * 0.94, rim)
-  const bevel = paint()
-  bevel.setStyle(1)
-  bevel.setStrokeWidth(r * 0.04)
-  bevel.setShader(
-    Skia.Shader.MakeLinearGradient(
-      { x: 0, y: 0 },
-      { x: P, y: P },
-      [shade(b, -0.6), shade(a, 0.1), shade(a, 0.85)].map((x) => Skia.Color(x)),
-      null,
-      TileMode.Clamp,
-    ),
-  )
-  c.drawCircle(r, r, r * 0.86, bevel)
-  // The well and the logo, crisp (no varnish over it).
+
+  // The well: a darker polished dish so the logo stands out, with its own small horizon.
+  const lr = r * 0.6
   const well = paint()
+  const dish = chrome({
+    ...m,
+    hi: shade(a, 0.35),
+    lt: shade(a, 0.05),
+    md: shade(b, -0.25),
+    vd: shade(b, -0.7),
+    dk: shade(b, -0.55),
+    bounce: shade(b, -0.2),
+  })
   well.setShader(
-    Skia.Shader.MakeRadialGradient(
-      { x: r * 0.8, y: r * 0.75 },
-      r * 0.9,
-      [shade(a, 0.35), shade(b, -0.2)].map((x) => Skia.Color(x)),
-      null,
-      TileMode.Clamp,
-    ),
+    Skia.Shader.MakeLinearGradient({ x: r, y: r - lr }, { x: r, y: r + lr }, dish.colors, dish.pos, TileMode.Clamp),
   )
-  c.drawCircle(r, r, r * 0.84, well)
-  const lr = r * 0.62
+  c.drawCircle(r, r, lr * 1.08, well)
+  // Polished ring round the well: a bright upper arc, a dark lower one.
+  const polish = paint()
+  polish.setShader(lit(false, 0.5))
+  ring(lr * 1.1, r * 0.04, polish)
+
   if (logo) {
     c.save()
     c.clipPath(Skia.PathBuilder.Make().addCircle(r, r, lr).detach(), 1, true)
-    c.drawImageRect(
+    c.drawImageRectOptions(
       logo,
       { x: 0, y: 0, width: logo.width(), height: logo.height() },
       { x: r - lr, y: r - lr, width: lr * 2, height: lr * 2 },
+      1,
+      2,
       paint(),
     )
+    // A thin glassy highlight over the top of the logo keeps it bright without washing it out.
+    const gloss = paint()
+    gloss.setShader(
+      Skia.Shader.MakeLinearGradient(
+        { x: r, y: r - lr },
+        { x: r, y: r },
+        ['#FFFFFF2E', '#FFFFFF00'].map((x) => Skia.Color(x)),
+        null,
+        TileMode.Clamp,
+      ),
+    )
+    c.drawCircle(r, r, lr, gloss)
     c.restore()
-    const ring = paint()
-    ring.setStyle(1)
-    ring.setStrokeWidth(1.5)
-    ring.setColor(Skia.Color('#00000040'))
-    c.drawCircle(r, r, lr, ring)
+    const edge = paint()
+    edge.setColor(Skia.Color('#00000066'))
+    ring(lr, 1.6, edge)
   } else {
-    // The symbol, if the device has a font for it; otherwise the plain tinted face.
+    // The symbol, engraved: a dark cut with a lit lower lip (if the device has a font for it).
     const text = short(symbol)
     const font = symbolFont(text.length > 3 ? P * 0.17 : P * 0.21)
     if (font) {
-      const ink = paint()
-      ink.setColor(Skia.Color('#1E2026'))
       const w = font.measureText(text).width
-      c.drawText(text, r - w / 2, r + font.getSize() * 0.36, ink, font)
+      const y = r + font.getSize() * 0.36
+      const lipInk = paint()
+      lipInk.setColor(Skia.Color('#FFFFFF8C'))
+      c.drawText(text, r - w / 2, y + 1.5, lipInk, font)
+      const ink = paint()
+      ink.setColor(Skia.Color(shade(b, -0.78)))
+      c.drawText(text, r - w / 2, y, ink, font)
     }
+  }
+
+  // Contact shadows where the rim meets the bevel and the lip.
+  const ao = paint()
+  ao.setColor(Skia.Color('#00000059'))
+  ring(r * 0.86, 1.1, ao)
+  ring(r * 0.8, 1.2, ao)
+  ring(r * 0.977, 1.2, ao)
+  // The reeded lip: fine ridges all round the outside, each a dark groove beside a lit crest.
+  const reed = paint()
+  reed.setStrokeWidth(1.1)
+  const n = 120
+  for (let i = 0; i < n; i++) {
+    const t = (i / n) * Math.PI * 2
+    const cos = Math.cos(t)
+    const sin = Math.sin(t)
+    // Lit at the top-left of the circle, dim at the bottom-right.
+    const light = 0.5 - 0.5 * (cos * 0.6 + sin * 0.8)
+    reed.setColor(Skia.Color(i % 2 ? `rgba(255,255,255,${(0.12 + 0.4 * light).toFixed(3)})` : 'rgba(0,0,0,0.45)'))
+    c.drawLine(r + cos * r * 0.978, r + sin * r * 0.978, r + cos * r * 0.998, r + sin * r * 0.998, reed)
   }
 }
 
+/**
+ * The rim band seen side-on (width = across the coin's thickness, height = round the coin from top to bottom): a
+ * reeded cylinder, bright where it faces the sky, a dark horizon below the middle; ridges bunch towards the top
+ * and bottom as the curve turns away; both lips rounded off darker, with a thin lit line on the front one.
+ */
 function drawEdge(c: SkCanvas, tint: CoinTint | null) {
   const a = tint?.[0] ?? SILVER
   const b = tint?.[1] ?? a
+  const m = metalRamp(a, b)
+  const H = FACE_PX
+  const g = chrome(m)
   const p = paint()
-  p.setShader(
+  p.setShader(Skia.Shader.MakeLinearGradient({ x: 0, y: 0 }, { x: 0, y: H }, g.colors, g.pos, TileMode.Clamp))
+  c.drawRect({ x: 0, y: 0, width: EDGE_W, height: H }, p)
+  // Reeding, foreshortened round the cylinder: evenly spaced in angle, so closer together near the top and bottom.
+  const line = paint()
+  const n = 46
+  for (let k = 1; k < n; k++) {
+    const th = (k / n) * Math.PI
+    const y = (H / 2) * (1 - Math.cos(th))
+    const vis = Math.sin(th)
+    line.setColor(Skia.Color(`rgba(0,0,0,${(0.5 * vis).toFixed(3)})`))
+    c.drawRect({ x: 0, y, width: EDGE_W, height: Math.max(0.6, 1.4 * vis) }, line)
+    line.setColor(Skia.Color(`rgba(255,255,255,${(0.28 * vis).toFixed(3)})`))
+    c.drawRect({ x: 0, y: y + 1.4 * vis, width: EDGE_W, height: Math.max(0.5, 1.1 * vis) }, line)
+  }
+  // Rounded lips: darker towards both sides of the band.
+  const lips = paint()
+  lips.setShader(
     Skia.Shader.MakeLinearGradient(
       { x: 0, y: 0 },
-      { x: 0, y: FACE_PX },
-      [shade(a, 0.45), shade(a, -0.15), shade(b, -0.55)].map((x) => Skia.Color(x)),
-      [0, 0.45, 1],
+      { x: EDGE_W, y: 0 },
+      ['#00000099', '#00000000', '#00000000', '#000000A6'].map((x) => Skia.Color(x)),
+      [0, 0.22, 0.74, 1],
       TileMode.Clamp,
     ),
   )
-  c.drawRect({ x: 0, y: 0, width: EDGE_W, height: FACE_PX }, p)
-  // Reeding: fine ridges across the edge, each a dark groove and a lit crest.
-  const line = paint()
-  for (let y = 1; y < FACE_PX; y += 3) {
-    line.setColor(Skia.Color('#00000059'))
-    c.drawRect({ x: 0, y, width: EDGE_W, height: 1 }, line)
-    line.setColor(Skia.Color('#FFFFFF24'))
-    c.drawRect({ x: 0, y: y + 1, width: EDGE_W, height: 1 }, line)
-  }
+  c.drawRect({ x: 0, y: 0, width: EDGE_W, height: H }, lips)
+  const crest = paint()
+  crest.setColor(Skia.Color('#FFFFFF3D'))
+  c.drawRect({ x: EDGE_W * 0.14, y: 0, width: 1.2, height: H }, crest)
 }
 
 function snapshot(w: number, h: number, draw: (c: SkCanvas) => void): SkImage | null {
@@ -277,7 +370,7 @@ export function coinArt(symbol: string, tint: CoinTint | null, logoUrl: string |
   try {
     const face = snapshot(FACE_PX, FACE_PX, (c) => drawFace(c, tint, logo, symbol))
     const edge = snapshot(EDGE_W, FACE_PX, (c) => drawEdge(c, tint))
-    if (face && edge) art = { face, edge, back: Skia.Color(shade(tint?.[1] ?? tint?.[0] ?? SILVER, -0.5)) }
+    if (face && edge) art = { face, edge, back: Skia.Color(shade(tint?.[1] ?? tint?.[0] ?? SILVER, -0.72)) }
   } catch (e) {
     console.warn(`[coin-art] ${symbol} failed, drawing a plain coin`, e)
   }

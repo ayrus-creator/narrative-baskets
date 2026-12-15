@@ -12,6 +12,7 @@ import { ORBIT_REST, orbitDepth, orbitPoint, orbitPose, orbitZ, useOrbitClock } 
 import { useCoinArts } from '@/lib/skia/coin-art'
 import { CanvasBoundary } from '@/components/canvas-boundary'
 import { drawBody, drawCoin, makePaints } from '@/lib/skia/draw'
+import { isLowEnd } from '@/lib/device'
 
 export interface MoonCoin {
   symbol: string
@@ -20,6 +21,7 @@ export interface MoonCoin {
   marketCapUsd?: number | null
 }
 
+const LITE = isLowEnd()
 /** The geometry of one system: centre, radii, tilt (radians) and moon size. */
 export interface OrbitFrame {
   cx: number
@@ -179,6 +181,8 @@ interface OrbitSystemProps {
   moons: MoonCoin[]
   height?: number
   max?: number
+  /** Coin size multiplier (list cards draw their coins bigger so the metal and logos show). */
+  coinScale?: number
   turnMs?: number
   /** Kept for callers (every coin has its specular sweep now). */
   shine?: boolean
@@ -224,6 +228,7 @@ function OrbitCanvas({
   moons,
   height = 120,
   max = 6,
+  coinScale = 1,
   turnMs = 24_000,
   heat,
   temperature,
@@ -254,7 +259,7 @@ function OrbitCanvas({
   const temp = useTemperature(target, morphFrom, motion)
   const frame = frameFor(width, height, shown.length)
   const D = planetSize(frame)
-  const paints = useMemo(() => makePaints(Math.max(4, D * 0.16)), [D])
+  const paints = useMemo(() => makePaints(Math.max(4, D * 0.16), LITE), [D])
   const ph = phases(shown.length)
   const spins = shown.map((_, i) => coinSpin(i))
   const thicks = sizes.map(thickOf)
@@ -278,7 +283,7 @@ function OrbitCanvas({
       if (!art) continue
       const pt = orbitPoint(a, frame.rx, frame.ry, frame.tilt)
       const p = orbitPose(a)
-      const d = frame.size * sizes[i]! * p.scale * 0.9
+      const d = frame.size * sizes[i]! * p.scale * 0.9 * coinScale
       const spin = spins[i]!
       drawCoin(
         c,

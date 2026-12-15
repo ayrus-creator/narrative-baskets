@@ -218,7 +218,7 @@ function SpaceCanvas({ clock, intro, onReady }: SpaceProps) {
   // Null until loaded (and for good if it can't load: the intro then skips the word).
   const [fontFailed, setFontFailed] = useState(false)
   const font = useFont(LETTER_FONT, letterSize, () => setFontFailed(true))
-  const paints = useMemo(() => makePaints(8), [])
+  const paints = useMemo(() => makePaints(8, lite), [lite])
   const glyph = useMemo(() => {
     const crisp = Skia.Paint()
     crisp.setAntiAlias(true)

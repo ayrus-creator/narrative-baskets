@@ -150,8 +150,8 @@ const SPIN_MS = 90_000
 
 /** Star palettes, cool to hot: ember (cooling star), sun, giant. Each is lit / mid / limb. */
 const EMBER = { lit: '#FFC4A0', mid: '#E2562C', dark: '#6E1408' }
-const SUN = { lit: '#FFFFFF', mid: '#FFC062', dark: '#F0601A' }
-const GIANT = { lit: '#FFFFFF', mid: '#FFF1C4', dark: '#FFA036' }
+const SUN = { lit: '#FFFFFA', mid: '#FFE08C', dark: '#FF9C34' }
+const GIANT = { lit: '#FFFFFF', mid: '#FFFCEE', dark: '#FFDE96' }
 const PLANET = { lit: '#B7C7D8', mid: '#62768C', dark: '#18212B' }
 
 /** Tapered rays around a star, as one path (centred on c). */
@@ -227,8 +227,9 @@ function Corona({ uid, box, r, temp }: { uid: string; box: number; r: number; te
         <Svg width={box} height={box}>
           <Defs>
             <RadialGradient id={`ray${uid}`} cx="50%" cy="50%" rx="50%" ry="50%">
-              <Stop offset="0.3" stopColor="#FFC56B" stopOpacity={0.8} />
-              <Stop offset="1" stopColor="#FF7A2E" stopOpacity={0} />
+              <Stop offset="0.3" stopColor="#FFFBEA" stopOpacity={1} />
+              <Stop offset="0.65" stopColor="#FFDE96" stopOpacity={0.6} />
+              <Stop offset="1" stopColor="#FFD27A" stopOpacity={0} />
             </RadialGradient>
           </Defs>
           <Path d={rayPath(c, box * 0.3, box * 0.5, 16)} fill={`url(#ray${uid})`} />
@@ -238,8 +239,8 @@ function Corona({ uid, box, r, temp }: { uid: string; box: number; r: number; te
         <Svg width={box} height={box}>
           <Path
             d={flarePath(c, r)}
-            stroke="#FFB04A"
-            strokeOpacity={0.9}
+            stroke="#FFE296"
+            strokeOpacity={0.95}
             strokeWidth={Math.max(1, r * 0.07)}
             fill="none"
             strokeLinecap="round"
@@ -500,9 +501,9 @@ function PlanetBody({
             <Svg width={box} height={box}>
               <Defs>
                 <RadialGradient id={`halo${uid}`} cx="50%" cy="50%" rx="50%" ry="50%">
-                  <Stop offset={0.5} stopColor="#FFB45C" stopOpacity={0.6} />
-                  <Stop offset={0.75} stopColor="#FF7A3A" stopOpacity={0.18} />
-                  <Stop offset={1} stopColor="#FF5A2A" stopOpacity={0} />
+                  <Stop offset={0.4} stopColor="#FFEFC4" stopOpacity={0.8} />
+                  <Stop offset={0.65} stopColor="#FFD890" stopOpacity={0.22} />
+                  <Stop offset={1} stopColor="#FFD890" stopOpacity={0} />
                 </RadialGradient>
               </Defs>
               <Circle cx={c} cy={c} r={box / 2} fill={`url(#halo${uid})`} />
@@ -621,8 +622,8 @@ function PlanetBody({
             <Svg width={box} height={box}>
               <Defs>
                 <RadialGradient id={`lens${uid}`} cx="50%" cy="50%" rx="50%" ry="50%">
-                  <Stop offset="0" stopColor="#FFFFFF" stopOpacity={0.85} />
-                  <Stop offset="0.4" stopColor="#FFE0A0" stopOpacity={0.35} />
+                  <Stop offset="0" stopColor="#FFFFFF" stopOpacity={1} />
+                  <Stop offset="0.4" stopColor="#FFF4DC" stopOpacity={0.5} />
                   <Stop offset="1" stopColor="#FFB060" stopOpacity={0} />
                 </RadialGradient>
               </Defs>

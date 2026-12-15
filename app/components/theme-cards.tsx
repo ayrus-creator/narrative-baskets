@@ -16,6 +16,8 @@ import { costPct } from '@/lib/format'
 const LITE = isLowEnd()
 /** The card's system: the planet is the hero (about 42% of the card width). */
 export const CARD_ORBIT_H = 200
+/** Coins on list cards are drawn bigger so their metal and logos read. */
+export const CARD_COIN_SCALE = 1.4
 export const FORMING_ORBIT_H = 170
 
 /**
@@ -41,6 +43,7 @@ export const ThemeCard = memo(function ThemeCard({ n, rowKey }: { n: Narrative; 
         height={CARD_ORBIT_H}
         max={LITE ? 5 : 6}
         turnMs={40_000}
+        coinScale={CARD_COIN_SCALE}
         paused={!active}
         detail={!LITE}
       />
@@ -85,6 +88,7 @@ export const WatchCard = memo(function WatchCard({ n, rowKey }: { n: Narrative; 
           height={FORMING_ORBIT_H}
           max={2}
           turnMs={40_000}
+          coinScale={CARD_COIN_SCALE}
           paused={!active}
           detail={!LITE}
         />
