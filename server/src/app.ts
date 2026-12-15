@@ -331,6 +331,25 @@ export function createApp(deps: Deps, snapshots: SnapshotService, opts: AppOptio
     return c.json(r, 200, { "cache-control": maxAge ? `public, max-age=${maxAge}` : "no-store" });
   });
 
+  /**
+   * Latest headlines about a theme's coins (snapshot basket), newest first, and the week's story count.
+   * { available: false } when news is off or the API key has no /news access: the app hides the section.
+   */
+  const newsLimit = new IpRateLimit(config.publicLimits.chartsPerMinute);
+  app.get("/news/:categoryId", async (c) => {
+    const id = c.req.param("categoryId");
+    const off = { categoryId: id, weekCount: 0, items: [], available: false };
+    if (!deps.news) return c.json(off, 200, { "cache-control": "no-store" });
+    const s = snapshots.current;
+    if (!s) return c.json(warmingUp, 503, { "Retry-After": "60" });
+    const basket = s.baskets[id];
+    if (!basket) return c.json({ error: `${id} is not a theme in the current snapshot` }, 404);
+    const busy = limited(newsLimit, (n) => c.req.header(n));
+    if (busy) return c.json(busy, 429);
+    const r = await deps.news.theme(id, basket.tokens.map((t) => t.coinId));
+    return c.json(r, 200, { "cache-control": r.available ? "public, max-age=900" : "no-store" });
+  });
+
   /** One coin: price, changes, market value, volume, and the basket safety gates run on it. */
   app.get("/coin/:id", async (c) => {
     if (!deps.coins) return c.json({ error: "coin checks are off on this server" }, 501);

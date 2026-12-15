@@ -21,6 +21,7 @@ import { BasketVsSolCard } from '@/components/charts'
 import { ChromeCoin } from '@/components/chrome-coin'
 import { OrbitSystem } from '@/components/orbit'
 import { STAYING_NOTE, StayingChip } from '@/components/theme-cards'
+import { InTheNews, NewsChip, useThemeNews } from '@/components/theme-news'
 import { fonts } from '@/components/theme'
 import { Stagger } from '@/components/motion'
 import { DemoBanner } from '@/components/demo'
@@ -52,6 +53,8 @@ export default function BasketScreen() {
   const picked = moon != null ? q.data?.tokens[moon] : undefined
   // Heat since the last visit: the body morphs once from it.
   const morphFrom = useMorphFrom(id, q.data?.heat.temperature)
+  // Headlines about its coins (hidden entirely when the server has no news access).
+  const news = useThemeNews(id, q.isSuccess)
 
   return (
     <>
@@ -90,6 +93,8 @@ export default function BasketScreen() {
               ) : (
                 <View style={{ height: THEME_ORBIT_H }} />
               )}
+              {/* Sits on the lower edge of the star's system. */}
+              <NewsChip news={news.data} style={{ marginTop: -30 }} />
               {picked ? (
                 <MoonReason t={picked} onClose={() => setMoon(null)} />
               ) : (
@@ -153,6 +158,8 @@ export default function BasketScreen() {
             ) : null}
 
             {q.data.status === 'ok' && settled ? <BasketVsSolCard categoryId={id} /> : null}
+
+            <InTheNews news={news.data} />
 
             <SectionTitle>Moons ({q.data.tokens.length})</SectionTitle>
             {q.data.tokens.length ? <Muted>Tap a moon for its price chart.</Muted> : null}

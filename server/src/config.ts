@@ -117,6 +117,8 @@ export const config = {
     transaction: 30 * 86_400,
     /** GET /search results, and the single-coin check (GET /coin/:id). */
     search: 600,
+    /** GET /news per coin: headlines change through the day, not by the minute. */
+    news: 1_800,
     coinLookup: 300,
     /** OHLCV candles: the 1-day chart moves fast, 7- and 30-day charts slowly. */
     chart1d: 300,

@@ -316,6 +316,25 @@ export interface DemoCheck {
   themes: Record<string, ThemeStatus>
 }
 
+/** GET /news/:categoryId: headlines about a theme's coins (supporting buzz; not part of heat). */
+export interface NewsItem {
+  title: string
+  url: string
+  source: string
+  postedAt: string
+  image: string | null
+  coinIds: string[]
+}
+
+export interface ThemeNews {
+  categoryId: string
+  /** Distinct stories about the theme's coins in the last 7 days. */
+  weekCount: number
+  items: NewsItem[]
+  /** False when the server has no news access: hide everything news-related. */
+  available: boolean
+}
+
 export interface CashOutLeg {
   symbol: string
   name: string
@@ -538,6 +557,8 @@ export const api = {
     request<SignInVerified>('/siws/verify', { method: 'POST', body: JSON.stringify(body) }, fetcher),
   /** Units of USD / INR / EUR per 1 USD (CoinGecko /exchange_rates). */
   fx: (fetcher?: typeof fetch) => request<{ base: 'usd'; rates: Record<string, number> }>('/fx', undefined, fetcher),
+  news: (categoryId: string, fetcher?: typeof fetch) =>
+    request<ThemeNews>(`/news/${encodeURIComponent(categoryId)}`, undefined, fetcher),
   /** A coin's own colour from its CoinGecko logo ("#rrggbb"), or null. */
   coinColor: (image: string, fetcher?: typeof fetch) =>
     request<{ color: string | null }>(`/coin-color?image=${encodeURIComponent(image)}`, undefined, fetcher),

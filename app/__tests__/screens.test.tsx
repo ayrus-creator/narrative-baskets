@@ -3,6 +3,7 @@ import { getCompiledTransactionMessageDecoder, getTransactionDecoder } from '@so
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react-native'
 import type { ReactNode } from 'react'
+import { Linking } from 'react-native'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // --- mocks: router, wallet ---
@@ -303,6 +304,69 @@ describe('Basket factsheet', () => {
     const r = await render(withQuery(<RejectedScreen />))
     await waitFor(() => expect(r.getByText(/^MELANIA/)).toBeTruthy())
     expect(r.getByText('• Top 10 holders own 80% (50% or more).')).toBeTruthy()
+  })
+})
+
+describe('Theme news', () => {
+  const basket = () => ({
+    updatedAt: now,
+    category: { id: 'meme-token', name: 'Meme' },
+    status: 'ok',
+    basketUsd: 100,
+    heat: { label: 'HOT', score: 0.8, temperature: 80 },
+    tokens: [],
+    rejected: [],
+  })
+  const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString()
+
+  it('lists the latest headlines (title, source, time ago) that open the original, and a story chip on the star', async () => {
+    const open = vi.spyOn(Linking, 'openURL').mockResolvedValue(true)
+    stubFetch({
+      '/baskets/meme-token': basket,
+      '/news/meme-token': () => ({
+        categoryId: 'meme-token',
+        weekCount: 12,
+        available: true,
+        items: [
+          {
+            title: 'WIF rallies',
+            url: 'https://news.example/wif',
+            source: 'AMBCrypto',
+            postedAt: hoursAgo(3),
+            image: null,
+            coinIds: ['dogwifcoin'],
+          },
+          {
+            title: 'BONK burns',
+            url: 'https://news.example/bonk',
+            source: 'TechFlow',
+            postedAt: hoursAgo(50),
+            image: null,
+            coinIds: ['bonk'],
+          },
+        ],
+      }),
+    })
+    const s = await render(withQuery(<BasketScreen />))
+    await waitFor(() => expect(s.getByText('In the news')).toBeTruthy())
+    expect(s.getByText('12 stories this week')).toBeTruthy()
+    expect(s.getByText('WIF rallies')).toBeTruthy()
+    expect(s.getByText('AMBCrypto · 3 h ago ›')).toBeTruthy()
+    expect(s.getByText('TechFlow · 2 d ago ›')).toBeTruthy()
+    await fireEvent.press(s.getByText('BONK burns'))
+    expect(open).toHaveBeenCalledWith('https://news.example/bonk')
+  })
+
+  it('hides the section and the chip entirely when the server has no news access', async () => {
+    stubFetch({
+      '/baskets/meme-token': basket,
+      '/news/meme-token': () => ({ categoryId: 'meme-token', weekCount: 0, items: [], available: false }),
+    })
+    const s = await render(withQuery(<BasketScreen />))
+    await waitFor(() => expect(s.getByText('Launch into orbit')).toBeTruthy())
+    await act(async () => {})
+    expect(s.queryByText('In the news')).toBeNull()
+    expect(s.queryByTestId('news-chip')).toBeNull()
   })
 })
 

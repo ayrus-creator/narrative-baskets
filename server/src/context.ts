@@ -12,6 +12,7 @@ import { CoinColorService } from "./engine/coinColor.js";
 import { DemoService, parseSecretKey } from "./demo/devnet.js";
 import type { SwapDeps } from "./swap/build.js";
 import { IdentityService, mainnetLookup } from "./identity/seeker.js";
+import { NewsService } from "./engine/news.js";
 import { TtlCache } from "./lib/cache.js";
 import { getCoinGeckoApiKey } from "./lib/env.js";
 
@@ -35,6 +36,8 @@ export interface Deps {
   prices?: PriceChartService;
   /** A coin's own colour from its logo, to tint its chrome coin (GET /coin-color). */
   colors?: CoinColorService;
+  /** Headlines about a theme's coins (GET /news/:categoryId). Supporting buzz; never part of heat. */
+  news?: NewsService;
 }
 
 /** Real clients sharing one disk-backed cache in server/.cache. */
@@ -55,6 +58,7 @@ export function liveDeps(): Deps & { cg: CoinGeckoClient; rpc: SolanaRpcClient; 
     coins: new CoinService(cg, cg, jup, rpc),
     prices: new PriceChartService(cg),
     colors: new CoinColorService(cache),
+    news: new NewsService(cg),
   };
 }
 

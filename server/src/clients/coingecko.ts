@@ -1,3 +1,4 @@
+import type { CgNewsItem } from "../engine/news.js";
 import { config } from "../config.js";
 import { TtlCache } from "../lib/cache.js";
 import { fetchJson } from "../lib/http.js";
@@ -42,6 +43,11 @@ export class CoinGeckoClient implements MarketDataSource, PriceSource, ChartSour
         maxRetries: config.coingecko.maxRetries,
       });
     });
+  }
+
+  /** The latest news (not guides) mentioning a coin (GET /news, paid plans). */
+  coinNews(coinId: string) {
+    return this.get<CgNewsItem[]>("/news", { coin_id: coinId, type: "news", per_page: 20 }, config.cacheTtlSec.news);
   }
 
   async solPriceUsd(): Promise<number> {
