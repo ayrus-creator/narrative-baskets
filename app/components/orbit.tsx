@@ -1,14 +1,14 @@
 import { Canvas, Picture, Skia } from '@shopify/react-native-skia'
 import { useMemo, useState } from 'react'
 import { LayoutChangeEvent, Pressable, StyleProp, StyleSheet, View, ViewStyle, useWindowDimensions } from 'react-native'
-import Animated, { useAnimatedStyle, useDerivedValue, type SharedValue } from 'react-native-reanimated'
+import Animated, { useAnimatedStyle, useDerivedValue, useSharedValue, type SharedValue } from 'react-native-reanimated'
 import { CoinArt, coinSizeOf, thickOf } from '@/components/chrome-coin'
 import { Planet, PlanetSymbol, bodyKind, heatTurnMs } from '@/components/planet'
 import type { HeatLabel } from '@/lib/api'
 import { knownLogo } from '@/lib/known-coins'
 import { bodyScale, temperatureOf, useTemperature } from '@/lib/heat-body'
 import { useMotion } from '@/lib/motion'
-import { orbitDepth, orbitPoint, orbitPose, orbitZ, useOrbitClock } from '@/lib/orbit'
+import { ORBIT_REST, orbitDepth, orbitPoint, orbitPose, orbitZ, useOrbitClock } from '@/lib/orbit'
 import { useCoinArts } from '@/lib/skia/coin-art'
 import { drawBody, drawCoin, makePaints } from '@/lib/skia/draw'
 
@@ -341,6 +341,64 @@ export function OrbitSystem({
             />
           ))
         : null}
+    </View>
+  )
+}
+
+/**
+ * A still system drawn with plain views (no Skia): for image captures (the share card), which can't read a GPU
+ * canvas. The body and the coins rest at a fixed pose.
+ */
+export function StillSystem({
+  id,
+  name,
+  moons,
+  height = 130,
+  max = 6,
+  heat,
+  temperature,
+}: {
+  id: string
+  name: string
+  moons: MoonCoin[]
+  height?: number
+  max?: number
+  heat?: HeatLabel
+  temperature?: number | null
+}) {
+  const first = useFirstWidth()
+  const [measured, setWidth] = useState(0)
+  const width = measured || first
+  const still = useSharedValue(ORBIT_REST)
+  const shown = moons.slice(0, max)
+  const frame = frameFor(width, height, shown.length)
+  const ph = phases(shown.length)
+  return (
+    <View
+      style={{ height }}
+      onLayout={(e) => setWidth(Math.round(e.nativeEvent.layout.width))}
+      accessibilityLabel={`${name}: ${shown.length} moons, ${shown.map((m) => m.symbol).join(', ')}`}
+    >
+      <PlanetAt frame={frame} id={id} name={name} heat={heat} temperature={temperature} t={still} detail={false} />
+      {shown.map((m, i) => {
+        const a = ORBIT_REST + ph[i]!
+        const pt = orbitPoint(a, frame.rx, frame.ry, frame.tilt)
+        const p = orbitPose(a)
+        const size = frame.size * p.scale
+        return (
+          <View
+            key={`${m.symbol}${i}`}
+            style={{
+              position: 'absolute',
+              left: frame.cx + pt.x - size / 2,
+              top: frame.cy + pt.y - size / 2,
+              zIndex: orbitZ(a),
+            }}
+          >
+            <CoinArt symbol={m.symbol} image={m.image ?? knownLogo(m.symbol)} size={size} shine={false} />
+          </View>
+        )
+      })}
     </View>
   )
 }

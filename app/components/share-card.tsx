@@ -4,7 +4,7 @@ import { ComponentRef, useRef, useState } from 'react'
 import { LinearGradient } from 'expo-linear-gradient'
 import { Alert, Share, StyleSheet, Text, View } from 'react-native'
 import { captureRef } from 'react-native-view-shot'
-import { OrbitSystem } from '@/components/orbit'
+import { StillSystem } from '@/components/orbit'
 import { fonts, palette } from '@/components/theme'
 import { Button, Glow } from '@/components/ui'
 import { api, Basket } from '@/lib/api'
@@ -48,14 +48,8 @@ export function ShareCardView({ d }: { d: ShareCardData }) {
         NARRATIVE BASKETS
       </Text>
       <View style={{ gap: 14 }}>
-        <OrbitSystem
-          id={d.themeName}
-          name={d.themeName}
-          moons={d.coins.map((symbol) => ({ symbol }))}
-          height={130}
-          max={6}
-          turnMs={40_000}
-        />
+        {/* Plain views, not Skia: the card is captured as an image. */}
+        <StillSystem id={d.themeName} name={d.themeName} moons={d.coins.map((symbol) => ({ symbol }))} height={130} />
         <Text
           style={{ color: palette.text, fontFamily: fonts.display, fontSize: 28, lineHeight: 33, letterSpacing: -0.6 }}
         >
