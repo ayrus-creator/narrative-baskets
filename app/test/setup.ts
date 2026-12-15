@@ -76,17 +76,6 @@ vi.mock('expo-image', async () => {
   )
   return { Image }
 })
-vi.mock('@rive-app/react-native', () => {
-  const names = new Proxy({}, { get: (_t, k) => k })
-  return {
-    RiveView: () => null,
-    NitroRiveView: () => null,
-    useRive: () => ({ riveViewRef: null, setHybridRef: () => undefined }),
-    useRiveFile: () => ({ riveFile: null, isLoading: false, error: null }),
-    Fit: names,
-    Alignment: names,
-  }
-})
 vi.mock('expo-blur', () => ({ BlurView: (p: { children?: unknown }) => p.children ?? null }))
 vi.mock('expo-linear-gradient', () => ({ LinearGradient: (p: { children?: unknown }) => p.children ?? null }))
 vi.mock('expo-haptics', () => ({

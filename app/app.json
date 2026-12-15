@@ -45,7 +45,6 @@
           }
         }
       ],
-      "expo-web-browser",
       "expo-secure-store",
       [
         "react-native-android-widget",
