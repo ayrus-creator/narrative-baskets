@@ -17,8 +17,10 @@ import { fonts } from '@/components/theme'
 import { type CoinTint, useCoinTint } from '@/lib/coin-colors'
 import { knownLogo } from '@/lib/known-coins'
 import { useMotion } from '@/lib/motion'
+import { isLowEnd } from '@/lib/device'
 import { useIsScrolling } from '@/lib/scroll-activity'
 
+const LOW_END = isLowEnd()
 /**
  * Every coin in the app is one drawn 2.5D metal disc (no bitmap art, no blend modes): a face in the coin's own
  * tint with a raised rim and the logo, a back disc and an edge band between them whose width follows the turn
@@ -335,7 +337,8 @@ export function ChromeCoin({
   style?: StyleProp<ViewStyle>
 }) {
   const motion = useMotion()
-  const scrolling = useIsScrolling()
+  // Low-end phones still hold small coins still while a list scrolls; others keep them turning.
+  const scrolling = useIsScrolling() && LOW_END
   const turning = spin && motion && finish === 'chrome'
   const t = useSharedValue(REST_ANGLE)
   useEffect(() => {

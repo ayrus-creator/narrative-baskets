@@ -5,6 +5,7 @@ import { ThemeCard, WatchCard } from '@/components/theme-cards'
 import { View } from 'react-native'
 import { Card, Muted, SectionTitle } from '@/components/ui'
 import type { Narrative } from '@/lib/api'
+import { isLowEnd } from '@/lib/device'
 
 /**
  * Rows of a themes list (Home, Explore) for a FlashList (recycled rows, JS only): section titles, notes and theme
@@ -65,21 +66,21 @@ export function entranceTracker() {
   }
 }
 
-/** How many cards may animate at once in a list. */
-export const MAX_ANIMATED_CARDS = 2
+/** How many cards may animate at once in a list (every card on screen; fewer on a low-end phone). */
+export const MAX_ANIMATED_CARDS = isLowEnd() ? 2 : 3
 
 /**
- * Which cards of a list may animate: the first MAX_ANIMATED_CARDS cards fully on screen (FlashList viewability).
- * Every other card is a still frame. Cards subscribe to their own key, so only cards that change re-render.
- * Scrolling itself pauses every clock (lib/scroll-activity), so cards also hold still while the list moves.
+ * Which cards of a list may animate: the first MAX_ANIMATED_CARDS cards on screen (FlashList viewability), and
+ * they keep animating while the list scrolls. Cards scrolled off screen pause (a still frame). Cards subscribe to
+ * their own key, so only cards that change re-render.
  */
 export class RowVisibility {
   /** `onSeen`: each theme row that comes into view (the theme screen's data is prefetched). */
   constructor(private readonly onSeen?: (n: Narrative) => void) {}
   private active = new Set<string>()
   private listeners = new Set<() => void>()
-  // Reported only once a card has sat still on screen 600 ms: nothing re-renders while the list moves.
-  readonly viewabilityConfig = { itemVisiblePercentThreshold: 95, minimumViewTime: 600 }
+  // A card starts as soon as a third of it is on screen and stops once it's mostly gone: nothing freezes mid-scroll.
+  readonly viewabilityConfig = { itemVisiblePercentThreshold: 35, minimumViewTime: 0 }
   readonly onViewableItemsChanged = ({ viewableItems }: { viewableItems: ViewToken<ThemeRow | undefined>[] }) => {
     const cards = viewableItems.filter((v) => v.isViewable && (v.item?.type === 'theme' || v.item?.type === 'watch'))
     for (const v of cards) if (v.item?.type === 'theme') this.onSeen?.(v.item.n)

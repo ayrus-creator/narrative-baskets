@@ -9,7 +9,6 @@ import {
 } from 'react-native-reanimated'
 import { useMotion } from '@/lib/motion'
 import { useAppActive, useRingsHeld, useScreenFocused } from '@/lib/ring-pause'
-import { useIsScrolling } from '@/lib/scroll-activity'
 
 /**
  * The one orbital motion of the app: the background coin ring and every planet's moons move with these. A body at
@@ -80,8 +79,9 @@ export const ORBIT_REST = Math.PI / 2
 
 /**
  * The orbit clock: an angle turning once per `turnMs`, on the UI thread. It stops while the screen isn't focused,
- * the app is in the background, a list is scrolling (lib/scroll-activity), `paused` is set, or reduce motion is
- * on; background systems (`yieldToShows`) also stop while a big animation holds the rings.
+ * the app is in the background, `paused` is set, or reduce motion is on; background systems (`yieldToShows`) also
+ * stop while a big animation holds the rings. It keeps turning while a list scrolls (Skia draws it on the UI
+ * thread); lists pause their offscreen cards instead (components/theme-list.tsx).
  */
 export function useOrbitClock({
   turnMs,
@@ -102,8 +102,7 @@ export function useOrbitClock({
   const focused = useScreenFocused()
   const active = useAppActive()
   const held = useRingsHeld()
-  const scrolling = useIsScrolling()
-  const running = motion && focused && active && !scrolling && !paused && !(yieldToShows && held)
+  const running = motion && focused && active && !paused && !(yieldToShows && held)
   const t = useSharedValue(ORBIT_REST)
   useEffect(() => {
     if (!running) return

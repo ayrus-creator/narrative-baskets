@@ -40,7 +40,7 @@ export const TWINKLERS = 10
 export const SKY_TURN_MS = 60_000
 const TWINKLE = [5, 7, 9, 11, 6, 8, 10, 12, 5, 7]
 /** The background ring turns slower than a foreground one. */
-const RING_BG_TURN_MS = 48_000
+const RING_BG_TURN_MS = 32_000
 
 export interface Star {
   x: number

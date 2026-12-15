@@ -37,7 +37,7 @@ const tick = () => void Haptics.selectionAsync().catch(() => undefined)
 const thud = () => void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined)
 
 /** How long one orbit takes in the shows (faster than the cards, slower than a spin). */
-const SHOW_TURN_MS = 16_000
+const SHOW_TURN_MS = 10_667
 const CAPTURE_GAP_MS = 380
 
 /** "4 moons" / "1 moon". */

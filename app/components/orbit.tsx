@@ -50,7 +50,7 @@ export const planetSize = (f: OrbitFrame) => f.planet ?? Math.min(f.ry * 2.6, f.
 /** Clock turns per loop (see useOrbitClock's `turns`): coin spins are whole multiples of 1/LANE_TURNS. */
 export const LANE_TURNS = 8
 /** Orbits run this much faster than the base `turnMs` of each system (hotter faster still). */
-export const ORBIT_SPEEDUP = 1.8
+export const ORBIT_SPEEDUP = 2.7
 
 /** Coin `i`'s own turn: a slow spin on its axis, at a slightly different rate per coin (per orbit-clock turn). */
 const SPINS = [2, 2.25, 1.75, 2.5, 2.125, 1.875, 2.375, 1.625, 2.25, 2]

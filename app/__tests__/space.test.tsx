@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render } from '@testing-library/react-native'
+import { cleanup, fireEvent, render, renderHook } from '@testing-library/react-native'
 import { useSharedValue } from 'react-native-reanimated'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -7,7 +7,9 @@ vi.mock('expo-router', () => ({ router: { push: vi.fn() } }))
 import { LANE_TURNS, ORBIT_SPEEDUP, OrbitSystem, coinSpin, frameFor, phases, planetSize } from '@/components/orbit'
 import { coinSizeOf, thickOf } from '@/components/chrome-coin'
 import { ThemeCard, WatchCard } from '@/components/theme-cards'
-import { RowVisibility } from '@/components/theme-list'
+import { MAX_ANIMATED_CARDS, RowVisibility } from '@/components/theme-list'
+import { ORBIT_REST, useOrbitClock } from '@/lib/orbit'
+import { scrollSource } from '@/lib/scroll-activity'
 import { COOLING_SLOWDOWN, Planet, bodyKind, heatTurnMs } from '@/components/planet'
 import {
   bodyLayers,
@@ -204,7 +206,8 @@ describe('coins orbiting their planet', () => {
     expect(f.rx).toBeLessThan(planetSize(f) * 1.0)
     expect(f.rx).toBeGreaterThan(planetSize(f) * 0.5)
     expect(phases(4)).toEqual([0, Math.PI / 2, Math.PI, (3 * Math.PI) / 2])
-    expect(ORBIT_SPEEDUP).toBe(1.8)
+    // 1.5x the earlier 1.8.
+    expect(ORBIT_SPEEDUP).toBe(2.7)
   })
 
   it('each coin turns on its own axis at a slightly different rate, seamless over one loop', () => {
@@ -223,7 +226,8 @@ describe('coins orbiting their planet', () => {
     expect(thickOf(big!)).toBeGreaterThan(thickOf(small!))
   })
 
-  it('in a list only the first 2 cards fully on screen animate; everything else is a still frame', () => {
+  it('in a list the first 3 cards on screen animate (also while it scrolls); offscreen ones are a still frame', () => {
+    expect(MAX_ANIMATED_CARDS).toBe(3)
     const seen: string[] = []
     const v = new RowVisibility((n) => seen.push(n.id))
     expect(v.isActive('t-a')).toBe(false)
@@ -234,15 +238,32 @@ describe('coins orbiting their planet', () => {
       isViewable: true,
       item: { type, key: `t-${id}`, n: { id } },
     })
-    v.onViewableItemsChanged({ viewableItems: [row('a'), row('b'), row('c'), row('s', 'section')] as never })
-    expect(['t-a', 't-b', 't-c'].map(v.isActive)).toEqual([true, true, false])
+    // A card counts as soon as a third of it shows, with no settle delay: nothing waits for the scroll to stop.
+    expect(v.viewabilityConfig).toEqual({ itemVisiblePercentThreshold: 35, minimumViewTime: 0 })
+    v.onViewableItemsChanged({
+      viewableItems: [row('a'), row('b'), row('c'), row('d'), row('s', 'section')] as never,
+    })
+    expect(['t-a', 't-b', 't-c', 't-d'].map(v.isActive)).toEqual([true, true, true, false])
     expect(calls).toBe(1)
     // Theme screens of cards in view are prefetched.
-    expect(seen).toEqual(['a', 'b', 'c'])
+    expect(seen).toEqual(['a', 'b', 'c', 'd'])
     // The same set again: no re-render.
-    v.onViewableItemsChanged({ viewableItems: [row('a'), row('b')] as never })
+    v.onViewableItemsChanged({ viewableItems: [row('a'), row('b'), row('c')] as never })
     expect(calls).toBe(1)
+    // Scrolled on: the card that left pauses, the one that arrived starts.
+    v.onViewableItemsChanged({ viewableItems: [row('b'), row('c'), row('d')] as never })
+    expect(['t-a', 't-d'].map(v.isActive)).toEqual([false, true])
     off()
+  })
+
+  it('the orbit clock keeps turning while a list scrolls (it used to freeze)', async () => {
+    setMotionOverride(true)
+    const scroll = scrollSource()
+    scroll.onScrollBeginDrag()
+    const { result } = await renderHook(() => useOrbitClock({ turnMs: 1000 }))
+    // The test animation driver jumps straight to the target: the clock left its resting angle.
+    expect(result.current.get()).not.toBe(ORBIT_REST)
+    scroll.dispose()
   })
 
   it('a Small orbit is labelled; a Forming planet says it is forming', async () => {

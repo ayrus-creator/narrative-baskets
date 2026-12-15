@@ -11,7 +11,7 @@ import { useOrbitClock } from '@/lib/orbit'
 export { RING_COINS, type RingCoin }
 
 /** One turn of the wheel. */
-export const RING_TURN_MS = 30_000
+export const RING_TURN_MS = 20_000
 /** Never more coins than this (each coin is two animated views); low-end phones get RING_COINS_LITE. */
 export const RING_MAX = 10
 export const RING_COINS_LITE = 7
