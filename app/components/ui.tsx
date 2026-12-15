@@ -208,17 +208,20 @@ export function Card({
               backgroundColor: accent,
             }}
           />
-          <View
-            pointerEvents="none"
-            style={{
-              position: 'absolute',
-              left: 0,
-              top: 14,
-              bottom: 14,
-              width: 3,
-              boxShadow: `0 0 14px 2px ${accent}`,
-            }}
-          />
+          {/* The strip's glow: a shadow, so iOS only; scrolling rows on Android carry no shadow. */}
+          {Platform.OS === 'ios' ? (
+            <View
+              pointerEvents="none"
+              style={{
+                position: 'absolute',
+                left: 0,
+                top: 14,
+                bottom: 14,
+                width: 3,
+                boxShadow: `0 0 14px 2px ${accent}`,
+              }}
+            />
+          ) : null}
         </>
       ) : null}
       {children}
@@ -241,8 +244,12 @@ export function Card({
 }
 
 /** Small uppercase label with wide tracking. */
-export function Label({ children, color }: PropsWithChildren<{ color?: string }>) {
-  return <Text style={[styles.label, color ? { color } : null]}>{children}</Text>
+export function Label({ children, color, testID }: PropsWithChildren<{ color?: string; testID?: string }>) {
+  return (
+    <Text testID={testID} style={[styles.label, color ? { color } : null]}>
+      {children}
+    </Text>
+  )
 }
 
 export function SectionTitle({ children, right }: PropsWithChildren<{ right?: ReactNode }>) {
@@ -381,8 +388,12 @@ export function Segmented<T extends string>({
   )
 }
 
-export function Muted({ children }: PropsWithChildren) {
-  return <Text style={styles.muted}>{children}</Text>
+export function Muted({ children, testID }: PropsWithChildren<{ testID?: string }>) {
+  return (
+    <Text testID={testID} style={styles.muted}>
+      {children}
+    </Text>
+  )
 }
 
 export function Bullets({ items, color }: { items: string[]; color?: string }) {

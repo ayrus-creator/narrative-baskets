@@ -35,7 +35,10 @@ export interface Narrative {
   riskometer?: { level: RiskLevel; basketVolatility: number } | null
   basketExitCost?: number | null
   duplicate_of?: string
+  /** A buyable 3-coin orbit ("Small orbit"): the same checks and caps, at most 40% per coin. */
+  small?: boolean
   reason?: string
+  /** Forming planets (the API's watchlist, 1–2 safe coins): their safe coins, and how many an orbit needs. */
   passingTokens?: string[]
   needed?: number
 }
@@ -315,6 +318,7 @@ export interface WatchCoin {
   coinId: string
   symbol: string
   name: string
+  mint?: string
   passed: boolean
   plain: string[]
   failures: CoinFailure[]
@@ -328,7 +332,7 @@ export interface WatchlistDetail {
   vsSolana7d: number
   needed: number
   passing: number
-  /** "Not buyable yet: needs 4 safe coins, has 3" */
+  /** "Forming: 2 safe coins so far; an orbit needs 3. Not open for launch yet." */
   banner: string
   passed: WatchCoin[]
   failedGroups: { check: string; title: string; coins: WatchCoin[] }[]
@@ -510,6 +514,9 @@ export const api = {
     request<SignInVerified>('/siws/verify', { method: 'POST', body: JSON.stringify(body) }, fetcher),
   /** Units of USD / INR / EUR per 1 USD (CoinGecko /exchange_rates). */
   fx: (fetcher?: typeof fetch) => request<{ base: 'usd'; rates: Record<string, number> }>('/fx', undefined, fetcher),
+  /** A coin's own colour from its CoinGecko logo ("#rrggbb"), or null. */
+  coinColor: (image: string, fetcher?: typeof fetch) =>
+    request<{ color: string | null }>(`/coin-color?image=${encodeURIComponent(image)}`, undefined, fetcher),
   priceChart: (id: string, range: PriceRange, kind: PriceKind, fetcher?: typeof fetch) =>
     request<PriceChart>(`/chart/price/${encodeURIComponent(id)}?range=${range}&kind=${kind}`, undefined, fetcher),
   basketChart: (categoryId: string, tf: BasketTf, fetcher?: typeof fetch) =>

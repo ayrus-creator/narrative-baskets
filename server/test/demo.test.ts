@@ -477,7 +477,7 @@ describe("guardian and watchlist routes", () => {
     const r = (await (await app.request("/watchlist/cats")).json()) as {
       banner: string; trend: string; passed: { symbol: string }[]; failedGroups: { check: string; title: string; coins: { symbol: string }[] }[];
     };
-    expect(r.banner).toBe("Not buyable yet: needs 4 safe coins, has 3");
+    expect(r.banner).toBe("Forming: 3 safe coins so far; an orbit needs 4. Not open for launch yet.");
     expect(r.passed.map((c) => c.symbol)).toEqual(["A", "B", "C"]);
     expect(r.failedGroups.map((g) => [g.check, g.coins.length])).toEqual([["liquidity", 2], ["holders", 1]]);
     expect(r.failedGroups[0]!.title).toBe("2 coins have trading pools that are too small.");

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Stack, useLocalSearchParams } from 'expo-router'
+import { router, Stack, useLocalSearchParams } from 'expo-router'
 import { RefreshControl, ScrollView, Text, View } from 'react-native'
 import { ErrorBox } from '@/components/error-box'
 import { ChromeCoin, LockBadge } from '@/components/chrome-coin'
@@ -12,7 +12,10 @@ import { useScrollPause } from '@/lib/scroll-activity'
 
 const LABEL: Record<string, HeatLabel> = { Rising: 'HOT', Steady: 'WARM', Fading: 'COOLING' }
 
-/** A watchlist theme: every coin, the ones that pass with their checks, the rest grouped by why they fail. */
+/**
+ * A Forming planet (1–2 safe coins; an orbit needs 3): viewable, not buyable. Every coin, the safe ones with their
+ * checks, the rest grouped by why they fail; any coin opens its price chart.
+ */
 export default function WatchlistScreen() {
   const scrollPause = useScrollPause()
   const { id, name } = useLocalSearchParams<{ id: string; name?: string }>()
@@ -20,7 +23,7 @@ export default function WatchlistScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ title: q.data?.name ?? name ?? 'Watchlist planet' }} />
+      <Stack.Screen options={{ title: q.data?.name ?? name ?? 'Forming planet' }} />
       <ScrollView
         {...scrollPause}
         style={styles.screen}
@@ -38,11 +41,13 @@ export default function WatchlistScreen() {
               <Text style={styles.h2}>{q.data.name}</Text>
               <Trend heat={{ label: LABEL[q.data.trend] ?? 'WARM', score: 0, relativeStrength: q.data.vsSolana7d }} />
               <Muted>
-                A basket needs {q.data.needed} coins that pass every safety check. Updated {timeAgo(q.data.updatedAt)}.
+                An orbit needs {q.data.needed} coins that pass every safety check; this planet is still forming. Updated{' '}
+                {timeAgo(q.data.updatedAt)}.
               </Muted>
             </Card>
 
             <SectionTitle>Safe coins ({q.data.passed.length})</SectionTitle>
+            <Muted>Tap any coin for its price chart.</Muted>
             {q.data.passed.map((c) => (
               <CoinCard key={c.coinId} c={c} ok />
             ))}
@@ -64,7 +69,14 @@ export default function WatchlistScreen() {
 
 function CoinCard({ c, ok }: { c: WatchCoin; ok?: boolean }) {
   return (
-    <Card>
+    <Card
+      onPress={() =>
+        router.push({
+          pathname: '/coin/[id]',
+          params: { id: c.coinId, symbol: c.symbol, name: c.name, ...(c.mint ? { mint: c.mint } : {}) },
+        })
+      }
+    >
       <View style={[styles.row, { flexWrap: 'nowrap' }]}>
         <View>
           <ChromeCoin symbol={c.symbol} size={40} finish={ok ? 'chrome' : 'dark'} />

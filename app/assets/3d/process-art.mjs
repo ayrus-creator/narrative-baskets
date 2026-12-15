@@ -4,6 +4,7 @@
 //   npm i --prefix /tmp/sharp sharp
 //   NODE_PATH=/tmp/sharp/node_modules node process-art.mjs coin.png coin coin 128 square
 //   NODE_PATH=/tmp/sharp/node_modules node process-art.mjs basket.png basket basket 240
+import { Buffer } from 'node:buffer'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 const sharp = createRequire(import.meta.url)('sharp')

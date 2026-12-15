@@ -5,6 +5,7 @@ import type { Deps } from "./context.js";
 import { AuthorityInspector } from "./engine/authority.js";
 import { type BasketResult, buildBasket } from "./engine/basket.js";
 import { type NarrativeList, type NarrativeSummary, type WatchCoin, listNarratives, markDuplicates, onWatchlist, shortReason } from "./engine/narratives.js";
+import { isSmallOrbit } from "./engine/weights.js";
 
 export interface Snapshot {
   /** When the baskets (prices, gates, exit quotes) were last rebuilt. */
@@ -17,6 +18,25 @@ export interface Snapshot {
   baskets: Record<string, BasketResult>;
   /** API calls made by the refresh that produced this snapshot (cache misses). */
   refreshCost: { coingecko: number; solanaRpc: number; durationMs: number };
+  /**
+   * The last full category scan, kept with the snapshot so a restart (the free host sleeps) reuses it until it is
+   * universeIntervalMin old instead of rescanning every category on wake.
+   */
+  universe?: NarrativeList;
+}
+
+/**
+ * Forming planets that hold the very same safe coins are one planet: keep the most specific theme (fewest Solana
+ * tokens), then the hottest.
+ */
+export function dedupeForming(list: NarrativeSummary[]): NarrativeSummary[] {
+  const best = new Map<string, NarrativeSummary>();
+  for (const n of list) {
+    const key = [...(n.passingTokens ?? [])].sort().join(",") || n.id;
+    const cur = best.get(key);
+    if (!cur || n.solanaTokenCount < cur.solanaTokenCount || (n.solanaTokenCount === cur.solanaTokenCount && n.heat.score > cur.heat.score)) best.set(key, n);
+  }
+  return list.filter((n) => best.get([...(n.passingTokens ?? [])].sort().join(",") || n.id) === n);
 }
 
 export interface SnapshotOptions {
@@ -61,6 +81,8 @@ export class SnapshotService {
     try {
       this.current = JSON.parse(readFileSync(this.opts.file, "utf8")) as Snapshot;
       this.log(`loaded ${this.opts.file} (updated ${this.current.updatedAt})`);
+      const at = Date.parse(this.current.universeUpdatedAt);
+      if (this.current.universe && Number.isFinite(at)) this.universe = { list: this.current.universe, at };
     } catch {
       this.current = null;
     }
@@ -111,6 +133,7 @@ export class SnapshotService {
       n.heat = b.heat;
       if (b.status === "ok") {
         n.flag = "basketable";
+        n.small = isSmallOrbit(b.tokens.length);
         n.basket = { tokens: b.tokens.map((t) => ({ coinId: t.coinId, symbol: t.symbol, image: t.image ?? null, weight: t.weight })), unallocatedWeight: b.unallocatedWeight };
         n.riskometer = b.riskometer ? { level: b.riskometer.level, basketVolatility: b.riskometer.basketVolatility } : null;
         n.basketExitCost = b.exitCost?.basketExitCost ?? null;
@@ -141,7 +164,7 @@ export class SnapshotService {
         watchlist.push({ ...n, flag: "watchlist", basket: undefined, passingTokens: passing, needed: config.weights.minTokens, coins });
       }
     }
-    watchlist.sort((a, b) => b.heat.score - a.heat.score);
+    const forming = dedupeForming(watchlist).sort((a, b) => b.heat.score - a.heat.score);
     markDuplicates(ok);
     ok.sort((a, b) => b.heat.score - a.heat.score);
 
@@ -149,14 +172,15 @@ export class SnapshotService {
       updatedAt: new Date(now).toISOString(),
       universeUpdatedAt: new Date(this.universe.at).toISOString(),
       basketUsd: this.basketUsd,
-      narratives: { ...list, narratives: ok, duplicateCount: ok.filter((n) => n.duplicate_of).length, noSafeBasket: failed, watchlist },
+      narratives: { ...list, narratives: ok, duplicateCount: ok.filter((n) => n.duplicate_of).length, noSafeBasket: failed, watchlist: forming },
       baskets,
       refreshCost: { coingecko: (this.deps.cg?.requestCount ?? 0) - cg0, solanaRpc: (this.deps.rpc.requestCount ?? 0) - rpc0, durationMs: Date.now() - t0 },
+      universe: list,
     };
     this.current = snapshot;
     this.save(snapshot);
     this.log(
-      `updated: ${ok.length} basketable (${snapshot.narratives.duplicateCount} duplicate), ${failed.length} no_safe_basket, ${watchlist.length} watchlist; ` +
+      `updated: ${ok.length} basketable (${snapshot.narratives.duplicateCount} duplicate), ${failed.length} no_safe_basket, ${forming.length} forming; ` +
         `${snapshot.refreshCost.coingecko} CoinGecko + ${snapshot.refreshCost.solanaRpc} RPC calls in ${(snapshot.refreshCost.durationMs / 1000).toFixed(0)}s`,
     );
     return snapshot;

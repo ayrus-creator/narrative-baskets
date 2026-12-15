@@ -1,7 +1,7 @@
 import { Image as CachedImage } from 'expo-image'
 import { LinearGradient } from 'expo-linear-gradient'
-import { useEffect, type ComponentProps, type ReactNode } from 'react'
-import { Image, StyleProp, Text, View, ViewStyle } from 'react-native'
+import { useEffect, useId, type ComponentProps, type ReactNode } from 'react'
+import { Image, Platform, StyleProp, Text, View, ViewStyle } from 'react-native'
 import Animated, {
   Easing,
   cancelAnimation,
@@ -12,9 +12,10 @@ import Animated, {
   withSequence,
   withTiming,
 } from 'react-native-reanimated'
-import Svg, { Path, Rect } from 'react-native-svg'
+import Svg, { Defs, Image as SvgImage, LinearGradient as SvgGradient, Mask, Path, Rect, Stop } from 'react-native-svg'
 import { fonts } from '@/components/theme'
 import coinArt from '@/assets/3d/coin/coin.webp'
+import { type CoinTint, useCoinTint } from '@/lib/coin-colors'
 import { knownLogo } from '@/lib/known-coins'
 import { useMotion } from '@/lib/motion'
 import { useIsScrolling } from '@/lib/scroll-activity'
@@ -94,7 +95,7 @@ function Face({
         <Text
           style={{
             position: 'absolute',
-            color: '#5E616A',
+            color: '#2C2E35',
             fontFamily: fonts.display,
             fontSize: logo * (short(symbol).length > 3 ? 0.26 : 0.32),
             textShadowColor: 'rgba(255,255,255,0.8)',
@@ -110,13 +111,13 @@ function Face({
             cachePolicy="memory-disk"
             recyclingKey={image}
             transition={0}
-            style={{ width: logo, height: logo, borderRadius: logo / 2, opacity: 0.93 }}
+            style={{ width: logo, height: logo, borderRadius: logo / 2 }}
           />
         ) : null}
-        {/* Metal over the print: light from the top-left, shade at the bottom-right. */}
+        {/* A light varnish over the print (top-left light, bottom-right shade), thin so the logo stays crisp. */}
         <LinearGradient
           pointerEvents="none"
-          colors={['rgba(255,255,255,0.32)', 'rgba(255,255,255,0)', 'rgba(0,0,0,0.22)']}
+          colors={['rgba(255,255,255,0.2)', 'rgba(255,255,255,0)', 'rgba(0,0,0,0.1)']}
           locations={[0, 0.5, 1]}
           start={{ x: 0.1, y: 0 }}
           end={{ x: 0.9, y: 1 }}
@@ -129,7 +130,49 @@ function Face({
 }
 
 /**
- * The static coin: the chrome art with the logo engraved. `finish="dark"` lays a dark silhouette of the coin over
+ * `mixBlendMode: 'color'` recolours the chrome while keeping its light and shade (Android 10+ / iOS, New
+ * Architecture). Without it, a faint wash instead of a flat coloured disc.
+ */
+const BLEND = Platform.OS === 'ios' || (Platform.OS === 'android' && Number(Platform.Version) >= 29)
+const TINT_OPACITY = BLEND ? 0.85 : 0.3
+
+/**
+ * The coin's own colour over the chrome art: the art's silhouette in the tint, blended as colour so highlights,
+ * shading and the shine stay metal. One colour: the art itself, tinted. Two: a diagonal gradient masked by the
+ * art (SOL's purple to teal).
+ */
+export function TintLayer({ tint, size }: { tint: CoinTint; size: number }) {
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, '')
+  const box = { position: 'absolute' as const, left: 0, top: 0, width: size, height: size }
+  return (
+    <View
+      pointerEvents="none"
+      testID="coin-tint"
+      style={[box, { opacity: TINT_OPACITY }, BLEND ? { mixBlendMode: 'color' } : null]}
+    >
+      {tint.length === 1 ? (
+        <Image source={COIN_ART} tintColor={tint[0]} fadeDuration={0} style={{ width: size, height: size }} />
+      ) : (
+        <Svg width={size} height={size}>
+          <Defs>
+            <SvgGradient id={`t${uid}`} x1="0" y1="0" x2="1" y2="1">
+              {tint.map((c, i) => (
+                <Stop key={c} offset={i / (tint.length - 1)} stopColor={c} />
+              ))}
+            </SvgGradient>
+            <Mask id={`m${uid}`}>
+              <SvgImage href={COIN_ART} width={size} height={size} />
+            </Mask>
+          </Defs>
+          <Rect width={size} height={size} fill={`url(#t${uid})`} mask={`url(#m${uid})`} />
+        </Svg>
+      )}
+    </View>
+  )
+}
+
+/**
+ * The static coin: the chrome art in the coin's own tint, with the logo engraved. `finish="dark"` lays a dark silhouette of the coin over
  * it (locked coins). Transforms only, no blur: cheap enough for the 10-coin ring.
  */
 export function CoinArt({
@@ -145,9 +188,11 @@ export function CoinArt({
   finish?: CoinFinish
   faceChildren?: ReactNode
 }) {
+  const tint = useCoinTint(symbol, image)
   return (
     <View style={{ width: size, height: size }}>
       <Image source={COIN_ART} style={{ width: size, height: size }} fadeDuration={0} />
+      {tint && finish === 'chrome' ? <TintLayer tint={tint} size={size} /> : null}
       <Face symbol={symbol} image={image} size={size}>
         {faceChildren}
       </Face>

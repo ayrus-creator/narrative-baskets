@@ -5,7 +5,7 @@ import { useEffect, useMemo, useSyncExternalStore } from 'react'
  * any of them is being dragged or flung, the decorative motion (the space background, orbits, shine sweeps)
  * holds still, and it starts again RESUME_MS after the last one stops. That leaves the UI thread to the scroll.
  */
-export const RESUME_MS = 400
+export const RESUME_MS = 500
 
 let active = 0
 let scrolling = false
@@ -73,7 +73,7 @@ export function scrollSource() {
 
 /** Props for a ScrollView or FlatList: `<ScrollView {...useScrollPause()}>`. Stable across renders. */
 export function useScrollPause() {
-  const src = useMemo(scrollSource, [])
+  const src = useMemo(() => scrollSource(), [])
   useEffect(() => src.dispose, [src])
   return useMemo(
     () => ({

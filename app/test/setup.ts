@@ -1,4 +1,4 @@
-import { vi } from 'vitest'
+import { beforeAll, vi } from 'vitest'
 
 // Native Expo modules the app imports: in-memory stand-ins for tests.
 const secure = new Map<string, string>()
@@ -79,3 +79,7 @@ vi.mock('expo-haptics', () => ({
 // Decorative motion off: screens render their final state at once (animation tests turn it back on).
 import { setMotionOverride } from '@/lib/motion-flag'
 setMotionOverride(false)
+
+// Coin tints: overrides only; never ask the server for logo colours in tests. Imported once the React Native
+// test environment is up (a top-level import here would load react-native before it).
+beforeAll(async () => (await import('@/lib/coin-colors')).setCoinColorFetching(false))

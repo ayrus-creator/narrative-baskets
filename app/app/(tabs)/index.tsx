@@ -1,13 +1,21 @@
 import { useQuery } from '@tanstack/react-query'
 import { router } from 'expo-router'
-import { useCallback, useMemo, useRef } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { FlatList, ListRenderItem, Pressable, RefreshControl, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { BalanceCard } from '@/components/balance-card'
 import { DemoBanner, DemoFeesNote, FaucetButton, TryInstantly } from '@/components/demo'
 import { ErrorBox } from '@/components/error-box'
 import { TAB_CLEARANCE } from '@/components/tab-bar'
-import { LIST_TUNING, ThemeRow, ThemeRowView, entranceTracker, themeRowKey } from '@/components/theme-list'
+import {
+  LIST_TUNING,
+  RowVisibility,
+  RowVisibilityContext,
+  ThemeRow,
+  ThemeRowView,
+  entranceTracker,
+  themeRowKey,
+} from '@/components/theme-list'
 import { Button, LiveLoading, styles } from '@/components/ui'
 import { useFirstRun, Welcome } from '@/components/welcome'
 import { useMode } from '@/components/mode-provider'
@@ -16,12 +24,13 @@ import { api } from '@/lib/api'
 import { plainError } from '@/lib/errors'
 import { timeAgo } from '@/lib/format'
 import { useScrollPause } from '@/lib/scroll-activity'
+import { formingNote, sortedThemes, themeCountLabel } from '@/lib/themes'
 
 const openBaskets = () => router.push('/baskets')
 const openDebug = () => router.push('/debug')
 
 /**
- * Home tab: "Your money" over the coin wheel, the buyable themes and the watchlist. A virtualized list: only the
+ * Home tab: "Your money" over the coin wheel, the buyable themes (by heat), then the Forming planets. A virtualized list: only the
  * cards near the screen are mounted, and the space and orbits hold still while it scrolls.
  */
 export default function HomeScreen() {
@@ -30,25 +39,23 @@ export default function HomeScreen() {
   const firstRun = useFirstRun()
   const scroll = useScrollPause()
   const entrance = useRef(entranceTracker()).current
+  const [visibility] = useState(() => new RowVisibility())
 
   const rows = useMemo((): ThemeRow[] => {
     if (firstRun || !q.data) return []
     const d = q.data
     const out: ThemeRow[] = [
       { type: 'section', key: 's-planets', title: 'Planets you can orbit', right: `updated ${timeAgo(d.updatedAt)}` },
+      { type: 'note', key: 'n-count', text: themeCountLabel(d) },
     ]
     if (d.narratives.length === 0)
       out.push({ type: 'note', key: 'n-none', text: 'No planet has enough safe moons right now.' })
-    for (const n of d.narratives) out.push({ type: 'theme', key: `t-${n.id}`, n })
-    out.push({ type: 'section', key: 's-watch', title: 'Watchlist' })
-    out.push({
-      type: 'note',
-      key: 'n-watch',
-      text: `Almost there: only 2–3 coins pass every check (an orbit needs ${d.watchlist[0]?.needed ?? 4} moons). Not open yet.`,
-    })
-    if (d.watchlist.length === 0)
-      out.push({ type: 'note', key: 'n-watch-none', text: 'Nothing on the watchlist right now.' })
-    for (const n of d.watchlist) out.push({ type: 'watch', key: `w-${n.id}`, n })
+    const all = sortedThemes(d)
+    for (const n of all) if (n.flag === 'basketable') out.push({ type: 'theme', key: `t-${n.id}`, n })
+    out.push({ type: 'section', key: 's-watch', title: 'Forming planets' })
+    out.push({ type: 'note', key: 'n-watch', text: formingNote(d.watchlist[0]?.needed) })
+    if (d.watchlist.length === 0) out.push({ type: 'note', key: 'n-watch-none', text: 'No planets forming right now.' })
+    for (const n of all) if (n.flag !== 'basketable') out.push({ type: 'watch', key: `w-${n.id}`, n })
     return out
   }, [firstRun, q.data])
 
@@ -96,16 +103,20 @@ export default function HomeScreen() {
 
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
-      <FlatList
-        data={rows}
-        keyExtractor={themeRowKey}
-        renderItem={renderItem}
-        ListHeaderComponent={header}
-        contentContainerStyle={[styles.content, { paddingBottom: TAB_CLEARANCE }]}
-        refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => void q.refetch()} />}
-        {...LIST_TUNING}
-        {...scroll}
-      />
+      <RowVisibilityContext.Provider value={visibility}>
+        <FlatList
+          data={rows}
+          keyExtractor={themeRowKey}
+          renderItem={renderItem}
+          ListHeaderComponent={header}
+          contentContainerStyle={[styles.content, { paddingBottom: TAB_CLEARANCE }]}
+          refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => void q.refetch()} />}
+          {...LIST_TUNING}
+          {...scroll}
+          viewabilityConfig={visibility.viewabilityConfig}
+          onViewableItemsChanged={visibility.onViewableItemsChanged}
+        />
+      </RowVisibilityContext.Provider>
     </SafeAreaView>
   )
 }

@@ -6,6 +6,7 @@ import { type HeatResult, aggregate7dChange, computeHeat, market7dChange, volume
 import { type SafetyResult, excludedAssetReason, runSafety } from "./safety.js";
 import { type ProvisionalBasket, basketOverlap, provisionalBasket } from "./selection.js";
 import { type CategoryUniverse, loadExclusionIds, loadUniverse } from "./universe.js";
+import { isSmallOrbit } from "./weights.js";
 
 /**
  * basketable: >= 4 tokens pass every gate (and, in a snapshot, the full basket with exit quotes formed).
@@ -53,8 +54,10 @@ export interface NarrativeSummary {
   topSolanaTokens: string[];
   gates: GateSummary;
   heat: HeatResult;
-  /** Basketable themes: the basket before Jupiter exit quotes (null if fewer than 4 tokens have price history). */
+  /** Basketable themes: the basket before Jupiter exit quotes (null if fewer than 3 tokens have price history). */
   basket?: ProvisionalBasket | null;
+  /** A buyable theme of 3 coins ("Small orbit"): same checks and caps, 40% per coin at most. */
+  small?: boolean;
   /** Set when another, more specific theme's basket shares >= duplicateMinSharedWeight of this one's weight. */
   duplicate_of?: string;
   /** Shared weight with duplicate_of. */
@@ -222,7 +225,7 @@ export function classifyNarrative(gates: GateSummary, heat: HeatResult, minToken
   return null;
 }
 
-/** 2..(minTokens-1) tokens passing every gate: almost a basket. */
+/** 1..(minTokens-1) tokens passing every gate: a Forming planet (viewable, not buyable). */
 export function onWatchlist(passed: number, minTokens: number = config.weights.minTokens): boolean {
   return passed >= config.narratives.watchlistMinTokens && passed < minTokens;
 }
@@ -298,7 +301,10 @@ export async function listNarratives(src: MarketDataSource, opts: ListOptions = 
       const out: NarrativeSummary[] = [];
       if (flag) {
         const summary = summarize(u, heat, gates, flag);
-        if (flag === "basketable") summary.basket = await provisionalBasket(src, results);
+        if (flag === "basketable") {
+          summary.basket = await provisionalBasket(src, results);
+          if (summary.basket) summary.small = isSmallOrbit(summary.basket.tokens.length);
+        }
         out.push(summary);
       }
       if (onWatchlist(gates.passed)) {

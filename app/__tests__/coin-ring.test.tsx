@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { OrbitLaunch } from '@/components/celebrate'
 import { ChromeCoin } from '@/components/chrome-coin'
 import { CoinRing3D, RING_COINS, ringPose } from '@/components/coin-ring'
+import { TINT_OVERRIDES, coinTint } from '@/lib/coin-colors'
 import { knownLogo } from '@/lib/known-coins'
 import { setMotionOverride } from '@/lib/motion-flag'
 import { holdRings, ringsHeld } from '@/lib/ring-pause'
@@ -89,8 +90,22 @@ describe('the same coin everywhere', () => {
     const s = await render(<ChromeCoin symbol="USDC" size={60} />)
     const tree = s.toJSON()
     expect(uris(tree)).toContain(knownLogo('USDC'))
-    // The chrome art (a bundled asset, not a URL).
-    expect(sources(tree).length).toBe(uris(tree).length + 1)
+    // The chrome art (a bundled asset, not a URL), and its copy tinted in the coin's own colour (USDC blue).
+    expect(sources(tree).length).toBe(uris(tree).length + 2)
+    expect(s.getByTestId('coin-tint')).toBeTruthy()
+    expect(JSON.stringify(tree)).toContain(`"tintColor":"${TINT_OVERRIDES.USDC![0]}"`)
+  })
+
+  it('each coin is tinted its own colour: hand-picked for the best known, none (plain chrome) when unknown', async () => {
+    expect(coinTint('BTC')).toEqual(TINT_OVERRIDES.BTC)
+    expect(coinTint('$sol')).toEqual(['#9945FF', '#14F1B5'])
+    expect(Object.keys(TINT_OVERRIDES).length).toBeGreaterThanOrEqual(30)
+    expect(coinTint('ZZZZZ', 'https://coin-images.coingecko.com/x.png')).toBeNull()
+    const plain = await render(<ChromeCoin symbol="ZZZZZ" />)
+    expect(plain.queryByTestId('coin-tint')).toBeNull()
+    // Two colours: a gradient through the coin's silhouette (SVG), not a flat tint.
+    const sol = await render(<ChromeCoin symbol="SOL" />)
+    expect(JSON.stringify(sol.toJSON())).toContain('#14F1B5')
   })
 
   it('unknown coins without a logo show the symbol engraved', async () => {

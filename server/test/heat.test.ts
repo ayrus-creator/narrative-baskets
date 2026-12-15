@@ -107,14 +107,15 @@ describe("narrative classification", async () => {
     });
   });
 
-  it("basketable at 4+ passing tokens regardless of heat", () => {
+  it("basketable at 3+ passing tokens regardless of heat (3 = a small orbit)", () => {
+    expect(classifyNarrative({ passed: 3, failed: 0, passedBy, topFailureReasons: [] }, cool)).toBe("basketable");
     expect(classifyNarrative({ passed: 4, failed: 0, passedBy, topFailureReasons: [] }, cool)).toBe("basketable");
   });
-  it("flags HOT categories with fewer than 4 passing tokens", () => {
+  it("flags HOT categories with fewer than 3 passing tokens", () => {
     expect(hot.label).toBe("HOT");
-    expect(classifyNarrative({ passed: 3, failed: 9, passedBy, topFailureReasons: [] }, hot)).toBe("hot_no_safe_basket");
+    expect(classifyNarrative({ passed: 2, failed: 9, passedBy, topFailureReasons: [] }, hot)).toBe("hot_no_safe_basket");
   });
-  it("omits non-HOT categories with fewer than 4 passing tokens", () => {
+  it("omits non-HOT categories with fewer than 3 passing tokens", () => {
     expect(classifyNarrative({ passed: 1, failed: 9, passedBy, topFailureReasons: [] }, cool)).toBeNull();
   });
 

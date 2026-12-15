@@ -1,11 +1,12 @@
 import { LinearGradient } from 'expo-linear-gradient'
-import { memo, useMemo, useState } from 'react'
+import { memo, useMemo, useState, type ReactNode } from 'react'
 import { StyleSheet, View, useWindowDimensions } from 'react-native'
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated'
 import Svg, { Circle } from 'react-native-svg'
 import { CoinRing3D } from '@/components/coin-ring'
 import { Glow } from '@/components/ui'
 import { isLowEnd } from '@/lib/device'
+import { introRingPose } from '@/lib/intro'
 import { useOrbitClock } from '@/lib/orbit'
 
 /** Deep space, top to bottom: near-black into a very dark crimson-navy. */
@@ -15,21 +16,15 @@ export const SPACE_GRADIENT = ['#010001', '#06020A', '#12040F'] as const
 export const STAR_COUNT = 80
 export const STAR_COUNT_LITE = 40
 const LAYERS = [
-  { count: 40, lite: 20, r: [0.5, 0.9], drift: 3 },
-  { count: 26, lite: 13, r: [0.8, 1.3], drift: 7 },
-  { count: 14, lite: 7, r: [1.2, 1.8], drift: 13 },
+  { count: 40, lite: 20, r: [0.5, 0.9] },
+  { count: 26, lite: 13, r: [0.8, 1.3] },
+  { count: 14, lite: 7, r: [1.2, 1.8] },
 ] as const
-/**
- * Twinkle groups per layer: the stars of a group breathe together, out of step with the other groups. Each group
- * is one animated view: 12 in all, 6 on low-end phones.
- */
-const GROUPS = 4
-const GROUPS_LITE = 2
-
-/** Each group's twinkle, in whole cycles per sky turn (whole numbers keep the loop seamless). */
-const TWINKLE = [5, 7, 9, 11]
-/** One sky turn: the slow drift goes around once, the twinkles 5–11 times. */
+/** Of all the stars, only this many twinkle (opacity only, on the UI thread); the rest are drawn once, still. */
+export const TWINKLERS = 10
+/** One sky turn: each twinkler breathes a whole number of times per turn, so the loop is seamless. */
 export const SKY_TURN_MS = 60_000
+const TWINKLE = [5, 7, 9, 11, 6, 8, 10, 12, 5, 7]
 /** The background ring turns slower than a foreground one. */
 const RING_BG_TURN_MS = 48_000
 
@@ -53,71 +48,92 @@ function seeded(seed: number) {
   }
 }
 
-/** The sky: for each layer, its twinkle groups of stars (fractions of the screen). `lite`: half the stars. */
-export function makeSky(seed = 7, lite = false): Star[][][] {
+/** The sky, by depth layer (far to near), as fractions of the screen. `lite`: half the stars. */
+export function makeSky(seed = 7, lite = false): Star[][] {
   const rnd = seeded(seed)
-  const g = lite ? GROUPS_LITE : GROUPS
   return LAYERS.map((l) => {
-    const groups: Star[][] = Array.from({ length: g }, () => [])
+    const out: Star[] = []
     const count = lite ? l.lite : l.count
     for (let i = 0; i < count; i++) {
-      groups[i % g]!.push({
-        x: rnd(),
-        y: rnd(),
-        r: l.r[0] + (l.r[1] - l.r[0]) * rnd(),
-        a: 0.35 + 0.6 * rnd(),
-      })
+      out.push({ x: rnd(), y: rnd(), r: l.r[0] + (l.r[1] - l.r[0]) * rnd(), a: 0.35 + 0.6 * rnd() })
     }
-    return groups
+    return out
   })
 }
 
-/** One twinkle group of one layer: a static SVG of a few stars, faded and drifted as a whole. */
-const StarGroup = memo(function StarGroup({
+/** Splits the sky into the still stars and the TWINKLERS brightest near-layer ones that breathe. */
+export function splitSky(sky: Star[][]): { still: Star[]; twinkle: Star[] } {
+  const all = sky.flat()
+  const twinkle = [...all].sort((p, q) => q.r - p.r || q.a - p.a).slice(0, TWINKLERS)
+  const set = new Set(twinkle)
+  return { still: all.filter((s) => !set.has(s)), twinkle }
+}
+
+/** The still stars: one SVG drawn once (memoized, never re-rendered or animated). */
+const StillStars = memo(function StillStars({
   stars,
   width,
   height,
-  t,
-  twinkle,
-  phase,
-  drift,
 }: {
   stars: Star[]
   width: number
   height: number
-  t: SharedValue<number>
-  twinkle: number
-  phase: number
-  drift: number
 }) {
-  const style = useAnimatedStyle(() => {
-    const a = t.value
-    return {
-      opacity: 0.6 + 0.4 * Math.sin(a * twinkle + phase),
-      transform: [{ translateX: Math.sin(a) * drift }, { translateY: Math.cos(a) * drift * 0.6 }],
-    }
-  })
   return (
-    <Animated.View style={[StyleSheet.absoluteFill, style]}>
-      <Svg width={width} height={height}>
-        {stars.map((s, i) => (
-          <Circle
-            key={i}
-            cx={s.x * width}
-            cy={s.y * height}
-            r={s.r}
-            fill={s.r > 1.4 ? '#FFE9E6' : '#FFFFFF'}
-            opacity={s.a}
-          />
-        ))}
-      </Svg>
-    </Animated.View>
+    <Svg width={width} height={height} style={StyleSheet.absoluteFill}>
+      {stars.map((s, i) => (
+        <Circle
+          key={i}
+          cx={s.x * width}
+          cy={s.y * height}
+          r={s.r}
+          fill={s.r > 1.4 ? '#FFE9E6' : '#FFFFFF'}
+          opacity={s.a}
+        />
+      ))}
+    </Svg>
   )
 })
 
+/** One twinkling star: a tiny round view whose opacity breathes on the shared sky clock (UI thread). */
+function Twinkler({
+  s,
+  width,
+  height,
+  t,
+  k,
+  phase,
+}: {
+  s: Star
+  width: number
+  height: number
+  t: SharedValue<number>
+  k: number
+  phase: number
+}) {
+  const style = useAnimatedStyle(() => ({ opacity: s.a * (0.45 + 0.55 * (0.5 + 0.5 * Math.sin(t.value * k + phase))) }))
+  const d = s.r * 2.2
+  return (
+    <Animated.View
+      style={[
+        {
+          position: 'absolute',
+          left: s.x * width - d / 2,
+          top: s.y * height - d / 2,
+          width: d,
+          height: d,
+          borderRadius: d / 2,
+          backgroundColor: '#FFF4F0',
+        },
+        style,
+      ]}
+    />
+  )
+}
+
 /**
- * ~80 stars (40 when `lite`) in three depth layers on one shared clock: 12 animated views (6 when lite), opacity
- * and translate only, all on the UI thread. It holds still while a list scrolls.
+ * ~80 stars (40 when `lite`): all but TWINKLERS drawn once as a still layer; TWINKLERS breathe (opacity only, UI
+ * thread, one shared clock). Everything holds still while a list scrolls.
  */
 export const Starfield = memo(function Starfield({
   width,
@@ -129,23 +145,13 @@ export const Starfield = memo(function Starfield({
   lite?: boolean
 }) {
   const t = useOrbitClock({ turnMs: SKY_TURN_MS, yieldToShows: true })
-  const sky = useMemo(() => makeSky(7, lite), [lite])
+  const { still, twinkle } = useMemo(() => splitSky(makeSky(7, lite)), [lite])
   return (
     <View testID="starfield" pointerEvents="none" style={StyleSheet.absoluteFill}>
-      {sky.map((groups, li) =>
-        groups.map((stars, gi) => (
-          <StarGroup
-            key={`${li}-${gi}`}
-            stars={stars}
-            width={width}
-            height={height}
-            t={t}
-            twinkle={TWINKLE[gi]!}
-            phase={li * 1.3 + gi * 2.1}
-            drift={LAYERS[li]!.drift}
-          />
-        )),
-      )}
+      <StillStars stars={still} width={width} height={height} />
+      {twinkle.map((s, i) => (
+        <Twinkler key={i} s={s} width={width} height={height} t={t} k={TWINKLE[i % TWINKLE.length]!} phase={i * 2.1} />
+      ))}
     </View>
   )
 })
@@ -153,7 +159,7 @@ export const Starfield = memo(function Starfield({
 /**
  * The space behind every screen, mounted once in the root layout so it persists across tabs and pushes: the deep
  * gradient, a faint crimson nebula, the twinkling starfield, and the chrome coin ring turning slowly, dimmed so
- * text stays readable. It all stops while a list scrolls (and 400 ms after), while a buy, cash out or celebration
+ * text stays readable. It all stops while a list scrolls (and 500 ms after), while a buy, cash out or celebration
  * holds the rings, in the background, and with reduce motion. No blur. Memoized: no screen ever re-renders it.
  * Low-end Android gets half the stars and 7 ring coins without shine.
  */
@@ -174,14 +180,44 @@ export const SpaceBackground = memo(function SpaceBackground() {
       <Glow color="#8A0A2C" opacity={0.22} style={{ left: '20%', right: '-35%', top: '-8%', bottom: '45%' }} />
       <Glow color="#3A0A3E" opacity={0.2} style={{ left: '-40%', right: '35%', top: '50%', bottom: '-10%' }} />
       <Starfield width={width} height={height} lite={lite} />
-      <CoinRing3D
-        bare
-        lite={lite}
-        height={ringH}
-        dim={0.62}
-        turnMs={RING_BG_TURN_MS}
-        style={{ position: 'absolute', left: 0, right: 0, top: Math.round(height * 0.12) }}
-      />
+      <IntroRing width={width} height={height} ringH={ringH}>
+        <CoinRing3D bare lite={lite} height={ringH} turnMs={RING_BG_TURN_MS} />
+      </IntroRing>
     </View>
   )
 })
+
+/** How dim the ring sits behind the app (0.62 = 62% dimmer), and how much bigger it is in the intro. */
+const RING_DIM = 0.62
+const INTRO_RING_SCALE = 1.18
+
+/**
+ * The ring's spot: centred and full strength during the cold-start intro (introRingPose 0), then settled in its
+ * background spot, dimmed (1). The same ring throughout, so it keeps turning behind the app.
+ */
+function IntroRing({
+  width,
+  height,
+  ringH,
+  children,
+}: {
+  width: number
+  height: number
+  ringH: number
+  children: ReactNode
+}) {
+  const top = Math.round(height * 0.12)
+  const centreShift = height / 2 - ringH / 2 - top
+  const style = useAnimatedStyle(() => {
+    const p = introRingPose.value
+    return {
+      opacity: 1 - RING_DIM * p,
+      transform: [{ translateY: centreShift * (1 - p) }, { scale: INTRO_RING_SCALE + (1 - INTRO_RING_SCALE) * p }],
+    }
+  })
+  return (
+    <Animated.View style={[{ position: 'absolute', left: 0, width, top, height: ringH }, style]}>
+      {children}
+    </Animated.View>
+  )
+}

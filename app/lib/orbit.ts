@@ -87,10 +87,16 @@ export function useOrbitClock({
   turnMs,
   paused = false,
   yieldToShows = false,
+  turns = 1,
 }: {
   turnMs: number
   paused?: boolean
   yieldToShows?: boolean
+  /**
+   * Turns per loop. A loop restarts where it began, so a body moving at k times the clock is seamless only when
+   * k x turns is whole: systems whose moons move at n/8 of the clock use turns = 8.
+   */
+  turns?: number
 }): SharedValue<number> {
   const motion = useMotion()
   const focused = useScreenFocused()
@@ -103,8 +109,8 @@ export function useOrbitClock({
     if (!running) return
     // From wherever it stopped: one full turn, repeated (a turn ends where it began, so the loop is seamless).
     const from = t.get()
-    t.set(withRepeat(withTiming(from + Math.PI * 2, { duration: turnMs, easing: Easing.linear }), -1))
+    t.set(withRepeat(withTiming(from + Math.PI * 2 * turns, { duration: turnMs * turns, easing: Easing.linear }), -1))
     return () => cancelAnimation(t)
-  }, [running, t, turnMs])
+  }, [running, t, turnMs, turns])
   return t
 }

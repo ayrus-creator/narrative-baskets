@@ -21,7 +21,7 @@ describe('the shared "a list is scrolling" signal', () => {
     expect(isScrolling()).toBe(true)
     vi.advanceTimersByTime(1)
     expect(isScrolling()).toBe(false)
-    expect(RESUME_MS).toBe(400)
+    expect(RESUME_MS).toBe(500)
   })
 
   it('a drag without a fling resumes RESUME_MS after the finger lifts', () => {

@@ -130,13 +130,16 @@ export const config = {
   },
 
   /** Requests per client IP per minute for the public chart, search and coin-check endpoints. */
-  publicLimits: { chartsPerMinute: 60, searchesPerMinute: 60, coinChecksPerMinute: 15 },
+  publicLimits: { chartsPerMinute: 60, searchesPerMinute: 60, coinChecksPerMinute: 15, colorsPerMinute: 240 },
 
   universe: {
     marketsPerPage: 250,
     priceChangeWindows: "1h,24h,7d,30d",
-    /** A category needs at least this many Solana tokens (with a market cap above 0) to be eligible. */
-    minSolanaTokens: 4,
+    /**
+     * A category needs at least this many Solana tokens (with a market cap above 0) to be scanned. 2: a theme
+     * with even one or two safe coins shows as a Forming planet.
+     */
+    minSolanaTokens: 2,
     /**
      * Token-level exclusions: stablecoins, wrapped tokens, LSTs (fetched with pagination).
      * "bridged-tokens" is deliberately absent: CoinGecko puts real project tokens there (e.g. SPX6900,
@@ -159,8 +162,11 @@ export const config = {
   },
 
   narratives: {
-    /** Themes with at least this many (and fewer than weights.minTokens) passing tokens go on the watchlist. */
-    watchlistMinTokens: 2,
+    /**
+     * Themes with at least this many (and fewer than weights.minTokens) passing tokens are "Forming" planets
+     * (the API's `watchlist`): viewable, not buyable.
+     */
+    watchlistMinTokens: 1,
     /**
      * Two basketable themes are duplicates when their (pre-quote) baskets share at least this
      * much weight (sum over common tokens of the smaller weight). The theme with fewer Solana
@@ -260,9 +266,13 @@ export const config = {
   },
 
   weights: {
-    minTokens: 4,
+    /** An orbit needs this many safe coins: 3 is a "Small orbit", fullOrbitTokens or more a full one. */
+    minTokens: 3,
+    fullOrbitTokens: 4,
     maxTokens: 6,
     maxWeight: 0.3,
+    /** A 3-coin orbit lets each coin go to 40% (3 x 30% would leave 10% in cash). Every other cap still applies. */
+    smallOrbitMaxWeight: 0.4,
     /** A position may be at most this share of the token's best-pool liquidity. */
     maxShareOfPoolLiquidity: 0.005,
     historyDays: 30,

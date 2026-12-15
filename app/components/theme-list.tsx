@@ -1,5 +1,5 @@
-import { memo, type ReactElement } from 'react'
-import { Platform } from 'react-native'
+import { createContext, memo, useContext, useSyncExternalStore, type ReactElement } from 'react'
+import { Platform, type ListViewToken as ViewToken } from 'react-native'
 import { Stagger } from '@/components/motion'
 import { ThemeCard, WatchCard } from '@/components/theme-cards'
 import { Muted, SectionTitle } from '@/components/ui'
@@ -7,8 +7,9 @@ import type { Narrative } from '@/lib/api'
 
 /**
  * Rows of a themes list (Home, Explore) for a FlatList: section titles, notes and theme cards. Cards vary in
- * height, so there is no getItemLayout; virtualization keeps only ~5 screens of cards mounted, so the orbits of
- * cards far off screen don't run at all.
+ * height (a sparkline, one or two lines of reasons, a wrapping name), so there is no getItemLayout: a fixed
+ * height would cut or gap them. Virtualization keeps ~5 screens of rows mounted, and of those only the cards
+ * on screen animate (see RowVisibility).
  */
 export type ThemeRow =
   | { type: 'section'; key: string; title: string; right?: string }
@@ -23,7 +24,7 @@ export const LIST_TUNING = {
   windowSize: 5,
   // Rows, not cards: the first screen is a section title, a card or two and the notes.
   initialNumToRender: 6,
-  maxToRenderPerBatch: 3,
+  maxToRenderPerBatch: 6,
   updateCellsBatchingPeriod: 50,
 } as const
 
@@ -59,3 +60,35 @@ export function entranceTracker() {
     return i++
   }
 }
+
+/**
+ * Which rows of a list are on screen, from FlatList's onViewableItemsChanged; cards subscribe to their own key so
+ * only the cards that change visibility re-render. Until the first report, every card counts as visible.
+ */
+export class RowVisibility {
+  private visible: Set<string> | null = null
+  private listeners = new Set<() => void>()
+  readonly viewabilityConfig = { itemVisiblePercentThreshold: 1, minimumViewTime: 120 }
+  readonly onViewableItemsChanged = ({ viewableItems }: { viewableItems: ViewToken[] }) => {
+    this.visible = new Set(viewableItems.map((v) => String(v.key)))
+    this.listeners.forEach((l) => l())
+  }
+  isVisible = (key: string) => this.visible == null || this.visible.has(key)
+  subscribe = (l: () => void) => {
+    this.listeners.add(l)
+    return () => void this.listeners.delete(l)
+  }
+}
+
+export const RowVisibilityContext = createContext<RowVisibility | null>(null)
+
+/** Is this list row on screen (true outside a list, or before the list's first report). */
+export function useRowVisible(key?: string): boolean {
+  const v = useContext(RowVisibilityContext)
+  return useSyncExternalStore(
+    v?.subscribe ?? noopSubscribe,
+    () => (v && key ? v.isVisible(key) : true),
+    () => true,
+  )
+}
+const noopSubscribe = () => () => undefined

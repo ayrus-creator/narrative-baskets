@@ -7,6 +7,7 @@ import { buildBasket } from "./engine/basket.js";
 import { isBasketTf, isCoinTf } from "./engine/charts.js";
 import { CoinNotFoundError, SearchBusyError } from "./engine/coinCheck.js";
 import { PRICE_RANGES, isPriceKind, isPriceRange } from "./engine/priceChart.js";
+import { isCoinImageUrl } from "./engine/coinColor.js";
 import { UnknownCategoryError } from "./engine/universe.js";
 import { HttpError } from "./lib/http.js";
 import { type CoinInfo, DemoError } from "./demo/devnet.js";
@@ -97,20 +98,21 @@ export function createApp(deps: Deps, snapshots: SnapshotService, opts: AppOptio
       basketUsd: s.basketUsd,
       ...n,
       narratives: all ? n.narratives : n.narratives.filter((x) => !x.duplicate_of),
-      // Per-coin watchlist results are served by GET /watchlist/:id.
+      // Per-coin Forming results are served by GET /watchlist/:id.
       watchlist: n.watchlist.map(({ coins: _coins, ...w }) => w),
     });
   });
 
   /**
-   * A watchlist theme in detail: every coin; those passing with their checks, the others grouped by the
-   * first check they fail, in plain words. `banner`: "Not buyable yet: needs 4 safe coins, has 3".
+   * A Forming theme (the API's watchlist) in detail: every coin; those passing with their checks, the others
+   * grouped by the first check they fail, in plain words. `banner`: "Forming: 2 safe coins so far; an orbit needs 3".
+   * `mints` gives the passing coins' ids for their charts.
    */
   app.get("/watchlist/:id", (c) => {
     const s = snapshots.current;
     if (!s) return c.json(warmingUp, 503, { "Retry-After": "60" });
     const w = s.narratives.watchlist.find((x) => x.id === c.req.param("id"));
-    if (!w) return c.json({ error: "This theme isn't on the watchlist right now." }, 404);
+    if (!w) return c.json({ error: "This planet isn't forming right now." }, 404);
     const coins = w.coins ?? [];
     const passed = coins.filter((x) => x.passed);
     const groups = new Map<string, typeof coins>();
@@ -128,7 +130,7 @@ export function createApp(deps: Deps, snapshots: SnapshotService, opts: AppOptio
       vsSolana7d: w.heat.relativeStrength,
       needed,
       passing,
-      banner: `Not buyable yet: needs ${needed} safe coins, has ${passing}`,
+      banner: `Forming: ${passing} safe ${passing === 1 ? "coin" : "coins"} so far; an orbit needs ${needed}. Not open for launch yet.`,
       passed,
       failedGroups: [...groups.entries()]
         .sort((a, b) => b[1].length - a[1].length)
@@ -286,6 +288,24 @@ export function createApp(deps: Deps, snapshots: SnapshotService, opts: AppOptio
     } catch (e) {
       if (e instanceof SearchBusyError) return c.json({ error: e.message, code: "search_busy" }, 503, { "Retry-After": "10" });
       throw e;
+    }
+  });
+
+  /**
+   * A coin's own colour, picked from its CoinGecko logo (?image=, a coin-images.coingecko.com URL): { color:
+   * "#rrggbb" } or { color: null } (no clear colour, or not a PNG). Cached 30 days here and on the phone.
+   */
+  const colorLimit = new IpRateLimit(config.publicLimits.colorsPerMinute);
+  app.get("/coin-color", async (c) => {
+    if (!deps.colors) return c.json({ error: "coin colours are off on this server" }, 501);
+    const image = c.req.query("image") ?? "";
+    if (!isCoinImageUrl(image)) return c.json({ error: "image must be a CoinGecko logo URL" }, 400);
+    const busy = limited(colorLimit, (n) => c.req.header(n));
+    if (busy) return c.json(busy, 429);
+    try {
+      return c.json({ color: await deps.colors.color(image) }, 200, { "cache-control": "public, max-age=2592000, immutable" });
+    } catch {
+      return c.json({ color: null }, 200, { "cache-control": "no-store" });
     }
   });
 

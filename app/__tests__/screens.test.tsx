@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { getCompiledTransactionMessageDecoder, getTransactionDecoder } from '@solana/kit'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react-native'
+import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react-native'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -193,7 +193,10 @@ describe('Home', () => {
     expect(s.getByLabelText('Meme: 2 moons, WIF, BONK')).toBeTruthy()
     expect(s.getByText('High risk')).toBeTruthy()
     expect(s.getByText('Cat-Themed')).toBeTruthy()
-    expect(s.getByText(/Can’t hold an orbit yet: needs 4 moons, has 3/)).toBeTruthy()
+    expect(s.getByText('Forming planets')).toBeTruthy()
+    expect(s.getAllByText('Forming').length).toBeGreaterThan(0)
+    expect(s.getByText(/an orbit needs 4\. Not open for launch yet\./)).toBeTruthy()
+    expect(s.getByText('2 themes · 1 ready to launch')).toBeTruthy()
     expect(s.getByText('• 20 coins trade too little each day.')).toBeTruthy()
     await fireEvent.press(s.getByText('Meme'))
     expect(push).toHaveBeenCalledWith({ pathname: '/basket/[id]', params: { id: 'meme-token', name: 'Meme' } })
@@ -266,6 +269,15 @@ describe('Basket factsheet', () => {
     })
     const s = await render(withQuery(<BasketScreen />))
     await waitFor(() => expect(s.getByText('20.7% ›')).toBeTruthy())
+    // The coins orbit the planet; tapping one holds the orbit and opens why it's in, with its weight.
+    await fireEvent(s.getByTestId('orbit-system'), 'layout', { nativeEvent: { layout: { width: 340, height: 180 } } })
+    expect(s.getByText('Tap a moon to see why it’s in.')).toBeTruthy()
+    await fireEvent.press(s.getByLabelText("WIF moon: why it's in"))
+    const card = s.getByTestId('moon-reason')
+    expect(within(card).getByText('20.7% of the orbit')).toBeTruthy()
+    expect(within(card).getByText('• Top 10 holders own 35% (under 50%).')).toBeTruthy()
+    await fireEvent.press(within(card).getByLabelText('Close'))
+    expect(s.queryByTestId('moon-reason')).toBeNull()
     // The basket-vs-SOL chart card is there (its data isn't stubbed: a plain-English empty state).
     expect(s.getByText('This orbit vs SOL')).toBeTruthy()
     await waitFor(() => expect(s.getByText(/couldn't load this chart/)).toBeTruthy())
@@ -653,14 +665,15 @@ describe('Tabs', () => {
     expect(navigateToTab).not.toHaveBeenCalled()
   })
 
-  it('Explore: coin search and the trending themes, hottest first', async () => {
+  it('Explore: coin search and every theme, ready to launch first, then Forming, with the count', async () => {
     stubFetch({ '/narratives': () => NARRATIVES })
     const s = await render(withQuery(<ExploreScreen />))
     expect(s.getByLabelText('Search any coin')).toBeTruthy()
-    await waitFor(() => expect(s.getByText('Trending planets')).toBeTruthy())
+    await waitFor(() => expect(s.getByTestId('theme-count').props.children).toBe('2 themes · 1 ready to launch'))
     await waitFor(() => expect(s.getByText('Cat-Themed')).toBeTruthy())
-    // WARM (0.45) above COOLING (0.2).
+    // Meme can launch, so it comes first, even though Forming Cat-Themed is hotter (WARM 0.45 vs COOLING 0.2).
     const order = s.getAllByText(/^(Cat-Themed|Meme)$/).map((n) => n.props.children)
-    expect(order).toEqual(['Cat-Themed', 'Meme'])
+    expect(order).toEqual(['Meme', 'Cat-Themed'])
+    expect(s.getByTestId('forming')).toBeTruthy()
   })
 })

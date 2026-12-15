@@ -1,12 +1,14 @@
 import { useQuery } from '@tanstack/react-query'
 import { router, Stack, useLocalSearchParams } from 'expo-router'
-import { RefreshControl, ScrollView, Text, View } from 'react-native'
+import { useState } from 'react'
+import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
 import {
   Banner,
   Bullets,
   Button,
   Card,
   Glow,
+  Label,
   LiveLoading,
   Muted,
   RiskPill,
@@ -18,6 +20,7 @@ import {
 import { BasketVsSolCard } from '@/components/charts'
 import { ChromeCoin } from '@/components/chrome-coin'
 import { OrbitSystem } from '@/components/orbit'
+import { fonts } from '@/components/theme'
 import { Stagger } from '@/components/motion'
 import { DemoBanner } from '@/components/demo'
 import { ErrorBox } from '@/components/error-box'
@@ -36,6 +39,9 @@ export default function BasketScreen() {
   const { isDemo } = useMode()
   const { purchases } = useDemoBook()
   const owned = (purchases.data ?? []).some((p) => p.categoryId === id && !p.cashedOut)
+  /** The moon tapped in the orbit: its reason card is open and the orbit holds still. */
+  const [moon, setMoon] = useState<number | null>(null)
+  const picked = moon != null ? q.data?.tokens[moon] : undefined
 
   return (
     <>
@@ -64,9 +70,20 @@ export default function BasketScreen() {
                 max={10}
                 turnMs={30_000}
                 shine
+                paused={moon != null}
+                onMoonPress={(i) => setMoon((m) => (m === i ? null : i))}
+                moonLabel={(i) => `${q.data.tokens[i]?.symbol ?? 'Coin'} moon: why it's in`}
               />
+              {picked ? (
+                <MoonReason t={picked} onClose={() => setMoon(null)} />
+              ) : (
+                <Muted>Tap a moon to see why it’s in.</Muted>
+              )}
               <Text style={[styles.title, { fontSize: 28 }]}>{q.data.category.name}</Text>
               <Trend heat={q.data.heat} />
+              {q.data.tokens.length < 4 ? (
+                <Muted>Small orbit: {q.data.tokens.length} moons, same safety checks, at most 40% in any one.</Muted>
+              ) : null}
               {q.data.riskometer ? (
                 <View style={styles.row}>
                   <RiskPill level={q.data.riskometer.level} />
@@ -137,6 +154,41 @@ export default function BasketScreen() {
         )}
       </ScrollView>
     </>
+  )
+}
+
+/** Why a tapped moon is in the orbit, and its weight; the orbit resumes when it closes. */
+function MoonReason({ t, onClose }: { t: BasketToken; onClose: () => void }) {
+  return (
+    <View
+      testID="moon-reason"
+      style={{ gap: 6, padding: 12, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.06)' }}
+    >
+      <View style={styles.between}>
+        <View style={[styles.row, { flexShrink: 1, flexWrap: 'nowrap' }]}>
+          <ChromeCoin symbol={t.symbol} image={t.image} size={32} />
+          <Text style={[styles.h2, { flexShrink: 1 }]}>
+            {t.symbol} <Text style={styles.muted}>{pct(t.weight)} of the orbit</Text>
+          </Text>
+        </View>
+        <Pressable onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close">
+          <Text style={[styles.h2, { color: colors.muted }]}>✕</Text>
+        </Pressable>
+      </View>
+      <Label>Why it’s in</Label>
+      <Bullets items={t.plain} color={colors.muted} />
+      <Text
+        onPress={() =>
+          router.push({
+            pathname: '/coin/[id]',
+            params: { id: t.coinId, mint: t.mint, symbol: t.symbol, name: t.name },
+          })
+        }
+        style={{ color: colors.primary, fontFamily: fonts.bodySemi }}
+      >
+        Price chart ›
+      </Text>
+    </View>
   )
 }
 

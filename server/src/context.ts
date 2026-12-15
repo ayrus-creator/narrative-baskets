@@ -8,6 +8,7 @@ import { config } from "./config.js";
 import { ChartService } from "./engine/charts.js";
 import { CoinService } from "./engine/coinCheck.js";
 import { PriceChartService } from "./engine/priceChart.js";
+import { CoinColorService } from "./engine/coinColor.js";
 import { DemoService, parseSecretKey } from "./demo/devnet.js";
 import type { SwapDeps } from "./swap/build.js";
 import { IdentityService, mainnetLookup } from "./identity/seeker.js";
@@ -32,6 +33,8 @@ export interface Deps {
   coins?: CoinService;
   /** Price charts of any CoinGecko coin by id (GET /chart/price/:id). */
   prices?: PriceChartService;
+  /** A coin's own colour from its logo, to tint its chrome coin (GET /coin-color). */
+  colors?: CoinColorService;
 }
 
 /** Real clients sharing one disk-backed cache in server/.cache. */
@@ -51,6 +54,7 @@ export function liveDeps(): Deps & { cg: CoinGeckoClient; rpc: SolanaRpcClient; 
     charts: new ChartService(cg),
     coins: new CoinService(cg, cg, jup, rpc),
     prices: new PriceChartService(cg),
+    colors: new CoinColorService(cache),
   };
 }
 

@@ -41,20 +41,27 @@ export interface WeightResult {
   unallocated: number;
 }
 
+/** The per-coin cap for an orbit of `n` coins: 40% for a small orbit (3 coins), 30% otherwise. */
+export const maxWeightFor = (n: number): number => (n > 0 && n < W.fullOrbitTokens ? W.smallOrbitMaxWeight : W.maxWeight);
+
+/** A small orbit: fewer than fullOrbitTokens coins. */
+export const isSmallOrbit = (n: number): boolean => n < W.fullOrbitTokens;
+
 /**
  * Inverse-volatility weights with per-token caps:
- *  - at most `maxWeight` (30%)
+ *  - at most `maxWeight` (30%; 40% in a 3-coin small orbit)
  *  - position USD at most `maxShareOfPoolLiquidity` (0.5%) of the token's best pool
  *  - at most the item's own `maxWeight` (bridged / multisig authority).
  * Excess above a cap is redistributed to the uncapped tokens (water-filling).
  */
 export function inverseVolWeights(items: WeightInput[], basketUsd: number): WeightResult {
   const caps: WeightResult["caps"] = new Map();
+  const maxW = maxWeightFor(items.length);
   for (const it of items) {
     const liqCap = basketUsd > 0 ? (it.liquidityUsd * W.maxShareOfPoolLiquidity) / basketUsd : Infinity;
     const authCap = it.maxWeight ?? Infinity;
-    const cap = Math.min(W.maxWeight, liqCap, authCap);
-    const kind = cap === liqCap && liqCap < W.maxWeight ? "pool_liquidity" : cap === authCap && authCap < W.maxWeight ? "authority" : "max_weight";
+    const cap = Math.min(maxW, liqCap, authCap);
+    const kind = cap === liqCap && liqCap < maxW ? "pool_liquidity" : cap === authCap && authCap < maxW ? "authority" : "max_weight";
     caps.set(it.id, { cap, binding: null, kind });
   }
   const raw = new Map(items.map((it) => [it.id, 1 / Math.max(it.annualVol, W.minAnnualVol)]));

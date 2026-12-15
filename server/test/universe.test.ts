@@ -24,19 +24,19 @@ describe("universe", () => {
     expect(toks.map((t) => t.coinId)).toEqual(["alpha", "beta"]);
   });
 
-  it("marks a category eligible at 4+ Solana tokens", () => {
+  it("scans a category from 2 Solana tokens (enough for a Forming planet)", () => {
     const mints = buildSolanaMintMap(list);
-    const three = ["alpha", "beta", "epsilon", "gamma"].map((id) => market({ id }));
-    expect(buildCategoryUniverse(cat, three, mints).eligible).toBe(false);
-    const four = ["alpha", "beta", "epsilon", "zeta"].map((id) => market({ id }));
-    const u = buildCategoryUniverse(cat, four, mints);
+    const one = ["alpha", "gamma"].map((id) => market({ id }));
+    expect(buildCategoryUniverse(cat, one, mints).eligible).toBe(false);
+    const two = ["alpha", "beta", "gamma"].map((id) => market({ id }));
+    const u = buildCategoryUniverse(cat, two, mints);
     expect(u.eligible).toBe(true);
-    expect(u.solanaTokens).toHaveLength(4);
+    expect(u.solanaTokens).toHaveLength(2);
   });
 
   it("does not count Solana tokens with no market cap toward eligibility", () => {
     const mints = buildSolanaMintMap(list);
-    const ms = ["alpha", "beta", "epsilon", "zeta"].map((id) => market({ id, market_cap: id === "zeta" ? 0 : 1e6 }));
+    const ms = ["alpha", "beta"].map((id) => market({ id, market_cap: id === "beta" ? 0 : 1e6 }));
     expect(buildCategoryUniverse(cat, ms, mints).eligible).toBe(false);
   });
 });
