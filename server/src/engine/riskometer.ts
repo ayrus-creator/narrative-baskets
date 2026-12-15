@@ -49,7 +49,7 @@ export function riskometer(items: RiskInput[]): RiskResult {
     : null;
 
   let idx = vol <= R.volBands[0] ? 0 : vol <= R.volBands[1] ? 1 : vol <= R.volBands[2] ? 2 : 3;
-  const reasons = [`basket volatility ${(vol * 100).toFixed(0)}% annualized → ${LEVELS[idx]}`];
+  const reasons = [`orbit volatility ${(vol * 100).toFixed(0)}% annualized → ${LEVELS[idx]}`];
   if (liq < R.thinLiquidityUsd) {
     idx++;
     reasons.push(`weighted pool liquidity $${(liq / 1e6).toFixed(2)}M < $${(R.thinLiquidityUsd / 1e6).toFixed(1)}M → +1`);

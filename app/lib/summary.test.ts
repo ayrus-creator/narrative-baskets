@@ -3,7 +3,7 @@ import type { DemoCheck, Narrative } from '@/lib/api'
 import { signedUsd, usd, usdcAmount } from '@/lib/format'
 import { HIDDEN, money, rateFor, secret, setDisplay } from '@/lib/money'
 import type { Purchase } from '@/lib/purchases'
-import { bookSummary, changeMap, shareHeadline, themeOfTheDay, weeklyDigest } from '@/lib/summary'
+import { bookSummary, changeMap, shareHeadline, themeMovers, themeOfTheDay, weeklyDigest } from '@/lib/summary'
 
 afterEach(() => setDisplay({ currency: 'usd', rate: 1, hidden: false }))
 
@@ -103,6 +103,27 @@ describe('weekly digest', () => {
       title: 'Your orbits this week',
       body: '1 orbit worth $20.00, +$5.00 (33.3%) this week. 1 guardian warning: B no longer passes: pool too small. Consider leaving orbit.',
     })
+  })
+
+  it('names the themes that heated up or cooled down most against SOL', () => {
+    const t = (name: string, rs?: number) =>
+      ({ id: name, name, heat: { label: 'WARM', score: 0, relativeStrength: rs } }) as Narrative
+    const movers = themeMovers([
+      t('AI', 0.12),
+      t('Meme', -0.2),
+      t('Flat', 0.01),
+      t('DePIN', 0.06),
+      t('Games', 0.3),
+      t('X'),
+    ])
+    expect(movers).toEqual({ up: ['Games', 'AI'], down: ['Meme'] })
+    expect(weeklyDigest(s, [], fmt, signed, pct, movers)!.body).toBe(
+      '1 orbit worth $20.00, +$5.00 (33.3%) this week. Heating up: Games, AI. Cooling down: Meme. No guardian warnings: every moon still passes the safety checks.',
+    )
+    // Nothing held, but themes moved: still worth a digest.
+    expect(weeklyDigest(bookSummary([], prices, new Map()), [], fmt, signed, pct, movers)!.body).toBe(
+      'Heating up: Games, AI. Cooling down: Meme.',
+    )
   })
 
   it('no warnings says so; nothing held, no digest', () => {

@@ -500,7 +500,7 @@ export function BasketVsSolCard({ categoryId, initialWidth }: { categoryId: stri
             ) : null}
           </View>
           <Muted>
-            What the basket at today’s weights would have done, against holding SOL.
+            What this orbit at today’s weights would have done, against holding SOL.
             {left.length ? ` Left out (no price history): ${left.join(', ')}.` : ''}
           </Muted>
         </>

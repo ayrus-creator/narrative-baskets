@@ -1,7 +1,8 @@
+import { useState } from 'react'
 import { Linking, Platform, ScrollView, Switch, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { requestPinWidget } from 'react-native-android-widget'
-import { DIGEST_WHEN } from '@/components/book-sync'
+import { DIGEST_TIME, DigestSheet } from '@/components/digest-sheet'
 import { IdentityBadge, useIdentity } from '@/components/identity'
 import { ModeSwitch } from '@/components/demo'
 import { TAB_CLEARANCE } from '@/components/tab-bar'
@@ -17,12 +18,11 @@ import { useScrollPause } from '@/lib/scroll-activity'
 
 const README_URL = 'https://github.com/ayrus-creator/narrative-baskets#readme'
 
-const DAYS = ['', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-
 /** Profile tab: wallet or demo account, Seeker identity, mode, currency, hide amounts, widgets, digest, about. */
 export default function ProfileScreen() {
   const scrollPause = useScrollPause()
-  const { currency, rate, hidden, setCurrency, toggleHidden } = useSettings()
+  const { currency, rate, hidden, digest, setCurrency, toggleHidden } = useSettings()
+  const [digestOpen, setDigestOpen] = useState(false)
   const identity = useIdentity()
   const { account, signedIn } = useWallet()
 
@@ -82,8 +82,8 @@ export default function ProfileScreen() {
             <SectionTitle>Home-screen widgets</SectionTitle>
             <Card>
               <Muted>
-                My baskets: your total value and today’s change. Theme of the day: the top Rising buyable theme. Tap
-                either to open the app.
+                My orbits: your total value and today’s change. Planet of the day: the top Rising planet you can orbit.
+                Tap either to open the app.
               </Muted>
               <Button title="Add “My orbits” widget" variant="secondary" onPress={pin(BASKETS_WIDGET)} />
               <Button title="Add “Planet of the day” widget" variant="secondary" onPress={pin(THEME_WIDGET)} />
@@ -93,13 +93,14 @@ export default function ProfileScreen() {
         ) : null}
 
         <SectionTitle>Weekly digest</SectionTitle>
-        <Card>
-          <Muted>
-            Every {DAYS[DIGEST_WHEN.weekday]} at {DIGEST_WHEN.hour}:00: how your baskets did this week, and any guardian
-            warnings. A local notification from this phone; turn it off in Android’s notification settings (“Weekly
-            digest”).
-          </Muted>
+        <Card onPress={() => setDigestOpen(true)}>
+          <View style={styles.between}>
+            <Text style={[styles.body, { fontFamily: fonts.bodySemi }]}>{digest ? `On · ${DIGEST_TIME}` : 'Off'}</Text>
+            <Text style={{ color: palette.crimsonInk, fontFamily: fonts.bodySemi }}>What’s in it ›</Text>
+          </View>
+          <Muted>How your orbits did, which themes heated up or cooled down, and any guardian warnings.</Muted>
         </Card>
+        <DigestSheet visible={digestOpen} onClose={() => setDigestOpen(false)} />
 
         <SectionTitle>Seeker</SectionTitle>
         <Card>

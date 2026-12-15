@@ -24,7 +24,7 @@ describe('memoTransaction', () => {
     expect((m as { addressTableLookups?: unknown[] }).addressTableLookups ?? []).toEqual([])
     expect(m.instructions).toHaveLength(1)
     expect(m.staticAccounts[m.instructions[0]!.programAddressIndex]).toBe(MEMO_PROGRAM)
-    expect(getUtf8Decoder().decode(m.instructions[0]!.data!)).toBe('narrative-baskets test')
+    expect(getUtf8Decoder().decode(m.instructions[0]!.data!)).toBe('Orbit wallet test')
     expect(Object.values(tx.signatures)).toEqual([null])
     expect(wire.length).toBeLessThan(200)
   })

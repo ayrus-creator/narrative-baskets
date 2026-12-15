@@ -114,7 +114,7 @@ const STAGE_NOTE: Record<RejectionStage, (reasons: string[]) => string | undefin
   history: (r) => `Not enough price history to size it safely (${r[0]}).`,
   exit: () => undefined,
   not_selected: (r) =>
-    r[0]?.startsWith("basket not formed") ? "Passed every check, but too few coins in this theme did to form a basket." : "Passed every check, but other coins in this theme scored higher on quality.",
+    /^(basket|orbit) not formed/.test(r[0] ?? "") ? "Passed every check, but too few coins in this theme did to form an orbit." : "Passed every check, but other coins in this theme scored higher on quality.",
 };
 
 /** CoinGecko's 24 h and 7 d price change, as fractions. */
@@ -241,7 +241,7 @@ export async function buildBasket(
       message: `only ${selected.length} coins passed every check; an orbit needs at least ${W.minTokens} moons`,
       tokens: [],
       rejected: [
-        ...selected.map((c) => rejectedFrom(c.safety, "not_selected", [`basket not formed: fewer than ${W.minTokens} tokens passed`])),
+        ...selected.map((c) => rejectedFrom(c.safety, "not_selected", [`orbit not formed: fewer than ${W.minTokens} tokens passed`])),
         ...rejected,
       ],
       unallocatedWeight: 1,

@@ -9,6 +9,8 @@ export const SETTINGS_KEY = 'narrative-baskets:settings:v1'
 export interface StoredSettings {
   currency: Currency
   hidden: boolean
+  /** The Sunday weekly digest notification (on unless switched off). */
+  digest?: boolean
   /** The last exchange rates seen (units per USD), for offline use and the home-screen widget. */
   rates?: Record<string, number>
 }
@@ -19,10 +21,11 @@ export async function loadSettings(): Promise<StoredSettings> {
     return {
       currency: isCurrency(v?.currency) ? v.currency : 'usd',
       hidden: v?.hidden === true,
+      digest: v?.digest !== false,
       rates: v?.rates && typeof v.rates === 'object' ? v.rates : undefined,
     }
   } catch {
-    return { currency: 'usd', hidden: false }
+    return { currency: 'usd', hidden: false, digest: true }
   }
 }
 
@@ -31,23 +34,28 @@ export interface SettingsValue {
   /** null while the rate for a non-USD currency is unknown (values then show in USD). */
   rate: number | null
   hidden: boolean
+  /** The weekly digest is on. */
+  digest: boolean
   setCurrency: (c: Currency) => void
   toggleHidden: () => void
+  setDigest: (on: boolean) => void
 }
 
 const SettingsContext = createContext<SettingsValue>({
   currency: 'usd',
   rate: 1,
   hidden: false,
+  digest: true,
   setCurrency: () => {},
   toggleHidden: () => {},
+  setDigest: () => {},
 })
 
 /** Read it in every component that shows money, so a change re-renders it. */
 export const useSettings = () => useContext(SettingsContext)
 
 export function SettingsProvider({ children }: PropsWithChildren) {
-  const [s, setS] = useState<StoredSettings>({ currency: 'usd', hidden: false })
+  const [s, setS] = useState<StoredSettings>({ currency: 'usd', hidden: false, digest: true })
   useEffect(() => {
     void loadSettings().then(setS)
   }, [])
@@ -81,8 +89,10 @@ export function SettingsProvider({ children }: PropsWithChildren) {
       currency: s.currency,
       rate,
       hidden: s.hidden,
+      digest: s.digest !== false,
       setCurrency: (currency) => save({ ...s, rates, currency }),
       toggleHidden: () => save({ ...s, rates, hidden: !s.hidden }),
+      setDigest: (digest) => save({ ...s, rates, digest }),
     }
   }, [s, rates, rate])
   return <SettingsContext.Provider value={value}>{children}</SettingsContext.Provider>

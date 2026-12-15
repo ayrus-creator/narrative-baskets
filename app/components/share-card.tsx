@@ -44,9 +44,7 @@ export function ShareCardView({ d }: { d: ShareCardData }) {
         style={StyleSheet.absoluteFill}
       />
       <Glow opacity={0.6} style={{ left: 120, top: -80, right: -80, bottom: 160 }} />
-      <Text style={{ color: palette.text2, fontFamily: fonts.bodySemi, fontSize: 11, letterSpacing: 2.4 }}>
-        NARRATIVE BASKETS
-      </Text>
+      <Text style={{ color: palette.text2, fontFamily: fonts.bodySemi, fontSize: 11, letterSpacing: 2.4 }}>ORBIT</Text>
       <View style={{ gap: 14 }}>
         {/* Plain views, not Skia: the card is captured as an image. */}
         <StillSystem id={d.themeName} name={d.themeName} moons={d.coins.map((symbol) => ({ symbol }))} height={130} />

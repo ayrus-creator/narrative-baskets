@@ -17,7 +17,7 @@ import {
 } from '@solana/kit'
 
 export const MEMO_PROGRAM = 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr'
-export const SMOKE_TEST_MEMO = 'narrative-baskets test'
+export const SMOKE_TEST_MEMO = 'Orbit wallet test'
 
 /** An unsigned legacy transaction: fee payer `payer`, one Memo instruction, no other accounts. */
 export function memoTransaction(

@@ -219,7 +219,7 @@ export default function BuyScreen() {
         {error ? <ErrorBox error={error} /> : null}
         {autoSwitched ? (
           <Banner kind="info">
-            Your wallet was too slow to approve the whole basket at once on this phone, so from now on you approve each
+            Your wallet was too slow to approve the whole orbit at once on this phone, so from now on you approve each
             coin separately. You can turn this off on the preview.
           </Banner>
         ) : null}

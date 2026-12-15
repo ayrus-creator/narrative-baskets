@@ -7,9 +7,10 @@ import { Platform } from 'react-native'
 import { requestWidgetUpdate } from 'react-native-android-widget'
 import { useDemoBook } from '@/components/guardian'
 import { useSettings } from '@/components/settings-provider'
-import { api } from '@/lib/api'
 import { pct, signedPct, signedUsd, usd, vsSolana } from '@/lib/format'
-import { bookSummary, BookSummary, changeMap, themeLine, themeOfTheDay, weeklyDigest } from '@/lib/summary'
+import { api, Narrative } from '@/lib/api'
+import type { GuardianWarning } from '@/lib/purchases'
+import { bookSummary, BookSummary, changeMap, themeLine, themeMovers, themeOfTheDay, weeklyDigest } from '@/lib/summary'
 import {
   BASKETS_WIDGET,
   BasketsWidgetData,
@@ -48,7 +49,7 @@ const safely = (p: () => Promise<unknown>) => {
  */
 export function BookSync() {
   const { on, purchases, check, prices, warnings } = useDemoBook()
-  const { currency, hidden, rate } = useSettings()
+  const { currency, hidden, rate, digest: digestOn } = useSettings()
   const narratives = useQuery({ queryKey: ['narratives'], queryFn: () => api.narratives(), staleTime: 5 * 60_000 })
 
   const summary = useMemo(
@@ -83,20 +84,39 @@ export function BookSync() {
     })
   }, [narratives.data])
 
-  // Weekly digest: rescheduled with fresh figures once the guardian has checked the book.
+  // Weekly digest: rescheduled with fresh figures once the guardian has checked the book; cancelled when off.
   useEffect(() => {
+    if (!digestOn) {
+      void scheduleDigest(null).catch(() => undefined)
+      return
+    }
     if (!summary || !check.data) return
-    const digest = weeklyDigest(summary, warnings, usd, signedUsd, (f) => (f == null ? '' : signedPct(f) || pct(f)))
-    void scheduleDigest(digest).catch(() => undefined)
-  }, [summary, warnings, check.data, currency, hidden, rate])
+    const digest = digestFor(summary, warnings, narratives.data?.narratives ?? [])
+    // Only orbits held are worth asking for notification permission at launch; theme news alone isn't.
+    void scheduleDigest(digest, { ask: summary.baskets > 0 }).catch(() => undefined)
+  }, [digestOn, summary, warnings, check.data, narratives.data, currency, hidden, rate])
 
   return null
 }
 
 let channel: Promise<unknown> | null = null
 
-/** Replace the weekly digest (one scheduled notification, DIGEST_ID); none when there's nothing to say. */
-export async function scheduleDigest(digest: { title: string; body: string } | null) {
+/** This week's digest text, as the notification will say it (current currency and hidden amounts). */
+export const digestFor = (summary: BookSummary, warnings: GuardianWarning[], narratives: Narrative[]) =>
+  weeklyDigest(
+    summary,
+    warnings,
+    usd,
+    signedUsd,
+    (f) => (f == null ? '' : signedPct(f) || pct(f)),
+    themeMovers(narratives),
+  )
+
+/**
+ * Replace the weekly digest (one scheduled notification, DIGEST_ID); none when there's nothing to say. `ask`:
+ * request notification permission if it isn't granted (otherwise schedule only when already allowed).
+ */
+export async function scheduleDigest(digest: { title: string; body: string } | null, { ask = true } = {}) {
   if (!digest) {
     await Notifications.cancelScheduledNotificationAsync(DIGEST_ID)
     return
@@ -109,7 +129,7 @@ export async function scheduleDigest(digest: { title: string; body: string } | n
     await channel
   }
   const perm = await Notifications.getPermissionsAsync()
-  if (!perm.granted && (await Notifications.requestPermissionsAsync()).granted !== true) return
+  if (!perm.granted && (!ask || (await Notifications.requestPermissionsAsync()).granted !== true)) return
   await Notifications.scheduleNotificationAsync({
     identifier: DIGEST_ID,
     content: { title: digest.title, body: digest.body },

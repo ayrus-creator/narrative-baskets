@@ -362,7 +362,7 @@ export class DemoService {
    * The treasury signs (fee payer, mint authority); the user's wallet adds the second signature and sends.
    */
   async buildBuy(basket: BasketResult, snapshotUpdatedAt: string, req: { userPublicKey: string; categoryId: string; amountUsd: number }, now = Date.now()): Promise<DemoBuildResult> {
-    if (basket.status !== "ok" || basket.tokens.length === 0) throw new DemoError(404, `${req.categoryId} has no buyable basket right now`);
+    if (basket.status !== "ok" || basket.tokens.length === 0) throw new DemoError(404, `${req.categoryId} has no orbit you can launch into right now`);
     await this.assertFunded();
     const user = new PublicKey(req.userPublicKey);
     const usdcMint = await this.ensureMint(this.usdc);
@@ -501,7 +501,7 @@ export class DemoService {
           warnings.push(`${symbol}: none left in this wallet; skipped.`);
           return null;
         }
-        if (raw < asked) warnings.push(`${symbol}: the wallet holds less than this basket bought; selling what's there.`);
+        if (raw < asked) warnings.push(`${symbol}: the wallet holds less than this orbit bought; selling what's there.`);
         const q = await this.jup.quote(c.mainnetMint, config.usdcMint, raw).catch(() => null);
         let usdRaw: bigint;
         let source: CashOutLeg["usdSource"] = "jupiter";

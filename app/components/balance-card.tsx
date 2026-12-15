@@ -9,8 +9,8 @@ import { secret } from '@/lib/money'
 import { openPurchases, untracked, valuePurchase } from '@/lib/purchases'
 
 /**
- * The glowing "Your money" hero: everything (demo USDC + baskets) as one big number, the split under it, and the
- * baskets' profit or loss. Tap the number to hide amounts; on Home, "My baskets ›" opens My baskets.
+ * The glowing "Your money" hero: everything (demo USDC + orbits) as one big number, the split under it, and the
+ * orbits' profit or loss. Tap the number to hide amounts; on Home, "My baskets ›" opens My baskets.
  * Renders nothing outside Demo mode or without a wallet.
  */
 const HERO_H = 260
@@ -73,7 +73,7 @@ export function BalanceCard({ onPress }: { onPress?: () => void }) {
       ) : (
         <View style={[styles.row, { justifyContent: 'center' }]}>
           <Text style={[styles.body, { color: palette.text2 }]}>
-            {secret(usdc)} demo USDC + {usd(inBaskets)} in baskets
+            {secret(usdc)} demo USDC + {usd(inBaskets)} in orbits
           </Text>
           {change != null ? <PnL pct={change} /> : null}
         </View>

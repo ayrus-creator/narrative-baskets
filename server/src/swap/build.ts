@@ -288,7 +288,7 @@ const round = (n: number, d: number) => Math.round(n * 10 ** d) / 10 ** d;
  */
 export async function buildSwaps(deps: SwapDeps, basket: BasketResult, snapshotUpdatedAt: string, req: SwapBuildRequest, now = Date.now()): Promise<SwapBuildResult> {
   if (basket.status !== "ok" || basket.tokens.length === 0) {
-    throw new SwapRequestError(404, `${req.categoryId} has no buyable basket right now`);
+    throw new SwapRequestError(404, `${req.categoryId} has no orbit you can launch into right now`);
   }
   const asset = inputAsset(req.inputMint)!;
   const dec = decimalsOf(asset);
@@ -432,7 +432,7 @@ export async function buildSwaps(deps: SwapDeps, basket: BasketResult, snapshotU
     throw new SwapRequestError(422, "None of the swaps could be prepared", { code: "no_ready_swaps", legs });
   }
   if (failed.length) {
-    warnings.push(`${failed.length} of ${legs.length} coins could not be prepared (${failed.map((l) => l.symbol).join(", ")}); you would buy only the others, so the basket's weights would be off.`);
+    warnings.push(`${failed.length} of ${legs.length} coins could not be prepared (${failed.map((l) => l.symbol).join(", ")}); you would buy only the others, so the orbit's weights would be off.`);
   }
   const unshared = ready.filter((l) => l.sharedAccounts === false);
   if (unshared.length) {

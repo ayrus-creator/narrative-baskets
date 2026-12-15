@@ -162,7 +162,7 @@ export function createApp(deps: Deps, snapshots: SnapshotService, opts: AppOptio
     if (fromSnapshot) return c.json({ error: `baskets are precomputed for $${s.basketUsd}; omit size or use size=${s.basketUsd}` }, 400);
     const known = (await deps.src.categories()).some((x) => x.id === id);
     if (!known) throw new UnknownCategoryError(id);
-    return c.json({ error: `${id} is not a basketable theme in the current snapshot`, updatedAt: s.updatedAt }, 404);
+    return c.json({ error: `${id} is not a theme that can hold an orbit in the current snapshot`, updatedAt: s.updatedAt }, 404);
   });
 
   /**
@@ -268,7 +268,7 @@ export function createApp(deps: Deps, snapshots: SnapshotService, opts: AppOptio
     if (!s) return c.json(warmingUp, 503, { "Retry-After": "60" });
     const id = c.req.param("categoryId");
     const basket = s.baskets[id];
-    if (!basket || basket.status !== "ok") return c.json({ error: "This theme has no basket right now." }, 404);
+    if (!basket || basket.status !== "ok") return c.json({ error: "This theme has no orbit right now." }, 404);
     const busy = limited(chartLimit, (n) => c.req.header(n));
     if (busy) return c.json(busy, 429);
     const coins = basket.tokens.map((t) => ({ symbol: t.symbol, mint: t.mint, weight: t.weight }));

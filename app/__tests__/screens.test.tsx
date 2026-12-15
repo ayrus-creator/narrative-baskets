@@ -241,7 +241,7 @@ describe('Basket factsheet', () => {
         basketUsd: 100,
         heat: { label: 'COOLING', score: 0.2, temperature: 20 },
         staying: { kind: 'wave', label: 'Mid wave · usually weeks' },
-        riskometer: { level: 'HIGH', basketVolatility: 1.02, reasons: ['basket volatility 102% annualized'] },
+        riskometer: { level: 'HIGH', basketVolatility: 1.02, reasons: ['orbit volatility 102% annualized'] },
         exitCost: { basketExitCost: 0.0039, weightedPriceImpact: 0.0027 },
         tokens: [
           {
@@ -320,7 +320,7 @@ describe('Theme news', () => {
   const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString()
 
   it('lists the latest headlines (title, source, time ago) that open the original, and a story chip on the star', async () => {
-    const open = vi.spyOn(Linking, 'openURL').mockResolvedValue(true)
+    const open = vi.spyOn(Linking, 'openURL').mockResolvedValue(undefined)
     stubFetch({
       '/baskets/meme-token': basket,
       '/news/meme-token': () => ({

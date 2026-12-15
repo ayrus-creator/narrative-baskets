@@ -111,14 +111,29 @@ export const themeLine = (n: Narrative) =>
  * The weekly digest: "Your baskets this week" with the week's change, and any guardian warnings.
  * `fmt` formats a USD value (currency and "hide amounts" applied); `signed` a signed one.
  */
+/** Themes that moved most against SOL this week (at least 5 points either way), two each way. */
+export const MOVER_MIN = 0.05
+export function themeMovers(narratives: Narrative[]): { up: string[]; down: string[] } {
+  const rs = narratives.filter((n) => n.heat.relativeStrength != null && Number.isFinite(n.heat.relativeStrength))
+  const by = (dir: 1 | -1) =>
+    rs
+      .filter((n) => dir * n.heat.relativeStrength! >= MOVER_MIN)
+      .sort((a, b) => dir * (b.heat.relativeStrength! - a.heat.relativeStrength!))
+      .slice(0, 2)
+      .map((n) => n.name)
+  return { up: by(1), down: by(-1) }
+}
+
 export function weeklyDigest(
   s: BookSummary,
   warnings: GuardianWarning[],
   fmt: (usd: number) => string,
   signed: (usd: number) => string,
   pct: (f: number | null) => string,
+  movers: { up: string[]; down: string[] } = { up: [], down: [] },
 ): { title: string; body: string } | null {
-  if (s.baskets === 0 && warnings.length === 0) return null
+  const moved = movers.up.length > 0 || movers.down.length > 0
+  if (s.baskets === 0 && warnings.length === 0 && !moved) return null
   const lines: string[] = []
   if (s.baskets > 0) {
     const week =
@@ -126,6 +141,13 @@ export function weeklyDigest(
     lines.push(
       `${s.baskets} ${s.baskets === 1 ? 'orbit' : 'orbits'} worth ${fmt(s.valueUsd)}${week ? `, ${week}` : ''}.`,
     )
+  }
+  if (moved) {
+    const parts = [
+      movers.up.length ? `Heating up: ${movers.up.join(', ')}.` : '',
+      movers.down.length ? `Cooling down: ${movers.down.join(', ')}.` : '',
+    ]
+    lines.push(parts.filter(Boolean).join(' '))
   }
   if (warnings.length) {
     lines.push(`${warnings.length} guardian ${warnings.length === 1 ? 'warning' : 'warnings'}: ${warnings[0]!.text}`)

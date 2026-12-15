@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react-native'
+import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react-native'
 import * as Notifications from 'expo-notifications'
 import * as Sharing from 'expo-sharing'
 import type { ReactNode } from 'react'
@@ -239,15 +239,15 @@ describe('Hide amounts and currency', () => {
     await AsyncStorage.setItem(purchasesKey(ADDRESS), JSON.stringify([PURCHASE]))
     stubFetch({ '/narratives': () => ({ body: NARRATIVES }), ...book })
     const s = await render(withApp(<HomeScreen />))
-    await waitFor(() => expect(s.getByText(/12 demo USDC \+ \$5\.00 in baskets/)).toBeTruthy())
+    await waitFor(() => expect(s.getByText(/12 demo USDC \+ \$5\.00 in orbits/)).toBeTruthy())
     // The hero: everything as one number.
     expect(s.getByText('Your money')).toBeTruthy()
     expect(s.getByText('$17.00')).toBeTruthy()
     await fireEvent.press(s.getByLabelText('Hide amounts'))
-    await waitFor(() => expect(s.getByText(/\*\*\*\* demo USDC \+ \*\*\*\* in baskets/)).toBeTruthy())
+    await waitFor(() => expect(s.getByText(/\*\*\*\* demo USDC \+ \*\*\*\* in orbits/)).toBeTruthy())
     expect(JSON.parse((await AsyncStorage.getItem(SETTINGS_KEY))!)).toMatchObject({ hidden: true })
     await fireEvent.press(s.getByLabelText('Show amounts'))
-    await waitFor(() => expect(s.getByText(/12 demo USDC \+ \$5\.00 in baskets/)).toBeTruthy())
+    await waitFor(() => expect(s.getByText(/12 demo USDC \+ \$5\.00 in orbits/)).toBeTruthy())
   })
 
   it('Settings: choosing INR converts values at CoinGecko’s rate (GET /fx)', async () => {
@@ -328,9 +328,44 @@ describe('Widgets and the weekly digest', () => {
       identifier: DIGEST_ID,
       content: {
         title: 'Your orbits this week',
-        body: '1 orbit worth $5.00, +$1.00 (+25.0%) this week. No guardian warnings: every moon still passes the safety checks.',
+        body: '1 orbit worth $5.00, +$1.00 (+25.0%) this week. Heating up: AI. No guardian warnings: every moon still passes the safety checks.',
       },
       trigger: { type: 'weekly', weekday: 1, hour: 18, minute: 0 },
     })
+  })
+})
+
+describe('Weekly digest sheet', () => {
+  it('opens from Profile: plain explanation, a notification preview, and an on/off switch that sticks', async () => {
+    stubFetch({ '/narratives': () => ({ body: NARRATIVES }), ...book })
+    const s = await render(withApp(<SettingsScreen />))
+    await waitFor(() => expect(s.getByText('On · Sunday at 6 pm')).toBeTruthy())
+    await fireEvent.press(s.getByText('What’s in it ›'))
+    const sheet = s.getByTestId('digest-sheet')
+    expect(
+      within(sheet).getByText(
+        'Every Sunday at 6 pm: how your orbits did this week, which themes heated up or cooled down, and any guardian warnings.',
+      ),
+    ).toBeTruthy()
+    expect(within(sheet).getByTestId('digest-preview')).toBeTruthy()
+    expect(within(sheet).getByText('Your orbits this week')).toBeTruthy()
+
+    await fireEvent(within(sheet).getByLabelText('Weekly digest'), 'valueChange', false)
+    await waitFor(() => expect(s.getByText('Off')).toBeTruthy())
+    expect(JSON.parse((await AsyncStorage.getItem(SETTINGS_KEY))!)).toMatchObject({ digest: false })
+  })
+
+  it('switched off, BookSync cancels the scheduled digest instead of scheduling one', async () => {
+    await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify({ currency: 'usd', hidden: false, digest: false }))
+    await AsyncStorage.setItem(purchasesKey(ADDRESS), JSON.stringify([PURCHASE]))
+    stubFetch({ '/narratives': () => ({ body: NARRATIVES }), ...book })
+    const schedule = vi.mocked(Notifications.scheduleNotificationAsync)
+    const cancel = vi.mocked(Notifications.cancelScheduledNotificationAsync)
+    schedule.mockClear()
+    cancel.mockClear()
+    await render(withApp(<BookSync />))
+    await waitFor(() => expect(cancel).toHaveBeenCalledWith(DIGEST_ID))
+    await act(async () => new Promise((r) => setTimeout(r, 100)))
+    expect(schedule.mock.calls.filter((c) => c[0].identifier === DIGEST_ID)).toEqual([])
   })
 })
