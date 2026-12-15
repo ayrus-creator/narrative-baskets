@@ -43,6 +43,7 @@ jobs:
           df -h /
 
       - name: Check EXPO_TOKEN secret
+        working-directory: /
         run: |
           if [ -z "$EXPO_TOKEN" ]; then
             echo "::error::EXPO_TOKEN secret is not set (Settings > Secrets and variables > Actions)."
