@@ -19,6 +19,8 @@ export interface BasketToken {
   mint: string;
   /** CoinGecko logo URL. */
   image?: string | null;
+  /** CoinGecko market cap (USD), for sizing the coin in the app. */
+  marketCapUsd?: number | null;
   priceUsd: number;
   /** CoinGecko 24-hour and 7-day price change (fractions), when known. */
   change24h?: number | null;
@@ -264,6 +266,7 @@ export async function buildBasket(
         name: t.market.name,
         mint: t.mint,
         image: t.market.image ?? null,
+        marketCapUsd: t.market.market_cap ?? null,
         priceUsd: t.market.current_price ?? 0,
         ...changes(t.market),
         weight,

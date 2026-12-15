@@ -23,6 +23,30 @@ export interface Snapshot {
    * universeIntervalMin old instead of rescanning every category on wake.
    */
   universe?: NarrativeList;
+  /** Ready-to-draw 7-day sparklines per buyable theme, filled in the background after each rebuild. */
+  sparks?: Record<string, Spark>;
+}
+
+/** A sparkline: up to SPARK_POINTS values scaled to 0..1 (3 decimals), and the 7-day change. */
+export interface Spark {
+  v: number[];
+  change: number | null;
+}
+
+export const SPARK_POINTS = 42;
+
+/** Shrinks a chart series to a small, pre-scaled sparkline (null when there are fewer than 2 points). */
+export function toSpark(values: number[], change: number | null): Spark | null {
+  const xs = values.filter((x) => Number.isFinite(x));
+  if (xs.length < 2) return null;
+  const step = Math.max(1, xs.length / SPARK_POINTS);
+  const picked: number[] = [];
+  for (let i = 0; i < xs.length; i += step) picked.push(xs[Math.floor(i)]!);
+  if (picked[picked.length - 1] !== xs[xs.length - 1]) picked.push(xs[xs.length - 1]!);
+  const lo = Math.min(...picked);
+  const hi = Math.max(...picked);
+  const span = hi - lo || 1;
+  return { v: picked.map((x) => Math.round(((x - lo) / span) * 1000) / 1000), change };
 }
 
 /**
@@ -134,7 +158,7 @@ export class SnapshotService {
       if (b.status === "ok") {
         n.flag = "basketable";
         n.small = isSmallOrbit(b.tokens.length);
-        n.basket = { tokens: b.tokens.map((t) => ({ coinId: t.coinId, symbol: t.symbol, image: t.image ?? null, weight: t.weight })), unallocatedWeight: b.unallocatedWeight };
+        n.basket = { tokens: b.tokens.map((t) => ({ coinId: t.coinId, symbol: t.symbol, image: t.image ?? null, marketCapUsd: t.marketCapUsd ?? null, weight: t.weight })), unallocatedWeight: b.unallocatedWeight };
         n.riskometer = b.riskometer ? { level: b.riskometer.level, basketVolatility: b.riskometer.basketVolatility } : null;
         n.basketExitCost = b.exitCost?.basketExitCost ?? null;
         ok.push(n);
@@ -176,14 +200,47 @@ export class SnapshotService {
       baskets,
       refreshCost: { coingecko: (this.deps.cg?.requestCount ?? 0) - cg0, solanaRpc: (this.deps.rpc.requestCount ?? 0) - rpc0, durationMs: Date.now() - t0 },
       universe: list,
+      // Last run's sparklines stay until the background pass replaces them.
+      sparks: this.current?.sparks ?? {},
     };
     this.current = snapshot;
     this.save(snapshot);
+    void this.fillSparks(snapshot);
     this.log(
       `updated: ${ok.length} basketable (${snapshot.narratives.duplicateCount} duplicate), ${failed.length} no_safe_basket, ${forming.length} forming; ` +
         `${snapshot.refreshCost.coingecko} CoinGecko + ${snapshot.refreshCost.solanaRpc} RPC calls in ${(snapshot.refreshCost.durationMs / 1000).toFixed(0)}s`,
     );
     return snapshot;
+  }
+
+  /**
+   * Computes each buyable theme's 7-day sparkline in the background (never inside a request), one theme at a time
+   * so CoinGecko isn't hammered (charts are cached an hour per coin), then saves the snapshot again.
+   */
+  sparksRunning: Promise<void> | null = null;
+  private fillSparks(s: Snapshot): Promise<void> {
+    const charts = this.deps.charts;
+    if (!charts || this.sparksRunning) return this.sparksRunning ?? Promise.resolve();
+    this.sparksRunning = (async () => {
+      const sparks: Record<string, Spark> = {};
+      for (const n of s.narratives.narratives) {
+        const b = s.baskets[n.id];
+        if (!b || b.status !== "ok") continue;
+        try {
+          const coins = b.tokens.map((t) => ({ symbol: t.symbol, mint: t.mint, weight: t.weight }));
+          const chart = await charts.basket(n.id, b.category.name, coins, "7d");
+          const spark = toSpark(chart.points.map((p) => p.basket), chart.change.basket);
+          if (spark) sparks[n.id] = spark;
+        } catch {
+          // No chart for this theme now: the card shows "No 7-day price history yet".
+        }
+      }
+      if (this.current === s) {
+        s.sparks = sparks;
+        this.save(s);
+      }
+    })().finally(() => (this.sparksRunning = null));
+    return this.sparksRunning;
   }
 
   private save(s: Snapshot): void {

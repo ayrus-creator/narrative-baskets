@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { Hono } from "hono";
+import { compress } from "hono/compress";
 import { cors } from "hono/cors";
 import { config } from "./config.js";
 import type { Deps } from "./context.js";
@@ -14,6 +15,7 @@ import { type CoinInfo, DemoError } from "./demo/devnet.js";
 import { TREND, coinIndex, themeStatus } from "./demo/guardian.js";
 import { plainFailure } from "./engine/explain.js";
 import type { Snapshot, SnapshotService } from "./snapshot.js";
+import type { NarrativeSummary } from "./engine/narratives.js";
 import { SiwsError, SiwsService, type SignInPayload, type SignInResult } from "./identity/siws.js";
 import { SwapRequestError, buildSwaps, validateSwapRequest } from "./swap/build.js";
 
@@ -73,6 +75,8 @@ export interface AppOptions {
 
 export function createApp(deps: Deps, snapshots: SnapshotService, opts: AppOptions = {}) {
   const app = new Hono();
+  // gzip JSON for the phone (the theme list shrinks ~5x).
+  app.use("*", compress());
   app.use("*", cors({ origin: opts.corsOrigin ?? "*", allowMethods: ["GET", "POST", "OPTIONS"], allowHeaders: ["Content-Type"] }));
   const buildLimit = new IpRateLimit(config.swap.buildsPerIpPerMinute);
   // Behind Render's proxy the client IP is the first x-forwarded-for entry.
@@ -92,6 +96,7 @@ export function createApp(deps: Deps, snapshots: SnapshotService, opts: AppOptio
     if (!s) return c.json(warmingUp, 503, { "Retry-After": "60" });
     const all = c.req.query("all") === "1";
     const n = s.narratives;
+    if (c.req.query("lite") === "1") return c.json(liteList(s, all), 200, { "cache-control": "no-cache" });
     return c.json({
       updatedAt: s.updatedAt,
       universeUpdatedAt: s.universeUpdatedAt,
@@ -472,4 +477,34 @@ export function createApp(deps: Deps, snapshots: SnapshotService, opts: AppOptio
   });
 
   return app;
+}
+
+/**
+ * The theme list as the app draws it (GET /narratives?lite=1): only the fields the cards use, each buyable theme
+ * with its precomputed sparkline. Heavy per-theme details (coins' checks, charts, holders) stay on GET /baskets/:id.
+ */
+export function liteList(s: Snapshot, all = false) {
+  const theme = (n: NarrativeSummary) => ({
+    id: n.id,
+    name: n.name,
+    flag: n.flag,
+    solanaTokenCount: n.solanaTokenCount,
+    heat: { label: n.heat.label, score: n.heat.score, temperature: n.heat.temperature, relativeStrength: n.heat.relativeStrength },
+    staying: n.staying ? { kind: n.staying.kind, label: n.staying.label } : undefined,
+    gates: { passed: n.gates.passed, failed: n.gates.failed, topFailureReasons: n.gates.topFailureReasons },
+    ...(n.basket ? { basket: { tokens: n.basket.tokens } } : {}),
+    ...(n.riskometer ? { riskometer: n.riskometer } : {}),
+    ...(n.basketExitCost != null ? { basketExitCost: n.basketExitCost } : {}),
+    ...(n.small ? { small: true } : {}),
+    ...(n.passingTokens ? { passingTokens: n.passingTokens, needed: n.needed } : {}),
+    ...(s.sparks?.[n.id] ? { spark: s.sparks[n.id] } : {}),
+  });
+  const list = all ? s.narratives.narratives : s.narratives.narratives.filter((x) => !x.duplicate_of);
+  return {
+    updatedAt: s.updatedAt,
+    universeUpdatedAt: s.universeUpdatedAt,
+    basketUsd: s.basketUsd,
+    narratives: list.map(theme),
+    watchlist: s.narratives.watchlist.map(theme),
+  };
 }

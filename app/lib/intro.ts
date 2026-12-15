@@ -1,5 +1,3 @@
-import { makeMutable } from 'react-native-reanimated'
-
 /** The cold-start intro: the coin ring alone, centred, with "Orbit" fading in, while themes load. */
 export const INTRO_MIN_MS = 3_000
 export const INTRO_MAX_MS = 5_000
@@ -15,19 +13,29 @@ export function introEndMs(readyAtMs: number | null): number {
 
 export const canSkipIntro = (elapsedMs: number) => elapsedMs >= INTRO_SKIP_AFTER_MS
 
-/**
- * Shared by the intro and the space background (different trees): 0 while the intro plays, 1 once the app is
- * shown. `ringPose` moves the background ring from the centre to its spot; `appFade` fades the app in.
- */
-export const introRingPose = makeMutable(1)
-export const introAppFade = makeMutable(1)
+/** The letters' flip into coins, and the coins pulling apart into the ring (ms from launch). */
+export const INTRO_LETTERS_MS = 600
+export const INTRO_FLIP_AT = 800
+export const INTRO_FLIP_MS = 1_000
+export const INTRO_GATHER_AT = 1_900
+export const INTRO_GATHER_MS = 1_000
+/** If anything holds the intro up, the app shows anyway this long after launch. */
+export const INTRO_FAILSAFE_MS = INTRO_MAX_MS + 3_000
+
+export const INTRO_WORD = 'ORBIT'
+
+/** Which ring coin each letter becomes: spread evenly round a ring of `n` coins. */
+export const letterRingIndex = (j: number, n: number) => Math.round((j * n) / INTRO_WORD.length) % n
 
 let played = false
 /** True once per process: a cold start. Resuming from the background keeps the JS alive, so no replay. */
 export function claimIntro(): boolean {
   if (played) return false
   played = true
-  introRingPose.set(0)
-  introAppFade.set(0)
   return true
+}
+
+/** Tests. */
+export function resetIntro() {
+  played = false
 }

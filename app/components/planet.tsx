@@ -430,6 +430,8 @@ interface PlanetProps {
   /** The system's clock: the surface turns with it (`spin` turns per clock turn). Without it, its own slow clock. */
   t?: SharedValue<number>
   spin?: number
+  /** Surface texture and its turning; off for list cards on low-end phones (fewer layers). */
+  detail?: boolean
 }
 
 /**
@@ -454,6 +456,7 @@ function PlanetBody({
   heat,
   temperature,
   morphFrom,
+  detail = true,
   t,
   spin,
 }: PlanetProps & { t: SharedValue<number>; spin: number }) {
@@ -529,13 +532,13 @@ function PlanetBody({
               <Fade temp={temp} of={giantMix}>
                 <Ball uid={`g${uid}`} size={size} col={GIANT} />
               </Fade>
-              <Surface kind="star" size={size} seed={id} t={t} spin={spin} />
+              {detail ? <Surface kind="star" size={size} seed={id} t={t} spin={spin} /> : null}
             </>
           ) : null}
           {layers.planet ? (
             <Fade temp={temp} of={planetMix}>
               <Ball uid={`p${uid}`} size={size} col={PLANET} />
-              <Surface kind="planet" size={size} seed={id} t={t} spin={spin} />
+              {detail ? <Surface kind="planet" size={size} seed={id} t={t} spin={spin} /> : null}
             </Fade>
           ) : null}
           <Svg width={size} height={size} style={fill}>

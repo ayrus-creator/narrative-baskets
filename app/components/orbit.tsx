@@ -1,15 +1,17 @@
-import { useState } from 'react'
-import { LayoutChangeEvent, Pressable, StyleProp, View, ViewStyle } from 'react-native'
+import { useMemo, useState } from 'react'
+import { LayoutChangeEvent, Pressable, StyleProp, View, ViewStyle, useWindowDimensions } from 'react-native'
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated'
-import { CoinArt, ShineBand, faceDiameter } from '@/components/chrome-coin'
+import { CoinArt, coinSizeOf, thickOf } from '@/components/chrome-coin'
 import { Planet, heatTurnMs } from '@/components/planet'
 import type { HeatLabel } from '@/lib/api'
 import { knownLogo } from '@/lib/known-coins'
-import { orbitDepth, orbitPoint, orbitPose, orbitZ, useOrbitClock } from '@/lib/orbit'
+import { orbitPoint, orbitPose, orbitZ, useOrbitClock } from '@/lib/orbit'
 
 export interface MoonCoin {
   symbol: string
   image?: string | null
+  /** Sizes the coin against the others in its system (log scale). */
+  marketCapUsd?: number | null
 }
 
 /** The geometry of one system: centre, radii, tilt (radians) and moon size. */
@@ -20,48 +22,47 @@ export interface OrbitFrame {
   ry: number
   tilt: number
   size: number
+  /** The planet's (largest) size; older frames derive it from the radii. */
+  planet?: number
 }
 
-/** A system's frame for a box: the orbit fills ~3/4 of the width, flattened and tilted like the coin ring. */
-export function frameFor(width: number, height: number, moons: number, tilt = -0.14): OrbitFrame {
-  const size = Math.min(width * 0.22, height * 0.34, 96) * (moons > 6 ? 0.85 : 1)
-  return { cx: width / 2, cy: height / 2, rx: width * 0.38, ry: Math.min(height * 0.2, width * 0.12), tilt, size }
+/**
+ * A system's frame for a box: the planet is the hero (about 42% of the width), the moons ride one tidy ring close
+ * around it, all in the same plane with one shared tilt. `planet` is the largest the body gets (a giant).
+ */
+export function frameFor(width: number, height: number, moons: number, tilt = -0.16): OrbitFrame {
+  const planet = Math.min(width * 0.42, height * 0.66, 190)
+  const rx = Math.min(width * 0.44, planet * 0.92)
+  const ry = Math.min(height * 0.2, rx * 0.3)
+  const size = planet * (moons > 6 ? 0.27 : 0.32)
+  return { cx: width / 2, cy: height / 2, rx, ry, tilt, size, planet }
 }
 
 /** The planet's size in a frame. */
-export const planetSize = (f: OrbitFrame) => Math.min(f.ry * 2.6, f.rx * 0.95, f.size * 1.5)
+export const planetSize = (f: OrbitFrame) => f.planet ?? Math.min(f.ry * 2.6, f.rx * 0.95, f.size * 1.5)
 
-/**
- * Each moon's own lane in a system: a speed (whole eighths of the clock, so an 8-turn loop stays seamless), a
- * distance (a share of the orbit's radii) and a slight extra tilt. Deterministic by index.
- */
-export const MOON_SPEEDS = [8, 9, 7, 10, 8, 11, 7, 9, 10, 6].map((n) => n / 8)
-const MOON_DISTANCE = [1, 0.84, 1.1, 0.92, 1.04, 0.8, 1.12, 0.88, 0.96, 1.08]
-const MOON_TILT = [0, 0.05, -0.04, 0.03, -0.06, 0.04, -0.02, 0.06, -0.05, 0.02]
-/** Clock turns per loop for systems with lanes (see useOrbitClock's `turns`). */
+/** Clock turns per loop (see useOrbitClock's `turns`): coin spins are whole multiples of 1/LANE_TURNS. */
 export const LANE_TURNS = 8
+/** Orbits run this much faster than the base `turnMs` of each system (hotter faster still). */
+export const ORBIT_SPEEDUP = 1.8
 
-/** Moon `i`'s lane in `frame`: its frame (radii and tilt) and speed. */
-export function moonLane(frame: OrbitFrame, i: number): { frame: OrbitFrame; speed: number } {
-  const j = i % MOON_SPEEDS.length
-  const k = MOON_DISTANCE[j]!
-  return {
-    frame: { ...frame, rx: frame.rx * k, ry: frame.ry * k, tilt: frame.tilt + MOON_TILT[j]! },
-    speed: MOON_SPEEDS[j]!,
-  }
-}
+/** Coin `i`'s own turn: a slow spin on its axis, at a slightly different rate per coin (per orbit-clock turn). */
+const SPINS = [2, 2.25, 1.75, 2.5, 2.125, 1.875, 2.375, 1.625, 2.25, 2]
+export const coinSpin = (i: number) => ({ k: SPINS[i % SPINS.length]!, phase: i * 1.3 })
 
 /**
- * One body circling the centre at `phase` along the shared clock `t` (at `speed` times it): position on the
- * tilted ellipse, depth scale and fade (smaller and dimmer behind), zIndex by depth (the planet sits at 50), its
- * own Y-axis turn, and a shine as it passes the front. `onPress` makes it tappable.
+ * One coin circling the centre at `phase` along the shared clock `t`: its spot on the tilted ellipse, smaller and
+ * darker behind the planet, bigger and brighter in front, stacked by depth (the planet sits at 50), and turning
+ * on its own axis (face, edge, face). `scale` and `thick`: its size and edge by market cap. `onPress`: tappable.
  */
 export function OrbitMoon({
   coin,
   phase,
   t,
   frame,
-  speed = 1,
+  index = 0,
+  scale = 1,
+  thick = 0.13,
   shine = true,
   depthSort = true,
   label,
@@ -71,28 +72,36 @@ export function OrbitMoon({
   phase: number
   t: SharedValue<number>
   frame: OrbitFrame
-  speed?: number
+  /** Which coin it is (its own spin rate). */
+  index?: number
+  scale?: number
+  thick?: number
   shine?: boolean
   /** Re-stack front and back moons (needed around a planet; off for the dimmed background ring). */
   depthSort?: boolean
   label?: string
   onPress?: () => void
+  /** Kept for callers; moons all move at the system's speed. */
+  speed?: number
 }) {
-  const { cx, cy, rx, ry, tilt, size } = frame
-  const d = faceDiameter(size)
+  const { cx, cy, rx, ry, tilt } = frame
+  const size = frame.size * scale
   const style = useAnimatedStyle(() => {
-    const a = t.value * speed + phase
+    const a = t.value + phase
     const p = orbitPose(a)
     const pt = orbitPoint(a, rx, ry, tilt)
-    const transform = [{ translateX: pt.x }, { translateY: pt.y }, { scale: p.scale }, { scaleX: p.turn }]
+    const transform = [{ translateX: pt.x }, { translateY: pt.y }, { scale: p.scale }]
     return depthSort ? { zIndex: orbitZ(a), opacity: p.opacity, transform } : { opacity: p.opacity, transform }
   })
+  const spin = coinSpin(index)
   const art = (
     <CoinArt
       symbol={coin.symbol}
       image={coin.image ?? knownLogo(coin.symbol)}
       size={size}
-      faceChildren={shine ? <MoonShine d={d} t={t} phase={phase} speed={speed} /> : null}
+      thick={thick}
+      shine={shine}
+      turn={{ t, k: spin.k, phase: spin.phase }}
     />
   )
   return (
@@ -111,16 +120,6 @@ export function OrbitMoon({
   )
 }
 
-/** The shine band crossing a moon's face as it passes the front; its own component so moons without it skip it. */
-function MoonShine({ d, t, phase, speed }: { d: number; t: SharedValue<number>; phase: number; speed: number }) {
-  const style = useAnimatedStyle(() => {
-    const a = t.value * speed + phase
-    const front = Math.min(1, Math.max(0, (orbitDepth(a) - 0.82) / 0.18))
-    return { opacity: front, transform: [{ translateX: -Math.cos(a) * d * 1.6 }, { rotate: '20deg' }] }
-  })
-  return <ShineBand d={d} style={style} />
-}
-
 /** The planet in the middle of a frame, between the back and front moons; its surface turns with `t`. */
 export function PlanetAt({
   frame,
@@ -129,6 +128,7 @@ export function PlanetAt({
   heat,
   temperature,
   morphFrom,
+  detail = true,
   t,
 }: {
   frame: OrbitFrame
@@ -137,6 +137,8 @@ export function PlanetAt({
   heat?: HeatLabel
   temperature?: number | null
   morphFrom?: number | null
+  /** Surface texture and turning (off for list cards on low-end phones). */
+  detail?: boolean
   t?: SharedValue<number>
 }) {
   const s = planetSize(frame)
@@ -149,6 +151,7 @@ export function PlanetAt({
         heat={heat}
         temperature={temperature}
         morphFrom={morphFrom}
+        detail={detail}
         t={t}
         spin={2 / LANE_TURNS}
       />
@@ -159,11 +162,18 @@ export function PlanetAt({
 /** A spacing of `n` phases around the orbit. */
 export const phases = (n: number) => Array.from({ length: n }, (_, i) => (i / Math.max(1, n)) * Math.PI * 2)
 
+/** A width to draw the first frame with before layout reports the real one (so a card is never blank). */
+const useFirstWidth = (estimate?: number) => {
+  const win = useWindowDimensions().width
+  return estimate ?? Math.max(200, win - 56)
+}
+
 /**
- * A theme's planet with its coins circling as moons, each in its own lane (speed, distance, tilt), passing behind
- * and in front of the planet. One shared clock per system, on the UI thread: `turnMs` is one orbit at base speed
- * (hotter is faster: a cold planet's coins 1.6x slower, a giant's fastest). It stops when `paused`, off-screen, in the background, while a list
- * scrolls, and with reduce motion. `onMoonPress` makes each moon tappable (the theme screen).
+ * A theme's planet with its coins as moons: one tidy ring, evenly spaced, in one plane, passing behind and in
+ * front of the planet; each coin turns on its own axis and is sized by market cap. One shared clock on the UI
+ * thread: `turnMs` is one orbit at base speed (sped up by ORBIT_SPEEDUP; hotter is faster). It holds still when
+ * `paused` (a list card that isn't one of the 1-2 settled on screen), in the background, while a list scrolls,
+ * and with reduce motion; a still system is always drawn, never blank. `onMoonPress`: tappable moons.
  */
 export function OrbitSystem({
   id,
@@ -178,6 +188,8 @@ export function OrbitSystem({
   morphFrom,
   label,
   paused = false,
+  detail = true,
+  estimatedWidth,
   onMoonPress,
   moonLabel,
   style,
@@ -196,16 +208,28 @@ export function OrbitSystem({
   shine?: boolean
   label?: string
   paused?: boolean
+  detail?: boolean
+  estimatedWidth?: number
   onMoonPress?: (i: number) => void
   /** Screen-reader label of moon `i` when moons are tappable. */
   moonLabel?: (i: number) => string
   style?: StyleProp<ViewStyle>
 }) {
-  const [width, setWidth] = useState(0)
-  const t = useOrbitClock({ turnMs: heatTurnMs(turnMs, heat, temperature), paused, turns: LANE_TURNS })
-  const shown = moons.slice(0, max)
+  const first = useFirstWidth(estimatedWidth)
+  const [measured, setWidth] = useState(0)
+  const width = measured || first
+  const t = useOrbitClock({
+    turnMs: heatTurnMs(turnMs / ORBIT_SPEEDUP, heat, temperature),
+    paused,
+    turns: LANE_TURNS,
+  })
+  const shown = useMemo(() => moons.slice(0, max), [moons, max])
+  const sizes = useMemo(() => {
+    const caps = shown.map((m) => m.marketCapUsd)
+    return shown.map((m) => coinSizeOf(m.marketCapUsd, caps))
+  }, [shown])
   const onLayout = (e: LayoutChangeEvent) => setWidth(Math.round(e.nativeEvent.layout.width))
-  const frame = width > 0 ? frameFor(width, height, shown.length) : null
+  const frame = frameFor(width, height, shown.length)
   const ph = phases(shown.length)
   const interactive = !!onMoonPress
   return (
@@ -218,35 +242,31 @@ export function OrbitSystem({
         interactive ? undefined : (label ?? `${name}: ${shown.length} moons, ${shown.map((m) => m.symbol).join(', ')}`)
       }
     >
-      {frame ? (
-        <>
-          <PlanetAt
-            frame={frame}
-            id={id}
-            name={name}
-            heat={heat}
-            temperature={temperature}
-            morphFrom={morphFrom}
-            t={t}
-          />
-          {shown.map((m, i) => {
-            const lane = moonLane(frame, i)
-            return (
-              <OrbitMoon
-                key={`${m.symbol}${i}`}
-                coin={m}
-                phase={ph[i]!}
-                t={t}
-                frame={lane.frame}
-                speed={lane.speed}
-                shine={shine}
-                label={moonLabel ? moonLabel(i) : `${m.symbol} moon`}
-                onPress={onMoonPress ? () => onMoonPress(i) : undefined}
-              />
-            )
-          })}
-        </>
-      ) : null}
+      <PlanetAt
+        frame={frame}
+        id={id}
+        name={name}
+        heat={heat}
+        temperature={temperature}
+        morphFrom={morphFrom}
+        detail={detail}
+        t={t}
+      />
+      {shown.map((m, i) => (
+        <OrbitMoon
+          key={`${m.symbol}${i}`}
+          coin={m}
+          index={i}
+          phase={ph[i]!}
+          t={t}
+          frame={frame}
+          scale={sizes[i]!}
+          thick={thickOf(sizes[i]!)}
+          shine={shine}
+          label={moonLabel ? moonLabel(i) : `${m.symbol} moon`}
+          onPress={onMoonPress ? () => onMoonPress(i) : undefined}
+        />
+      ))}
     </View>
   )
 }

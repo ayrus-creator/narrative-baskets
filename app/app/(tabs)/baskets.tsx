@@ -198,8 +198,10 @@ function PurchaseCard({
           heat={theme.data?.heat.label}
           temperature={theme.data?.heat.temperature}
           moons={p.coins}
-          height={110}
+          height={170}
           turnMs={40_000}
+          paused
+          detail={false}
         />
         <BasketSparkline categoryId={p.categoryId} />
         {v.coins.map((c) => (

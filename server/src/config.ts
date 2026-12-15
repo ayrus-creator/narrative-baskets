@@ -153,7 +153,7 @@ export const config = {
 
   snapshot: {
     /** Full baskets (with Jupiter exit quotes) are rebuilt this often. */
-    basketIntervalMin: 15,
+    basketIntervalMin: 10,
     /**
      * Which themes are basketable is rediscovered this often: a scan of every non-blocklisted
      * category and its tokens, the main CoinGecko cost. 3 h keeps a 500k-call/month plan comfortable.

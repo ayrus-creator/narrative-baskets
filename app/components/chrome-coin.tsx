@@ -1,7 +1,7 @@
 import { Image as CachedImage } from 'expo-image'
 import { LinearGradient } from 'expo-linear-gradient'
-import { useEffect, useId, type ComponentProps, type ReactNode } from 'react'
-import { Image, Platform, StyleProp, Text, View, ViewStyle } from 'react-native'
+import { memo, useEffect, type ComponentProps, type ReactNode } from 'react'
+import { StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native'
 import Animated, {
   Easing,
   cancelAnimation,
@@ -9,96 +9,146 @@ import Animated, {
   useSharedValue,
   withDelay,
   withRepeat,
-  withSequence,
   withTiming,
+  type SharedValue,
 } from 'react-native-reanimated'
-import Svg, { Defs, Image as SvgImage, LinearGradient as SvgGradient, Mask, Path, Rect, Stop } from 'react-native-svg'
+import Svg, { Path, Rect } from 'react-native-svg'
 import { fonts } from '@/components/theme'
-import coinArt from '@/assets/3d/coin/coin.webp'
 import { type CoinTint, useCoinTint } from '@/lib/coin-colors'
 import { knownLogo } from '@/lib/known-coins'
 import { useMotion } from '@/lib/motion'
 import { useIsScrolling } from '@/lib/scroll-activity'
 
-/** The photographed chrome coin (assets/3d/coin, made by assets/3d/process-art.mjs), seen at three quarters. */
-export const COIN_ART = coinArt
-
 /**
- * Where the coin's flat face sits in the art, as fractions of its square: an ellipse centred at (FX, FY) with
- * radii FRX x FRY, turned FROT degrees. A circle of diameter 2*FRY, turned, squeezed and turned back, fits it.
+ * Every coin in the app is one drawn 2.5D metal disc (no bitmap art, no blend modes): a face in the coin's own
+ * tint with a raised rim and the logo, a back disc and an edge band between them whose width follows the turn
+ * angle, so a turning coin shows its face, then its thick edge, then its face again; and a highlight that sweeps
+ * across as it turns. Static coins rest at a slight angle so their rim shows. Transforms only.
  */
-const FX = 0.47
-const FY = 0.5
-const FRX = 0.345
-const FRY = 0.4
-const FROT = 20
-const FACE_TRANSFORM = [{ rotate: `${FROT}deg` }, { scaleX: FRX / FRY }, { rotate: `${-FROT}deg` }]
 
-/** Diameter of the face circle for a coin of `size`. */
-export const faceDiameter = (size: number) => size * FRY * 2
+/** The coin's diameter within its box (the rest is room for the edge as it turns). */
+const DISC = 0.9
+/** Edge thickness as a share of the diameter, by size class (see coinSizeOf). */
+export const THICK_MIN = 0.1
+export const THICK_MAX = 0.17
+/** The angle a still coin rests at (radians): enough to show the rim. */
+export const REST_ANGLE = 0.42
+
+/** Diameter of the face for a coin of `size`. */
+export const faceDiameter = (size: number) => size * DISC
 
 export type CoinFinish = 'chrome' | 'dark'
 
 const short = (symbol: string) => symbol.replace(/^\$/, '').slice(0, 4).toUpperCase()
 
-/**
- * The coin's face: the token logo (or the symbol) engraved in the middle, clipped to the face; `children` are drawn
- * on the face too (a shine band). Logos are cached in memory and on disk.
- */
+/** Mixes two "#rrggbb" colours. */
+export function mixHex(a: string, b: string, t: number): string {
+  const p = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16))
+  const x = p(a)
+  const y = p(b)
+  return `#${x
+    .map((v, i) =>
+      Math.round(v + (y[i]! - v) * t)
+        .toString(16)
+        .padStart(2, '0'),
+    )
+    .join('')}`
+}
+
+const SILVER = '#B9BDC5'
+
+/** The metal of a coin in its tint (silver without one): face, bevel and edge colours. */
+export function metalOf(tint: CoinTint | null) {
+  const a = tint?.[0] ?? SILVER
+  const b = tint?.[1] ?? a
+  return {
+    face: [
+      mixHex(a, '#FFFFFF', 0.62),
+      mixHex(a, '#FFFFFF', 0.12),
+      mixHex(b, '#000000', 0.32),
+      mixHex(b, '#FFFFFF', 0.3),
+    ] as const,
+    well: [mixHex(a, '#000000', 0.22), mixHex(b, '#FFFFFF', 0.4)] as const,
+    edge: [mixHex(a, '#FFFFFF', 0.25), mixHex(a, '#000000', 0.25), mixHex(b, '#000000', 0.62)] as const,
+    back: mixHex(b, '#000000', 0.55),
+  }
+}
+
+/** Size of a coin by market cap within its set (log scale): 0.78x for the smallest up to 1.18x for the largest. */
+export function coinSizeOf(marketCapUsd: number | null | undefined, all: (number | null | undefined)[]): number {
+  const logs = all.filter((m): m is number => m != null && m > 0).map(Math.log10)
+  if (marketCapUsd == null || !(marketCapUsd > 0) || logs.length < 2) return 1
+  const lo = Math.min(...logs)
+  const hi = Math.max(...logs)
+  if (hi - lo < 0.05) return 1
+  return 0.78 + 0.4 * Math.min(1, Math.max(0, (Math.log10(marketCapUsd) - lo) / (hi - lo)))
+}
+
+/** Edge thickness (share of diameter) for a size from coinSizeOf: bigger coins are thicker. */
+export const thickOf = (k: number) => THICK_MIN + (THICK_MAX - THICK_MIN) * Math.min(1, Math.max(0, (k - 0.78) / 0.4))
+
+/** What drives a coin's turn: a fixed angle, or a clock (angle = t * k + phase). */
+export type CoinTurn = number | { t: SharedValue<number>; k: number; phase: number }
+
+const angleOf = (turn: CoinTurn) => {
+  'worklet'
+  return typeof turn === 'number' ? turn : turn.t.value * turn.k + turn.phase
+}
+
+/** The face: tinted metal, a raised rim (the bevelled well inside), the logo crisp in the middle. */
 function Face({
   symbol,
   image,
-  size,
+  d,
+  metal,
   children,
 }: {
   symbol: string
   image?: string | null
-  size: number
+  d: number
+  metal: ReturnType<typeof metalOf>
   children?: ReactNode
 }) {
-  const d = faceDiameter(size)
-  const logo = d * 0.64
-  const edge = Math.max(1, d * 0.025)
+  const well = d * 0.8
+  const logo = d * 0.6
   return (
     <View
-      pointerEvents="none"
       style={{
-        position: 'absolute',
-        left: size * FX - d / 2,
-        top: size * FY - d / 2,
         width: d,
         height: d,
         borderRadius: d / 2,
         overflow: 'hidden',
         alignItems: 'center',
         justifyContent: 'center',
-        transform: FACE_TRANSFORM,
       }}
     >
-      {/* The engraved well: a dark upper-left lip and a light lower-right one. */}
-      <View
+      <LinearGradient
+        colors={metal.face}
+        locations={[0, 0.42, 0.82, 1]}
+        start={{ x: 0.1, y: 0 }}
+        end={{ x: 0.9, y: 1 }}
+        style={StyleSheet.absoluteFill}
+      />
+      <LinearGradient
+        colors={metal.well}
+        start={{ x: 0.15, y: 0.1 }}
+        end={{ x: 0.85, y: 0.9 }}
         style={{
-          width: logo + edge * 2,
-          height: logo + edge * 2,
-          borderRadius: logo,
-          borderWidth: edge,
-          borderTopColor: 'rgba(20,10,12,0.55)',
-          borderLeftColor: 'rgba(20,10,12,0.45)',
-          borderBottomColor: 'rgba(255,255,255,0.75)',
-          borderRightColor: 'rgba(255,255,255,0.6)',
+          width: well,
+          height: well,
+          borderRadius: well / 2,
           alignItems: 'center',
           justifyContent: 'center',
           overflow: 'hidden',
-          backgroundColor: '#B9BBC0',
         }}
       >
         <Text
           style={{
             position: 'absolute',
-            color: '#2C2E35',
+            color: '#1E2026',
             fontFamily: fonts.display,
-            fontSize: logo * (short(symbol).length > 3 ? 0.26 : 0.32),
-            textShadowColor: 'rgba(255,255,255,0.8)',
+            fontSize: logo * (short(symbol).length > 3 ? 0.3 : 0.36),
+            textShadowColor: 'rgba(255,255,255,0.7)',
             textShadowOffset: { width: 0, height: 1 },
             textShadowRadius: 0,
           }}
@@ -114,94 +164,117 @@ function Face({
             style={{ width: logo, height: logo, borderRadius: logo / 2 }}
           />
         ) : null}
-        {/* A light varnish over the print (top-left light, bottom-right shade), thin so the logo stays crisp. */}
-        <LinearGradient
-          pointerEvents="none"
-          colors={['rgba(255,255,255,0.2)', 'rgba(255,255,255,0)', 'rgba(0,0,0,0.1)']}
-          locations={[0, 0.5, 1]}
-          start={{ x: 0.1, y: 0 }}
-          end={{ x: 0.9, y: 1 }}
-          style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }}
-        />
-      </View>
+      </LinearGradient>
       {children}
     </View>
   )
 }
 
-/**
- * `mixBlendMode: 'color'` recolours the chrome while keeping its light and shade (Android 10+ / iOS, New
- * Architecture). Without it, a faint wash instead of a flat coloured disc.
- */
-const BLEND = Platform.OS === 'ios' || (Platform.OS === 'android' && Number(Platform.Version) >= 29)
-const TINT_OPACITY = BLEND ? 0.85 : 0.3
-
-/**
- * The coin's own colour over the chrome art: the art's silhouette in the tint, blended as colour so highlights,
- * shading and the shine stay metal. One colour: the art itself, tinted. Two: a diagonal gradient masked by the
- * art (SOL's purple to teal).
- */
-export function TintLayer({ tint, size }: { tint: CoinTint; size: number }) {
-  const uid = useId().replace(/[^a-zA-Z0-9]/g, '')
-  const box = { position: 'absolute' as const, left: 0, top: 0, width: size, height: size }
+/** Thin ridges across the edge band (the coin's reeding). */
+const Reeds = memo(function Reeds({ thick, d }: { thick: number; d: number }) {
+  const n = Math.max(6, Math.round(d / 5))
   return (
-    <View
-      pointerEvents="none"
-      testID="coin-tint"
-      style={[box, { opacity: TINT_OPACITY }, BLEND ? { mixBlendMode: 'color' } : null]}
-    >
-      {tint.length === 1 ? (
-        <Image source={COIN_ART} tintColor={tint[0]} fadeDuration={0} style={{ width: size, height: size }} />
-      ) : (
-        <Svg width={size} height={size}>
-          <Defs>
-            <SvgGradient id={`t${uid}`} x1="0" y1="0" x2="1" y2="1">
-              {tint.map((c, i) => (
-                <Stop key={c} offset={i / (tint.length - 1)} stopColor={c} />
-              ))}
-            </SvgGradient>
-            <Mask id={`m${uid}`}>
-              <SvgImage href={COIN_ART} width={size} height={size} />
-            </Mask>
-          </Defs>
-          <Rect width={size} height={size} fill={`url(#t${uid})`} mask={`url(#m${uid})`} />
-        </Svg>
-      )}
-    </View>
+    <>
+      {Array.from({ length: n }, (_, i) => (
+        <View
+          key={i}
+          style={{
+            position: 'absolute',
+            left: 0,
+            width: thick,
+            top: ((i + 0.5) / n) * d,
+            height: 1,
+            backgroundColor: 'rgba(0,0,0,0.22)',
+          }}
+        />
+      ))}
+    </>
   )
-}
+})
 
 /**
- * The static coin: the chrome art in the coin's own tint, with the logo engraved. `finish="dark"` lays a dark silhouette of the coin over
- * it (locked coins). Transforms only, no blur: cheap enough for the 10-coin ring.
+ * The 2.5D coin, turning on its own vertical axis by `turn`. Layers: back disc, edge band, face (each squeezed
+ * and shifted by the angle), and the sweeping highlight on the face. `shine` off: one less moving layer.
  */
 export function CoinArt({
   symbol,
   image,
   size,
   finish = 'chrome',
+  turn = REST_ANGLE,
+  thick = 0.13,
+  shine = true,
   faceChildren,
 }: {
   symbol: string
   image?: string | null
   size: number
   finish?: CoinFinish
+  turn?: CoinTurn
+  /** Edge thickness, as a share of the diameter. */
+  thick?: number
+  shine?: boolean
   faceChildren?: ReactNode
 }) {
   const tint = useCoinTint(symbol, image)
+  const metal = metalOf(finish === 'chrome' ? tint : null)
+  const d = faceDiameter(size)
+  const w = d * thick
+  const inset = (size - d) / 2
+  const back = useAnimatedStyle(() => {
+    const a = angleOf(turn)
+    return { transform: [{ translateX: (-w / 2) * Math.sin(a) }, { scaleX: Math.max(0.02, Math.abs(Math.cos(a))) }] }
+  })
+  const band = useAnimatedStyle(() => ({ transform: [{ scaleX: Math.max(0.001, Math.abs(Math.sin(angleOf(turn)))) }] }))
+  const face = useAnimatedStyle(() => {
+    const a = angleOf(turn)
+    return { transform: [{ translateX: (w / 2) * Math.sin(a) }, { scaleX: Math.max(0.02, Math.abs(Math.cos(a))) }] }
+  })
+  const box = { position: 'absolute' as const, left: inset, top: inset, width: d, height: d }
   return (
-    <View style={{ width: size, height: size }}>
-      <Image source={COIN_ART} style={{ width: size, height: size }} fadeDuration={0} />
-      {tint && finish === 'chrome' ? <TintLayer tint={tint} size={size} /> : null}
-      <Face symbol={symbol} image={image} size={size}>
-        {faceChildren}
-      </Face>
+    <View style={{ width: size, height: size }} testID="coin">
+      <Animated.View style={[box, { borderRadius: d / 2, backgroundColor: metal.back }, back]} />
+      <Animated.View
+        style={[
+          {
+            position: 'absolute',
+            left: size / 2 - w / 2,
+            top: inset,
+            width: w,
+            height: d,
+            borderRadius: w / 2,
+            overflow: 'hidden',
+          },
+          band,
+        ]}
+      >
+        <LinearGradient
+          colors={metal.edge}
+          start={{ x: 0.5, y: 0 }}
+          end={{ x: 0.5, y: 1 }}
+          style={StyleSheet.absoluteFill}
+        />
+        <Reeds thick={w} d={d} />
+      </Animated.View>
+      <Animated.View style={[box, face]}>
+        <Face symbol={symbol} image={image} d={d} metal={metal}>
+          {shine && finish === 'chrome' ? <TurnShine d={d} turn={turn} /> : null}
+          {faceChildren}
+        </Face>
+      </Animated.View>
       {finish === 'dark' ? (
-        <Image
-          source={COIN_ART}
-          tintColor="#0B0607"
-          fadeDuration={0}
-          style={{ position: 'absolute', width: size, height: size, opacity: 0.74 }}
+        <View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            left: inset - w / 2,
+            top: inset,
+            width: d + w,
+            height: d,
+            borderRadius: d / 2,
+            backgroundColor: '#0B0607',
+            opacity: 0.74,
+          }}
         />
       ) : null}
     </View>
@@ -216,7 +289,7 @@ export function ShineBand({ d, style }: { d: number; style: ComponentProps<typeo
       style={[{ position: 'absolute', top: -d * 0.25, width: d * 0.4, height: d * 1.5 }, style]}
     >
       <LinearGradient
-        colors={['rgba(255,255,255,0)', 'rgba(255,255,255,0.45)', 'rgba(255,255,255,0)']}
+        colors={['rgba(255,255,255,0)', 'rgba(255,255,255,0.55)', 'rgba(255,255,255,0)']}
         start={{ x: 0, y: 0.5 }}
         end={{ x: 1, y: 0.5 }}
         style={{ flex: 1 }}
@@ -225,34 +298,22 @@ export function ShineBand({ d, style }: { d: number; style: ComponentProps<typeo
   )
 }
 
-/** A sweep across the face every few seconds; it rests while a list scrolls. */
-function Shine({ size, delay }: { size: number; delay: number }) {
-  const d = faceDiameter(size)
-  const x = useSharedValue(-1)
-  const scrolling = useIsScrolling()
-  useEffect(() => {
-    if (scrolling) return
-    x.set(
-      withDelay(
-        delay,
-        withRepeat(
-          withSequence(
-            withTiming(-1, { duration: 2600 }),
-            withTiming(1, { duration: 1100, easing: Easing.inOut(Easing.quad) }),
-          ),
-          -1,
-        ),
-      ),
-    )
-    return () => cancelAnimation(x)
-  }, [x, delay, scrolling])
-  const style = useAnimatedStyle(() => ({ transform: [{ translateX: x.value * d }, { rotate: '20deg' }] }))
+/** Light sweeping across the face as the coin turns (brightest at three quarters). */
+function TurnShine({ d, turn }: { d: number; turn: CoinTurn }) {
+  const style = useAnimatedStyle(() => {
+    const a = angleOf(turn)
+    const s = Math.sin(a)
+    return {
+      opacity: 0.25 + 0.75 * Math.abs(s),
+      transform: [{ translateX: -s * d * 0.75 + d * 0.3 }, { rotate: '20deg' }],
+    }
+  })
   return <ShineBand d={d} style={style} />
 }
 
 /**
- * A chrome coin with the token's logo engraved. `spin`: a slow idle Y-axis turn (scaleX); `shine`: a sweep across
- * the face. Both are off with reduce motion, and for the dark finish.
+ * A coin on its own (lists, the coin screen). `spin`: a slow turn on its own axis (one turn every 7 s), resting
+ * while a list scrolls and with reduce motion. Without it the coin rests at an angle that shows its rim.
  */
 export function ChromeCoin({
   symbol,
@@ -260,7 +321,6 @@ export function ChromeCoin({
   size = 48,
   finish = 'chrome',
   spin = false,
-  shine = true,
   delay = 0,
   style,
 }: {
@@ -270,37 +330,31 @@ export function ChromeCoin({
   finish?: CoinFinish
   spin?: boolean
   shine?: boolean
-  /** Offsets the loops so coins in a row don't move in lockstep. */
+  /** Offsets the turn so coins in a row don't move in lockstep. */
   delay?: number
   style?: StyleProp<ViewStyle>
 }) {
   const motion = useMotion()
   const scrolling = useIsScrolling()
   const turning = spin && motion && finish === 'chrome'
-  const t = useSharedValue(0)
+  const t = useSharedValue(REST_ANGLE)
   useEffect(() => {
     if (!turning || scrolling) return
-    // From where it rested (after a scroll), one turn every 7 s.
-    const from = t.get() % 1
-    t.set(withDelay(delay, withRepeat(withTiming(from + 1, { duration: 7000, easing: Easing.linear }), -1)))
+    const from = t.get()
+    t.set(withDelay(delay, withRepeat(withTiming(from + Math.PI * 2, { duration: 7000, easing: Easing.linear }), -1)))
     return () => cancelAnimation(t)
   }, [t, turning, delay, scrolling])
-  const spinStyle = useAnimatedStyle(() => ({
-    transform: [{ scaleX: Math.max(0.06, Math.abs(Math.cos(t.value * Math.PI * 2))) }],
-  }))
   return (
-    <Animated.View
-      accessibilityLabel={`${symbol} coin`}
-      style={[{ width: size, height: size }, style, turning ? spinStyle : null]}
-    >
+    <View accessibilityLabel={`${symbol} coin`} style={[{ width: size, height: size }, style]}>
       <CoinArt
         symbol={symbol}
         image={image ?? knownLogo(symbol)}
         size={size}
         finish={finish}
-        faceChildren={shine && motion && finish === 'chrome' ? <Shine size={size} delay={delay} /> : null}
+        turn={turning ? { t, k: 1, phase: 0 } : REST_ANGLE}
+        shine={turning}
       />
-    </Animated.View>
+    </View>
   )
 }
 

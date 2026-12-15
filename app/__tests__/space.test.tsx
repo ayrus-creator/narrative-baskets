@@ -3,7 +3,8 @@ import { cleanup, fireEvent, render } from '@testing-library/react-native'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('expo-router', () => ({ router: { push: vi.fn() } }))
-import { LANE_TURNS, OrbitSystem, moonLane } from '@/components/orbit'
+import { LANE_TURNS, ORBIT_SPEEDUP, OrbitSystem, coinSpin, frameFor, phases, planetSize } from '@/components/orbit'
+import { coinSizeOf, thickOf } from '@/components/chrome-coin'
 import { ThemeCard, WatchCard } from '@/components/theme-cards'
 import { RowVisibility } from '@/components/theme-list'
 import { COOLING_SLOWDOWN, Planet, bodyKind, heatTurnMs } from '@/components/planet'
@@ -201,26 +202,51 @@ describe('space background', () => {
 })
 
 describe('coins orbiting their planet', () => {
-  it('each moon has its own lane: a different speed and distance, seamless over one 8-turn loop', () => {
-    const frame = { cx: 100, cy: 60, rx: 80, ry: 20, tilt: -0.2, size: 30 }
-    const lanes = [0, 1, 2, 3].map((i) => moonLane(frame, i))
-    expect(new Set(lanes.map((l) => l.speed)).size).toBe(4)
-    expect(new Set(lanes.map((l) => l.frame.rx)).size).toBe(4)
-    for (const l of lanes) {
-      expect(Number.isInteger(l.speed * LANE_TURNS)).toBe(true)
-      expect(l.frame.rx).toBeGreaterThan(60)
-      expect(l.frame.rx).toBeLessThan(95)
-    }
+  it('moons ride one tidy ring: same plane, evenly spaced, close to a hero-sized planet', () => {
+    const f = frameFor(340, 200, 4)
+    // The planet is the hero: about 42% of the card width.
+    expect(planetSize(f) / 340).toBeGreaterThan(0.38)
+    // The moons ride just outside it, not scattered far away.
+    expect(f.rx).toBeLessThan(planetSize(f) * 1.0)
+    expect(f.rx).toBeGreaterThan(planetSize(f) * 0.5)
+    expect(phases(4)).toEqual([0, Math.PI / 2, Math.PI, (3 * Math.PI) / 2])
+    expect(ORBIT_SPEEDUP).toBe(1.8)
   })
 
-  it('only the cards on screen animate: list visibility per row', () => {
-    const v = new RowVisibility()
-    expect(v.isVisible('t-a')).toBe(true)
+  it('each coin turns on its own axis at a slightly different rate, seamless over one loop', () => {
+    const spins = [0, 1, 2, 3, 4].map((i) => coinSpin(i).k)
+    expect(new Set(spins).size).toBe(5)
+    for (const k of spins) expect(Number.isInteger(k * LANE_TURNS)).toBe(true)
+  })
+
+  it('coins are sized by market cap (log scale, clamped) and bigger ones are thicker', () => {
+    const caps = [1e7, 1e9, 1e11]
+    const [small, mid, big] = caps.map((c) => coinSizeOf(c, caps))
+    expect(small).toBeCloseTo(0.78)
+    expect(big).toBeCloseTo(1.18)
+    expect(mid).toBeCloseTo(0.98)
+    expect(coinSizeOf(null, caps)).toBe(1)
+    expect(thickOf(big!)).toBeGreaterThan(thickOf(small!))
+  })
+
+  it('in a list only the first 2 cards fully on screen animate; everything else is a still frame', () => {
+    const seen: string[] = []
+    const v = new RowVisibility((n) => seen.push(n.id))
+    expect(v.isActive('t-a')).toBe(false)
     let calls = 0
     const off = v.subscribe(() => calls++)
-    v.onViewableItemsChanged({ viewableItems: [{ key: 't-a' }] as never })
-    expect(v.isVisible('t-a')).toBe(true)
-    expect(v.isVisible('t-b')).toBe(false)
+    const row = (id: string, type = 'theme') => ({
+      key: `t-${id}`,
+      isViewable: true,
+      item: { type, key: `t-${id}`, n: { id } },
+    })
+    v.onViewableItemsChanged({ viewableItems: [row('a'), row('b'), row('c'), row('s', 'section')] as never })
+    expect(['t-a', 't-b', 't-c'].map(v.isActive)).toEqual([true, true, false])
+    expect(calls).toBe(1)
+    // Theme screens of cards in view are prefetched.
+    expect(seen).toEqual(['a', 'b', 'c'])
+    // The same set again: no re-render.
+    v.onViewableItemsChanged({ viewableItems: [row('a'), row('b')] as never })
     expect(calls).toBe(1)
     off()
   })

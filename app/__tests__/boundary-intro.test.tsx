@@ -1,0 +1,69 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, fireEvent, render } from '@testing-library/react-native'
+import { useState } from 'react'
+import { Text } from 'react-native'
+import { useSharedValue } from 'react-native-reanimated'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ErrorBoundary } from '@/components/error-boundary'
+import { Intro } from '@/components/intro'
+import { INTRO_FAILSAFE_MS, INTRO_MAX_MS, claimIntro, letterRingIndex, resetIntro } from '@/lib/intro'
+
+afterEach(async () => {
+  await cleanup()
+  vi.restoreAllMocks()
+})
+
+let crash = true
+function Boom() {
+  if (crash) throw new Error('boom')
+  return <Text>All good</Text>
+}
+
+describe('error boundary', () => {
+  it('shows a friendly retry instead of a blank screen, and Try again remounts the screen', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    crash = true
+    const s = await render(
+      <ErrorBoundary>
+        <Boom />
+      </ErrorBoundary>,
+    )
+    expect(s.getByText('Something slipped out of orbit')).toBeTruthy()
+    crash = false
+    await fireEvent.press(s.getByText('Try again'))
+    expect(s.getByText('All good')).toBeTruthy()
+  })
+})
+
+describe('cold-start intro', () => {
+  it('plays once per launch, and a failsafe always shows the app', () => {
+    resetIntro()
+    expect(claimIntro()).toBe(true)
+    expect(claimIntro()).toBe(false)
+    expect(INTRO_FAILSAFE_MS).toBeGreaterThan(INTRO_MAX_MS)
+  })
+
+  it('each letter of ORBIT becomes a ring coin, spread evenly round the ring', () => {
+    expect([0, 1, 2, 3, 4].map((j) => letterRingIndex(j, 10))).toEqual([0, 2, 4, 6, 8])
+    expect(new Set([0, 1, 2, 3, 4].map((j) => letterRingIndex(j, 7))).size).toBe(5)
+  })
+
+  it('starts with the word ORBIT; with reduce motion it is the word alone (no coins)', async () => {
+    function Host() {
+      const pose = useSharedValue(0)
+      const show = useSharedValue(0)
+      const fade = useSharedValue(0)
+      const clock = useSharedValue(0)
+      const [values] = useState(() => ({ pose, show }))
+      return <Intro values={values} appFade={fade} clock={clock} onDone={() => undefined} />
+    }
+    const qc = new QueryClient({ defaultOptions: { queries: { enabled: false } } })
+    const s = await render(
+      <QueryClientProvider client={qc}>
+        <Host />
+      </QueryClientProvider>,
+    )
+    expect(['O', 'R', 'B', 'I', 'T'].map((ch) => s.getByText(ch))).toHaveLength(5)
+    expect(s.queryAllByTestId('intro-coin')).toHaveLength(0)
+  })
+})

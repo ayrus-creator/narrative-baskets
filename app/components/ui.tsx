@@ -188,9 +188,16 @@ export const RiskPill = ({ level }: { level: RiskLevel }) => <Pill text={riskLab
 export function Card({
   children,
   onPress,
+  onPressIn,
   accent,
   style,
-}: PropsWithChildren<{ onPress?: () => void; accent?: string; style?: StyleProp<ViewStyle> }>) {
+}: PropsWithChildren<{
+  onPress?: () => void
+  /** Starts work before the tap lands (prefetching the next screen). */
+  onPressIn?: () => void
+  accent?: string
+  style?: StyleProp<ViewStyle>
+}>) {
   const press = usePressFeedback()
   const body = (
     <>
@@ -234,7 +241,10 @@ export function Card({
         press.tick()
         onPress()
       }}
-      onPressIn={press.onPressIn}
+      onPressIn={() => {
+        onPressIn?.()
+        press.onPressIn()
+      }}
       onPressOut={press.onPressOut}
       accessibilityRole="button"
     >

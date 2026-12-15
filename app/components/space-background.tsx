@@ -6,7 +6,6 @@ import Svg, { Circle } from 'react-native-svg'
 import { CoinRing3D } from '@/components/coin-ring'
 import { Glow } from '@/components/ui'
 import { isLowEnd } from '@/lib/device'
-import { introRingPose } from '@/lib/intro'
 import { useOrbitClock } from '@/lib/orbit'
 
 /** Deep space, top to bottom: near-black into a very dark crimson-navy. */
@@ -163,10 +162,18 @@ export const Starfield = memo(function Starfield({
  * holds the rings, in the background, and with reduce motion. No blur. Memoized: no screen ever re-renders it.
  * Low-end Android gets half the stars and 7 ring coins without shine.
  */
-export const SpaceBackground = memo(function SpaceBackground() {
+export const SpaceBackground = memo(function SpaceBackground({
+  clock,
+  intro,
+}: {
+  /** The ring's clock (the root layout's, shared with the intro). */
+  clock?: SharedValue<number>
+  /** The cold-start intro's ring pose (0 centred, 1 in its spot) and visibility. */
+  intro?: IntroValues
+}) {
   const { width, height } = useWindowDimensions()
   const [lite] = useState(isLowEnd)
-  const ringH = Math.min(360, Math.round(height * 0.42))
+  const { ringH } = ringLayout(width, height)
   return (
     <View
       testID="space-background"
@@ -180,8 +187,8 @@ export const SpaceBackground = memo(function SpaceBackground() {
       <Glow color="#8A0A2C" opacity={0.22} style={{ left: '20%', right: '-35%', top: '-8%', bottom: '45%' }} />
       <Glow color="#3A0A3E" opacity={0.2} style={{ left: '-40%', right: '35%', top: '50%', bottom: '-10%' }} />
       <Starfield width={width} height={height} lite={lite} />
-      <IntroRing width={width} height={height} ringH={ringH}>
-        <CoinRing3D bare lite={lite} height={ringH} turnMs={RING_BG_TURN_MS} />
+      <IntroRing width={width} height={height} ringH={ringH} intro={intro}>
+        <CoinRing3D bare lite={lite} height={ringH} turnMs={RING_BG_TURN_MS} t={clock} />
       </IntroRing>
     </View>
   )
@@ -189,7 +196,22 @@ export const SpaceBackground = memo(function SpaceBackground() {
 
 /** How dim the ring sits behind the app (0.62 = 62% dimmer), and how much bigger it is in the intro. */
 const RING_DIM = 0.62
-const INTRO_RING_SCALE = 1.18
+export const INTRO_RING_SCALE = 1.18
+/** One background ring turn. */
+export { RING_BG_TURN_MS }
+
+export interface IntroValues {
+  /** 0: centred and full strength (intro); 1: in its background spot, dimmed. */
+  pose: SharedValue<number>
+  /** The ring's visibility (0 while the intro's letter-coins stand in for it). */
+  show: SharedValue<number>
+}
+
+/** Where the background ring sits: its height and top. */
+export const ringLayout = (width: number, height: number) => ({
+  ringH: Math.min(360, Math.round(height * 0.42)),
+  top: Math.round(height * 0.12),
+})
 
 /**
  * The ring's spot: centred and full strength during the cold-start intro (introRingPose 0), then settled in its
@@ -199,19 +221,22 @@ function IntroRing({
   width,
   height,
   ringH,
+  intro,
   children,
 }: {
   width: number
   height: number
   ringH: number
+  intro?: IntroValues
   children: ReactNode
 }) {
-  const top = Math.round(height * 0.12)
+  const { top } = ringLayout(width, height)
   const centreShift = height / 2 - ringH / 2 - top
   const style = useAnimatedStyle(() => {
-    const p = introRingPose.value
+    const p = intro ? intro.pose.value : 1
+    const show = intro ? intro.show.value : 1
     return {
-      opacity: 1 - RING_DIM * p,
+      opacity: (1 - RING_DIM * p) * show,
       transform: [{ translateY: centreShift * (1 - p) }, { scale: INTRO_RING_SCALE + (1 - INTRO_RING_SCALE) * p }],
     }
   })

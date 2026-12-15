@@ -6,9 +6,17 @@ import { moonCount } from '@/components/celebrate'
 import { OrbitSystem } from '@/components/orbit'
 import { fonts } from '@/components/theme'
 import { Bullets, Card, Label, Muted, RiskPill, Trend, colors, heatTone, styles } from '@/components/ui'
-import { useRowVisible } from '@/components/theme-list'
+import { useRowActive } from '@/components/theme-list'
+import { isLowEnd } from '@/lib/device'
+import { prefetchTheme } from '@/lib/theme-cache'
 import type { Narrative, StayingPower } from '@/lib/api'
 import { costPct } from '@/lib/format'
+
+/** Low-end phones: no turning surface texture on list cards, at most 5 moons. */
+const LITE = isLowEnd()
+/** The card's system: the planet is the hero (about 42% of the card width). */
+export const CARD_ORBIT_H = 200
+export const FORMING_ORBIT_H = 170
 
 /**
  * A buyable theme (Home, Explore): its planet with the coins orbiting it (only while the card is on screen; the
@@ -16,10 +24,11 @@ import { costPct } from '@/lib/format'
  */
 export const ThemeCard = memo(function ThemeCard({ n, rowKey }: { n: Narrative; rowKey?: string }) {
   const coins = n.basket?.tokens ?? []
-  const visible = useRowVisible(rowKey)
+  const active = useRowActive(rowKey)
   return (
     <Card
       accent={heatTone[n.heat.label]}
+      onPressIn={() => prefetchTheme(n.id)}
       onPress={() => router.push({ pathname: '/basket/[id]', params: { id: n.id, name: n.name } })}
     >
       <Text style={[styles.h2, { flexShrink: 1 }]}>{n.name}</Text>
@@ -29,10 +38,11 @@ export const ThemeCard = memo(function ThemeCard({ n, rowKey }: { n: Narrative; 
         heat={n.heat.label}
         temperature={n.heat.temperature}
         moons={coins}
-        height={118}
-        max={6}
+        height={CARD_ORBIT_H}
+        max={LITE ? 5 : 6}
         turnMs={40_000}
-        paused={!visible}
+        paused={!active}
+        detail={!LITE}
       />
       <Trend heat={n.heat} />
       <BasketSparkline categoryId={n.id} />
@@ -55,7 +65,7 @@ export const ThemeCard = memo(function ThemeCard({ n, rowKey }: { n: Narrative; 
 export const WatchCard = memo(function WatchCard({ n, rowKey }: { n: Narrative; rowKey?: string }) {
   const passing = n.passingTokens ?? []
   const count = passing.length || n.gates.passed
-  const visible = useRowVisible(rowKey)
+  const active = useRowActive(rowKey)
   return (
     <Card
       accent={heatTone.COOLING}
@@ -72,10 +82,11 @@ export const WatchCard = memo(function WatchCard({ n, rowKey }: { n: Narrative; 
           heat={n.heat.label}
           temperature={n.heat.temperature}
           moons={passing.map((symbol) => ({ symbol }))}
-          height={100}
+          height={FORMING_ORBIT_H}
           max={2}
           turnMs={40_000}
-          paused={!visible}
+          paused={!active}
+          detail={!LITE}
         />
       ) : null}
       <Trend heat={n.heat} />

@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render } from '@testing-library/react-native'
 import { Image as CachedImage } from 'expo-image'
 import { afterEach, describe, expect, it } from 'vitest'
 import { OrbitLaunch } from '@/components/celebrate'
-import { ChromeCoin } from '@/components/chrome-coin'
+import { ChromeCoin, metalOf, mixHex } from '@/components/chrome-coin'
 import { CoinRing3D, RING_COINS, ringPose } from '@/components/coin-ring'
 import { TINT_OVERRIDES, coinTint } from '@/lib/coin-colors'
 import { knownLogo } from '@/lib/known-coins'
@@ -86,26 +86,28 @@ describe('CoinRing3D', () => {
 })
 
 describe('the same coin everywhere', () => {
-  it('ChromeCoin is the photographed coin with the logo engraved; well-known symbols get their logo', async () => {
+  it('every coin is a thick metal disc: back, edge band and face, with the logo crisp on the face', async () => {
     const s = await render(<ChromeCoin symbol="USDC" size={60} />)
     const tree = s.toJSON()
     expect(uris(tree)).toContain(knownLogo('USDC'))
-    // The chrome art (a bundled asset, not a URL), and its copy tinted in the coin's own colour (USDC blue).
-    expect(sources(tree).length).toBe(uris(tree).length + 2)
-    expect(s.getByTestId('coin-tint')).toBeTruthy()
-    expect(JSON.stringify(tree)).toContain(`"tintColor":"${TINT_OVERRIDES.USDC![0]}"`)
+    // Drawn, not a bitmap: the only image is the logo.
+    expect(sources(tree)).toHaveLength(1)
+    expect(s.getByTestId('coin')).toBeTruthy()
+    // USDC's own blue runs through the metal.
+    expect(JSON.stringify(tree)).toContain(metalOf(TINT_OVERRIDES.USDC!).back)
   })
 
-  it('each coin is tinted its own colour: hand-picked for the best known, none (plain chrome) when unknown', async () => {
+  it('each coin is tinted its own colour: hand-picked for the best known, silver when unknown', async () => {
     expect(coinTint('BTC')).toEqual(TINT_OVERRIDES.BTC)
     expect(coinTint('$sol')).toEqual(['#9945FF', '#14F1B5'])
     expect(Object.keys(TINT_OVERRIDES).length).toBeGreaterThanOrEqual(30)
     expect(coinTint('ZZZZZ', 'https://coin-images.coingecko.com/x.png')).toBeNull()
-    const plain = await render(<ChromeCoin symbol="ZZZZZ" />)
-    expect(plain.queryByTestId('coin-tint')).toBeNull()
-    // Two colours: a gradient through the coin's silhouette (SVG), not a flat tint.
-    const sol = await render(<ChromeCoin symbol="SOL" />)
-    expect(JSON.stringify(sol.toJSON())).toContain('#14F1B5')
+    // Two colours: the face runs from one into the other (SOL's purple to teal).
+    const sol = metalOf(['#9945FF', '#14F1B5'])
+    expect(sol.face[0]).not.toBe(sol.face[3])
+    expect(JSON.stringify((await render(<ChromeCoin symbol="SOL" />)).toJSON())).toContain(sol.back)
+    expect(metalOf(null).face[1]).toBe(mixHex('#B9BDC5', '#FFFFFF', 0.12))
+    expect(mixHex('#000000', '#FFFFFF', 0.5)).toBe('#808080')
   })
 
   it('unknown coins without a logo show the symbol engraved', async () => {

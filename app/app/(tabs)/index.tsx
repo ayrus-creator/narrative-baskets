@@ -1,7 +1,7 @@
-import { useQuery } from '@tanstack/react-query'
+import { FlashList, type ListRenderItem } from '@shopify/flash-list'
 import { router } from 'expo-router'
 import { useCallback, useMemo, useRef, useState } from 'react'
-import { FlatList, ListRenderItem, Pressable, RefreshControl, Text, View } from 'react-native'
+import { Pressable, RefreshControl, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { BalanceCard } from '@/components/balance-card'
 import { DemoBanner, DemoFeesNote, FaucetButton, TryInstantly } from '@/components/demo'
@@ -14,16 +14,19 @@ import {
   ThemeRow,
   ThemeRowView,
   entranceTracker,
+  SKELETON_ROWS,
   themeRowKey,
+  themeRowType,
 } from '@/components/theme-list'
 import { Button, LiveLoading, styles } from '@/components/ui'
 import { useFirstRun, Welcome } from '@/components/welcome'
 import { useMode } from '@/components/mode-provider'
 import { WalletButton } from '@/components/wallet-button'
-import { api } from '@/lib/api'
+import type { Narrative } from '@/lib/api'
 import { plainError } from '@/lib/errors'
 import { timeAgo } from '@/lib/format'
 import { useScrollPause } from '@/lib/scroll-activity'
+import { prefetchTheme, useThemes } from '@/lib/theme-cache'
 import { formingNote, sortedThemes, themeCountLabel } from '@/lib/themes'
 
 const openBaskets = () => router.push('/baskets')
@@ -33,19 +36,27 @@ const openDebug = () => router.push('/debug')
  * Home tab: "Your money" over the coin wheel, the buyable themes (by heat), then the Forming planets. A virtualized list: only the
  * cards near the screen are mounted, and the space and orbits hold still while it scrolls.
  */
+const seenTheme = (n: Narrative) => prefetchTheme(n.id)
+
 export default function HomeScreen() {
-  const q = useQuery({ queryKey: ['narratives'], queryFn: () => api.narratives(), refetchInterval: 5 * 60_000 })
+  const q = useThemes()
   const { isDemo } = useMode()
   const firstRun = useFirstRun()
   const scroll = useScrollPause()
   const entrance = useRef(entranceTracker()).current
-  const [visibility] = useState(() => new RowVisibility())
+  const [visibility] = useState(() => new RowVisibility(seenTheme))
 
   const rows = useMemo((): ThemeRow[] => {
-    if (firstRun || !q.data) return []
+    if (firstRun) return []
+    if (!q.data) return q.isPending ? SKELETON_ROWS : []
     const d = q.data
     const out: ThemeRow[] = [
-      { type: 'section', key: 's-planets', title: 'Planets you can orbit', right: `updated ${timeAgo(d.updatedAt)}` },
+      {
+        type: 'section',
+        key: 's-planets',
+        title: 'Planets you can orbit',
+        right: q.isFetching ? 'updating…' : `updated ${timeAgo(d.updatedAt)}`,
+      },
       { type: 'note', key: 'n-count', text: themeCountLabel(d) },
     ]
     if (d.narratives.length === 0)
@@ -57,7 +68,7 @@ export default function HomeScreen() {
     if (d.watchlist.length === 0) out.push({ type: 'note', key: 'n-watch-none', text: 'No planets forming right now.' })
     for (const n of all) if (n.flag !== 'basketable') out.push({ type: 'watch', key: `w-${n.id}`, n })
     return out
-  }, [firstRun, q.data])
+  }, [firstRun, q.data, q.isPending, q.isFetching])
 
   const renderItem = useCallback<ListRenderItem<ThemeRow>>(
     ({ item }) => (
@@ -89,9 +100,9 @@ export default function HomeScreen() {
               <DemoFeesNote />
             </View>
           ) : null}
-          {q.isPending ? (
+          {q.isPending && q.failureCount > 0 ? (
             <LiveLoading failures={q.failureCount} />
-          ) : q.isError ? (
+          ) : q.isError && !q.data ? (
             <ErrorBox error={plainError(q.error)}>
               <Button title="Try again" variant="secondary" onPress={() => void q.refetch()} />
             </ErrorBox>
@@ -104,13 +115,14 @@ export default function HomeScreen() {
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
       <RowVisibilityContext.Provider value={visibility}>
-        <FlatList
+        <FlashList
           data={rows}
           keyExtractor={themeRowKey}
           renderItem={renderItem}
           ListHeaderComponent={header}
           contentContainerStyle={[styles.content, { paddingBottom: TAB_CLEARANCE }]}
           refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => void q.refetch()} />}
+          getItemType={themeRowType}
           {...LIST_TUNING}
           {...scroll}
           viewabilityConfig={visibility.viewabilityConfig}
