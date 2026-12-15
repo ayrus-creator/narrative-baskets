@@ -1,5 +1,15 @@
-import { Skia, TileMode, type SkCanvas, type SkImage, type SkPaint } from '@shopify/react-native-skia'
+import {
+  FontWeight,
+  Skia,
+  TileMode,
+  type SkCanvas,
+  type SkFont,
+  type SkImage,
+  type SkPaint,
+  type SkTypeface,
+} from '@shopify/react-native-skia'
 import { useEffect, useMemo, useState } from 'react'
+import { Platform } from 'react-native'
 import type { CoinTint } from '@/lib/coin-colors'
 import { useCoinTints } from '@/lib/coin-colors'
 import { knownLogo } from '@/lib/known-coins'
@@ -42,6 +52,33 @@ function paint(): SkPaint {
   const p = Skia.Paint()
   p.setAntiAlias(true)
   return p
+}
+
+/** The platform's bold sans-serif, looked up once (null if the device has none: symbols are then left off). */
+let typeface: SkTypeface | null | undefined
+function systemTypeface(): SkTypeface | null {
+  if (typeface !== undefined) return typeface
+  try {
+    const family = Platform.select({ android: 'sans-serif', ios: 'Helvetica', default: 'sans-serif' })
+    typeface = Skia.FontMgr.System().matchFamilyStyle(family, { weight: FontWeight.Bold }) ?? null
+  } catch {
+    typeface = null
+  }
+  return typeface
+}
+
+/**
+ * A font for a coin's symbol, or null. Skia.Font needs a real Typeface on device (Skia 2.14 throws "Expected
+ * Typeface but got non-object" without one), so never call it with none.
+ */
+export function symbolFont(size: number): SkFont | null {
+  const tf = systemTypeface()
+  if (!tf) return null
+  try {
+    return Skia.Font(tf, size)
+  } catch {
+    return null
+  }
 }
 
 function drawFace(c: SkCanvas, tint: CoinTint | null, logo: SkImage | null, symbol: string) {
@@ -136,12 +173,15 @@ function drawFace(c: SkCanvas, tint: CoinTint | null, logo: SkImage | null, symb
     ring.setColor(Skia.Color('#00000040'))
     c.drawCircle(r, r, lr, ring)
   } else {
+    // The symbol, if the device has a font for it; otherwise the plain tinted face.
     const text = short(symbol)
-    const font = Skia.Font(undefined, text.length > 3 ? P * 0.17 : P * 0.21)
-    const ink = paint()
-    ink.setColor(Skia.Color('#1E2026'))
-    const w = font.measureText(text).width
-    c.drawText(text, r - w / 2, r + font.getSize() * 0.36, ink, font)
+    const font = symbolFont(text.length > 3 ? P * 0.17 : P * 0.21)
+    if (font) {
+      const ink = paint()
+      ink.setColor(Skia.Color('#1E2026'))
+      const w = font.measureText(text).width
+      c.drawText(text, r - w / 2, r + font.getSize() * 0.36, ink, font)
+    }
   }
 }
 
@@ -182,13 +222,19 @@ const faces = new Map<string, CoinArtImages>()
 const logos = new Map<string, SkImage | null>()
 const loading = new Map<string, Promise<SkImage | null>>()
 
+/** For tests: forget the cached typeface and coin images. */
+export function resetCoinArtCache() {
+  typeface = undefined
+  faces.clear()
+}
+
 /** A logo as a Skia image, loaded once (null if it can't be decoded). */
 export function loadLogo(url: string): Promise<SkImage | null> {
   if (logos.has(url)) return Promise.resolve(logos.get(url) ?? null)
   let p = loading.get(url)
   if (!p) {
     p = Skia.Data.fromURI(url)
-      .then((d) => Skia.Image.MakeImageFromEncoded(d))
+      .then((d) => (d ? Skia.Image.MakeImageFromEncoded(d) : null))
       .catch(() => null)
       .then((img) => {
         logos.set(url, img)
@@ -199,18 +245,53 @@ export function loadLogo(url: string): Promise<SkImage | null> {
   return p
 }
 
-/** The coin's cached images (made now, without the logo if it hasn't loaded yet). */
+/** The simplest coin: a flat tinted circle and a flat edge (used when the full metal fails to draw). */
+function plainArt(tint: CoinTint | null): CoinArtImages | null {
+  try {
+    const a = tint?.[0] ?? SILVER
+    const fill = () => {
+      const p = paint()
+      p.setColor(Skia.Color(a))
+      return p
+    }
+    const face = snapshot(FACE_PX, FACE_PX, (c) => c.drawCircle(FACE_PX / 2, FACE_PX / 2, FACE_PX / 2, fill()))
+    const edge = snapshot(EDGE_W, FACE_PX, (c) => c.drawRect({ x: 0, y: 0, width: EDGE_W, height: FACE_PX }, fill()))
+    if (!face || !edge) return null
+    return { face, edge, back: Skia.Color(shade(a, -0.5)) }
+  } catch (e) {
+    console.warn('[coin-art] plain coin failed', e)
+    return null
+  }
+}
+
+/**
+ * The coin's cached images (made now, without the logo if it hasn't loaded yet). Never throws: if the metal can't
+ * be drawn, the coin is a plain tinted circle (or null, drawn as nothing, if even that fails).
+ */
 export function coinArt(symbol: string, tint: CoinTint | null, logoUrl: string | null): CoinArtImages | null {
   const logo = logoUrl ? (logos.get(logoUrl) ?? null) : null
   const key = `${symbol}|${tint?.join('-') ?? ''}|${logo ? logoUrl : ''}`
   const hit = faces.get(key)
   if (hit) return hit
-  const face = snapshot(FACE_PX, FACE_PX, (c) => drawFace(c, tint, logo, symbol))
-  const edge = snapshot(EDGE_W, FACE_PX, (c) => drawEdge(c, tint))
-  if (!face || !edge) return null
-  const art = { face, edge, back: Skia.Color(shade(tint?.[1] ?? tint?.[0] ?? SILVER, -0.5)) }
-  faces.set(key, art)
+  let art: CoinArtImages | null = null
+  try {
+    const face = snapshot(FACE_PX, FACE_PX, (c) => drawFace(c, tint, logo, symbol))
+    const edge = snapshot(EDGE_W, FACE_PX, (c) => drawEdge(c, tint))
+    if (face && edge) art = { face, edge, back: Skia.Color(shade(tint?.[1] ?? tint?.[0] ?? SILVER, -0.5)) }
+  } catch (e) {
+    console.warn(`[coin-art] ${symbol} failed, drawing a plain coin`, e)
+  }
+  art ??= plainArt(tint)
+  if (art) faces.set(key, art)
   return art
+}
+
+const safeArt = (symbol: string, tint: CoinTint | null, logoUrl: string | null): CoinArtImages | null => {
+  try {
+    return coinArt(symbol, tint, logoUrl)
+  } catch {
+    return null
+  }
 }
 
 /**
@@ -234,7 +315,7 @@ export function useCoinArts(coins: readonly { symbol: string; image?: string | n
   const tintKey = tints.map((t) => t?.join('-') ?? '').join(',')
   const loadedKey = urls.map((u) => (u && logos.get(u) ? 1 : 0)).join('')
   return useMemo(
-    () => coins.map((c, i) => coinArt(c.symbol, tints[i] ?? null, urls[i] ?? null)),
+    () => coins.map((c, i) => safeArt(c.symbol, tints[i] ?? null, urls[i] ?? null)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [key, tintKey, loadedKey],
   )

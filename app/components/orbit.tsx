@@ -10,6 +10,7 @@ import { bodyScale, temperatureOf, useTemperature } from '@/lib/heat-body'
 import { useMotion } from '@/lib/motion'
 import { ORBIT_REST, orbitDepth, orbitPoint, orbitPose, orbitZ, useOrbitClock } from '@/lib/orbit'
 import { useCoinArts } from '@/lib/skia/coin-art'
+import { CanvasBoundary } from '@/components/canvas-boundary'
 import { drawBody, drawCoin, makePaints } from '@/lib/skia/draw'
 
 export interface MoonCoin {
@@ -167,37 +168,7 @@ export function PlanetAt({
 /** A spacing of `n` phases around the orbit. */
 export const phases = (n: number) => Array.from({ length: n }, (_, i) => (i / Math.max(1, n)) * Math.PI * 2)
 
-/** A width to draw the first frame with before layout reports the real one (so a card is never blank). */
-const useFirstWidth = (estimate?: number) => {
-  const win = useWindowDimensions().width
-  return estimate ?? Math.max(200, win - 56)
-}
-
-/**
- * A theme's body with its coins as moons, drawn in ONE Skia canvas: each frame is a single picture recorded on the
- * UI thread from the shared clock (moons behind, the body, moons in front), so there is no per-frame JS and no
- * view re-stacking. Moons ride one tidy ring, evenly spaced, each turning on its own axis, sized by market cap,
- * darker behind and brighter in front (never see-through). The body follows the heat scale. It holds still when
- * `paused`, in the background, while a list scrolls, and with reduce motion; a still frame is always drawn.
- * `onMoonPress`: tap a moon (also reachable by screen readers through invisible buttons).
- */
-export function OrbitSystem({
-  id,
-  name,
-  moons,
-  height = 120,
-  max = 6,
-  turnMs = 24_000,
-  heat,
-  temperature,
-  morphFrom,
-  label,
-  paused = false,
-  estimatedWidth,
-  onMoonPress,
-  moonLabel,
-  style,
-}: {
+interface OrbitSystemProps {
   id: string
   name: string
   heat?: HeatLabel
@@ -220,7 +191,50 @@ export function OrbitSystem({
   /** Screen-reader label of moon `i` when moons are tappable. */
   moonLabel?: (i: number) => string
   style?: StyleProp<ViewStyle>
-}) {
+}
+
+/** A width to draw the first frame with before layout reports the real one (so a card is never blank). */
+const useFirstWidth = (estimate?: number) => {
+  const win = useWindowDimensions().width
+  return estimate ?? Math.max(200, win - 56)
+}
+
+/**
+ * A theme's body with its coins as moons, drawn in ONE Skia canvas: each frame is a single picture recorded on the
+ * UI thread from the shared clock (moons behind, the body, moons in front), so there is no per-frame JS and no
+ * view re-stacking. Moons ride one tidy ring, evenly spaced, each turning on its own axis, sized by market cap,
+ * darker behind and brighter in front (never see-through). The body follows the heat scale. It holds still when
+ * `paused`, in the background, while a list scrolls, and with reduce motion; a still frame is always drawn.
+ * `onMoonPress`: tap a moon (also reachable by screen readers through invisible buttons).
+ */
+export function OrbitSystem(props: OrbitSystemProps) {
+  return (
+    <CanvasBoundary
+      name="orbit"
+      fallback={<View testID="orbit-fallback" style={[{ height: props.height ?? 120 }, props.style]} />}
+    >
+      <OrbitCanvas {...props} />
+    </CanvasBoundary>
+  )
+}
+
+function OrbitCanvas({
+  id,
+  name,
+  moons,
+  height = 120,
+  max = 6,
+  turnMs = 24_000,
+  heat,
+  temperature,
+  morphFrom,
+  label,
+  paused = false,
+  estimatedWidth,
+  onMoonPress,
+  moonLabel,
+  style,
+}: OrbitSystemProps) {
   const motion = useMotion()
   const first = useFirstWidth(estimatedWidth)
   const [measured, setWidth] = useState(0)

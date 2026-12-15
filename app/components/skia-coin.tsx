@@ -9,6 +9,7 @@ import {
   withRepeat,
   withTiming,
 } from 'react-native-reanimated'
+import { CanvasBoundary } from '@/components/canvas-boundary'
 import { useMotion } from '@/lib/motion'
 import { useAppActive } from '@/lib/ring-pause'
 import { useCoinArts } from '@/lib/skia/coin-art'
@@ -18,15 +19,35 @@ import { drawCoin, makePaints } from '@/lib/skia/draw'
  * One big metal coin turning slowly on its own axis (the coin screen), drawn by Skia on the UI thread: cached face
  * and reeded edge, visible thickness, a specular sweep. Rests at an angle with reduce motion.
  */
-export const SpinningCoin = memo(function SpinningCoin({
-  symbol,
-  image,
-  size,
-}: {
+export const SpinningCoin = memo(function SpinningCoin(props: CoinProps) {
+  const { symbol, size } = props
+  return (
+    <CanvasBoundary
+      name="coin"
+      fallback={
+        <View
+          testID="coin-fallback"
+          accessibilityLabel={`${symbol} coin`}
+          style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}
+        >
+          <View
+            style={{ width: size * 0.86, height: size * 0.86, borderRadius: size * 0.43, backgroundColor: '#B9BDC5' }}
+          />
+        </View>
+      }
+    >
+      <CoinCanvas {...props} />
+    </CanvasBoundary>
+  )
+})
+
+interface CoinProps {
   symbol: string
   image?: string | null
   size: number
-}) {
+}
+
+function CoinCanvas({ symbol, image, size }: CoinProps) {
   const motion = useMotion()
   const active = useAppActive()
   const coins = useMemo(() => [{ symbol, image }], [symbol, image])
@@ -52,4 +73,4 @@ export const SpinningCoin = memo(function SpinningCoin({
       </Canvas>
     </View>
   )
-})
+}
