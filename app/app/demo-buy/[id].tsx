@@ -116,7 +116,9 @@ export default function DemoBuyScreen() {
           await updatePurchases(AsyncStorage, owner, (list) =>
             status.state === 'failed'
               ? list.filter((p) => p.id !== sent.signature)
-              : list.map((p) => (p.id === sent.signature ? { ...p, pending: false } : p)),
+              : list.map((p) =>
+                  p.id === sent.signature ? { ...p, pending: false, confirmedAt: new Date().toISOString() } : p,
+                ),
           ).catch(() => undefined)
           void queryClient.invalidateQueries({ queryKey: ['demo-purchases'] })
           void queryClient.invalidateQueries({ queryKey: ['demo-portfolio'] })

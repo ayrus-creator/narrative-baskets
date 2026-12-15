@@ -6,7 +6,7 @@ import { fonts, palette } from '@/components/theme'
 import { Label, PnL, colors, styles } from '@/components/ui'
 import { usd } from '@/lib/format'
 import { secret } from '@/lib/money'
-import { untracked, valuePurchase } from '@/lib/purchases'
+import { openPurchases, untracked, valuePurchase } from '@/lib/purchases'
 
 /**
  * The glowing "Your money" hero: everything (demo USDC + baskets) as one big number, the split under it, and the
@@ -35,7 +35,7 @@ export function BalanceCard({ onPress }: { onPress?: () => void }) {
       </View>
     )
   }
-  const open = (purchases.data ?? []).filter((p) => !p.cashedOut)
+  const open = openPurchases(purchases.data ?? [])
   let value = 0
   let paid = 0
   let priced = true

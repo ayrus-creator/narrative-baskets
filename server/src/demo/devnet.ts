@@ -606,6 +606,8 @@ export class DemoService {
       usdc: Number(byMint.get(usdcMint) ?? 0n) / 1e6,
       holdings,
       totalUsd: round(holdings.reduce((s, h) => s + (h.valueUsd ?? 0), 0), 2),
+      // Every coin it could map to a devnet mint: the app only takes a missing one of these as sold.
+      knownMints: [...new Set([...this.known.values()].map((c) => c.mint))],
     };
   }
 

@@ -231,6 +231,8 @@ export interface DemoPortfolio {
   usdc: number
   holdings: DemoHolding[]
   totalUsd: number
+  /** Mainnet mints the server could look up this time (a coin outside it may be held but not listed). */
+  knownMints?: string[]
 }
 
 export interface DemoFaucet {

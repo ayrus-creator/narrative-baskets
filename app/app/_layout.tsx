@@ -8,7 +8,7 @@ import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanima
 import { AppProviders } from '@/components/app-providers'
 import { ErrorBoundary } from '@/components/error-boundary'
 import { BookSync } from '@/components/book-sync'
-import { GuardianNotifier } from '@/components/guardian'
+import { BookKeeper, GuardianNotifier } from '@/components/guardian'
 import { Intro } from '@/components/intro'
 import { RING_BG_TURN_MS, SpaceBackground } from '@/components/space-background'
 import { fonts, palette } from '@/components/theme'
@@ -79,6 +79,7 @@ export default function RootLayout() {
       <ErrorBoundary>
         <AppProviders>
           <GuardianNotifier />
+          <BookKeeper />
           <BookSync />
           {/* The app, faded in by the intro (Home loads underneath meanwhile). */}
           <Animated.View style={[StyleSheet.absoluteFill, appStyle]} pointerEvents={intro ? 'none' : 'auto'}>

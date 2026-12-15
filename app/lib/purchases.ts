@@ -25,7 +25,25 @@ export interface Purchase {
   coins: PurchaseCoin[]
   /** Sent, but not seen confirmed yet. */
   pending?: boolean
-  cashedOut?: { at: string; signature: string; usdcOut: number }
+  /** When the buy was seen confirmed (balances read before this can't show its coins yet). */
+  confirmedAt?: string
+  /**
+   * A leave in flight, written BEFORE the wallet opens and kept until it's seen on-chain: the wallet round trip
+   * can lose the screen (the app is paused, Android recreates it), so the book itself finishes the job.
+   */
+  leaving?: Leaving
+  /** Left the orbit. `usdcOut` is null when the leave was seen only as empty balances (amount unknown). */
+  cashedOut?: { at: string; signature?: string; usdcOut: number | null; auto?: boolean }
+}
+
+export interface Leaving {
+  at: string
+  /** The treasury-signed transaction as built (base64): finds it on-chain if the wallet never answered. */
+  transaction: string
+  lastValidBlockHeight?: number
+  usdcOut: number
+  /** Set once the wallet returns it. */
+  signature?: string
 }
 
 /** Cash-out id for the wallet's coins that no recorded purchase accounts for. */
@@ -128,6 +146,124 @@ export function untracked(holdings: DemoHolding[], open: Purchase[]): DemoHoldin
   })
 }
 
+/** Still in orbit: not left (a closed orbit never counts toward any total). */
+export const isOpen = (p: Purchase) => !p.cashedOut
+export const openPurchases = (list: Purchase[]) => list.filter(isOpen)
+
+/** Mark a purchase as left (idempotent: the first record wins). */
+export function markLeft(list: Purchase[], id: string, done: NonNullable<Purchase['cashedOut']>): Purchase[] {
+  return list.map((p) =>
+    p.id === id && !p.cashedOut ? { ...p, pending: false, leaving: undefined, cashedOut: done } : p,
+  )
+}
+
+/** Balances read within this long after a buy confirmed may predate it. */
+export const BALANCE_GRACE_MS = 60_000
+/** "About zero": under 1% of what the orbit bought (dust and rounding). */
+const DUST = 0.01
+
+export interface BalanceRead {
+  holdings: DemoHolding[]
+  /** When the balances were read (ms). */
+  readAt: number
+  /** Mainnet mints the server could look up; a coin it can't is never taken as sold. Absent: all. */
+  knownMints?: string[]
+}
+
+/** The wallet holds about none of any coin this orbit bought, in a balance read made after it confirmed. */
+export function emptied(p: Purchase, read: BalanceRead): boolean {
+  if (p.cashedOut || p.pending || p.coins.length === 0) return false
+  const since = Date.parse(p.confirmedAt ?? p.boughtAt) + BALANCE_GRACE_MS
+  if (!(read.readAt > since)) return false
+  const known = read.knownMints ? new Set(read.knownMints) : null
+  const held = new Map<string, number>()
+  for (const h of read.holdings) held.set(h.mainnetMint, (held.get(h.mainnetMint) ?? 0) + h.amount)
+  return p.coins.every((c) => (!known || known.has(c.mainnetMint)) && (held.get(c.mainnetMint) ?? 0) <= c.amount * DUST)
+}
+
+/**
+ * Reconcile the book with the wallet: an open orbit whose coins are all gone was left (from this phone with the
+ * screen lost, or elsewhere). It's closed, not an error; what it returned is known only if a leave was recorded.
+ */
+export function reconcile(
+  list: Purchase[],
+  read: BalanceRead | null,
+  now = Date.now(),
+): { list: Purchase[]; closed: string[] } {
+  if (!read) return { list, closed: [] }
+  const closed: string[] = []
+  const next = list.map((p) => {
+    if (!emptied(p, read)) return p
+    closed.push(p.id)
+    return {
+      ...p,
+      leaving: undefined,
+      cashedOut: {
+        at: new Date(now).toISOString(),
+        signature: p.leaving?.signature,
+        usdcOut: p.leaving?.signature ? p.leaving.usdcOut : null,
+        auto: true,
+      },
+    }
+  })
+  return closed.length ? { list: next, closed } : { list, closed }
+}
+
+export interface LeaveChain {
+  /** Devnet status per signature (null: not seen yet). */
+  status(signatures: string[]): Promise<({ state: 'confirmed' | 'failed' | 'pending' | string } | null)[]>
+  /** The signature each built transaction landed with, if found on-chain. */
+  findSent(transactions: string[]): Promise<(string | undefined)[]>
+  blockHeight(): Promise<number>
+}
+
+/** A leave the wallet never answered for is searched for this long (unless its blockhash expires first). */
+export const LEAVE_SEARCH_MS = 3 * 60_000
+
+/**
+ * Settle every leave in flight by its signature: confirmed -> closed (with what it returned); failed -> back in
+ * orbit. Without a signature (the wallet never answered), look for the built transaction on-chain until its
+ * blockhash expires. Returns the new list and whether anything changed.
+ */
+export async function settleLeaves(
+  list: Purchase[],
+  chain: LeaveChain,
+  now = Date.now(),
+): Promise<{ list: Purchase[]; changed: boolean }> {
+  const flying = list.filter((p) => p.leaving && !p.cashedOut)
+  if (flying.length === 0) return { list, changed: false }
+  let next = list
+  const lost = flying.filter((p) => !p.leaving!.signature)
+  if (lost.length) {
+    const height = await chain.blockHeight().catch(() => null)
+    const found = await chain.findSent(lost.map((p) => p.leaving!.transaction)).catch(() => lost.map(() => undefined))
+    lost.forEach((p, i) => {
+      const sig = found[i]
+      const l = p.leaving!
+      const expired =
+        (height != null && l.lastValidBlockHeight != null && height > l.lastValidBlockHeight) ||
+        now - Date.parse(l.at) > LEAVE_SEARCH_MS
+      if (sig) next = next.map((x) => (x.id === p.id ? { ...x, leaving: { ...l, signature: sig } } : x))
+      else if (expired) next = next.map((x) => (x.id === p.id ? { ...x, leaving: undefined } : x))
+    })
+  }
+  const signed = next.filter((p) => p.leaving?.signature && !p.cashedOut)
+  if (signed.length) {
+    const statuses = await chain.status(signed.map((p) => p.leaving!.signature!)).catch(() => signed.map(() => null))
+    signed.forEach((p, i) => {
+      const st = statuses[i]?.state
+      const l = p.leaving!
+      if (st === 'confirmed')
+        next = markLeft(next, p.id, { at: new Date(now).toISOString(), signature: l.signature, usdcOut: l.usdcOut })
+      else if (st === 'failed') next = next.map((x) => (x.id === p.id ? { ...x, leaving: undefined } : x))
+      // Never seen on-chain long after it was sent (its blockhash has long expired): it won't land.
+      else if (st !== 'pending' && now - Date.parse(l.at) > LEAVE_SEARCH_MS)
+        next = next.map((x) => (x.id === p.id ? { ...x, leaving: undefined } : x))
+    })
+  }
+  return { list: next, changed: next !== list }
+}
+
 /** Open purchases first (newest first), then cashed-out ones. */
 export const sortPurchases = (list: Purchase[]) =>
   [...list].sort((a, b) => Number(!!a.cashedOut) - Number(!!b.cashedOut) || b.boughtAt.localeCompare(a.boughtAt))
@@ -190,7 +326,7 @@ export function newWarnings(warnings: GuardianWarning[], seen: string[]): { fres
 
 /** Mints and themes the guardian should look up for these purchases. */
 export function checkRequest(list: Purchase[], holdings: DemoHolding[] = []) {
-  const open = list.filter((p) => !p.cashedOut)
+  const open = list.filter(isOpen)
   return {
     categoryIds: [...new Set(open.map((p) => p.categoryId))].slice(0, 50),
     mints: [

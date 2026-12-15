@@ -30,7 +30,7 @@ function fromApi(e: ApiError): PlainError {
     case 'faucet_balance_high':
       return { text: 'You already have plenty of demo USDC.', detail }
     case 'nothing_to_sell':
-      return { text: "This wallet doesn't hold these coins any more, so there's nothing to cash out.", detail }
+      return { text: "You've already left this orbit: this wallet doesn't hold its coins any more.", detail }
     case 'no_ready_swaps':
       return { text: 'None of the coins can be traded right now. Please try again in a minute.', detail }
     case 'simulation_failed':

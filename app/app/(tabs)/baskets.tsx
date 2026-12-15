@@ -19,7 +19,7 @@ import { WalletButton } from '@/components/wallet-button'
 import { api } from '@/lib/api'
 import { plainError } from '@/lib/errors'
 import { amount, solscanAccount, timeAgo, usd } from '@/lib/format'
-import { EARLIER, GuardianWarning, Purchase, untracked, valuePurchase } from '@/lib/purchases'
+import { EARLIER, GuardianWarning, isOpen, openPurchases, Purchase, untracked, valuePurchase } from '@/lib/purchases'
 import { useScrollPause } from '@/lib/scroll-activity'
 
 const day = (iso: string) =>
@@ -32,8 +32,8 @@ export default function PortfolioScreen() {
   useSettings() // re-render when the currency or "hide amounts" changes
   const { owner, purchases, portfolio, check, prices, warnings } = useDemoBook()
   const list = purchases.data ?? []
-  const open = list.filter((p) => !p.cashedOut)
-  const closed = list.filter((p) => p.cashedOut)
+  const open = openPurchases(list)
+  const closed = list.filter((p) => !isOpen(p))
   const earlier = untracked(portfolio.data?.holdings ?? [], open)
   const earlierValue = earlier.reduce((s, h) => s + (h.valueUsd ?? 0), 0)
 
@@ -105,18 +105,9 @@ export default function PortfolioScreen() {
               </Card>
             ) : null}
 
-            {closed.length ? <SectionTitle>Cashed out ({closed.length})</SectionTitle> : null}
+            {closed.length ? <SectionTitle>Past orbits ({closed.length})</SectionTitle> : null}
             {closed.map((p) => (
-              <Card key={p.id}>
-                <View style={styles.between}>
-                  <Text style={styles.h2}>{p.categoryName}</Text>
-                  <PnL usd={p.cashedOut!.usdcOut - p.paidUsd} pct={(p.cashedOut!.usdcOut - p.paidUsd) / p.paidUsd} />
-                </View>
-                <Muted>
-                  Bought {day(p.boughtAt)} for {usd(p.paidUsd)} · cashed out {day(p.cashedOut!.at)} for{' '}
-                  {usd(p.cashedOut!.usdcOut)}
-                </Muted>
-              </Card>
+              <PastOrbit key={p.id} p={p} />
             ))}
 
             {portfolio.data?.snapshotUpdatedAt ? (
@@ -132,6 +123,26 @@ export default function PortfolioScreen() {
         )}
       </ScrollView>
     </SafeAreaView>
+  )
+}
+
+/** A closed orbit: what it paid and what it returned (unknown when only empty balances showed it was left). */
+function PastOrbit({ p }: { p: Purchase }) {
+  const out = p.cashedOut!.usdcOut
+  return (
+    <Card>
+      <View style={styles.between}>
+        <Text style={styles.h2}>{p.categoryName}</Text>
+        {out != null ? <PnL usd={out - p.paidUsd} pct={p.paidUsd > 0 ? (out - p.paidUsd) / p.paidUsd : null} /> : null}
+      </View>
+      <Muted>
+        Launched {day(p.boughtAt)} for {usd(p.paidUsd)} · left {day(p.cashedOut!.at)}
+        {out != null ? `, returned ${usd(out)}` : ''}
+      </Muted>
+      {out == null ? (
+        <Muted>Its coins left this wallet; the amount returned wasn’t recorded on this phone.</Muted>
+      ) : null}
+    </Card>
   )
 }
 

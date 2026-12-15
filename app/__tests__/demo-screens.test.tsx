@@ -24,6 +24,8 @@ const wallet = {
     transactions: txs,
   })),
   instantAllowed: true,
+  findSent: vi.fn(async (txs: Uint8Array[], _cache: unknown) => txs.map((): string | undefined => undefined)),
+  blockHeight: vi.fn(async () => 1),
   tryInstantly: vi.fn(async () => {
     wallet.account = { address: ADDRESS, label: 'Demo account' }
     return wallet.account
@@ -43,7 +45,7 @@ import PortfolioScreen from '@/app/(tabs)/baskets'
 import ProfileScreen from '@/app/(tabs)/profile'
 import CashOutScreen from '@/app/cashout/[id]'
 import WatchlistScreen from '@/app/watchlist/[id]'
-import { GuardianNotifier } from '@/components/guardian'
+import { BookKeeper, GuardianNotifier } from '@/components/guardian'
 import { WELCOMED_KEY } from '@/components/welcome'
 import * as Notifications from 'expo-notifications'
 import { purchasesKey, type Purchase } from '@/lib/purchases'
@@ -437,13 +439,102 @@ describe('Cash out', () => {
     })
     expect(s.getByText('−$0.50 (−12.5%)')).toBeTruthy()
     await fireEvent.press(s.getByText('Leave orbit for $3.50'))
-    await waitFor(() => expect(s.getByText('Cashed out (devnet)')).toBeTruthy(), { timeout: 5_000 })
+    await waitFor(() => expect(s.getByText('You left orbit (devnet)')).toBeTruthy(), { timeout: 5_000 })
     // The second (fresh) build is the one signed, with a summary for the approval sheet.
     const [txs, summary] = wallet.signAndSendSerialized.mock.calls[0]!
     expect([...txs[0]!]).toEqual([2, 4, 4])
     expect(summary).toMatchObject({ pay: '5.1 NOS, 10 GRIFFAIN', get: ['3.50 demo USDC'] })
     const saved = JSON.parse((await AsyncStorage.getItem(purchasesKey(ADDRESS)))!) as Purchase[]
     expect(saved[0]!.cashedOut).toMatchObject({ signature: 'demosig1', usdcOut: 3.5 })
+    expect(saved[0]!.leaving).toBeUndefined()
+  })
+
+  const LEAVING = { at: new Date().toISOString(), transaction: 'AQID', usdcOut: 3.5, lastValidBlockHeight: 999 }
+
+  it('sell confirmed after the app resumes: picks up the leave by its signature, no new quote', async () => {
+    // The wallet round trip lost the screen: the book still has the leave, with the signature it returned.
+    await AsyncStorage.setItem(
+      purchasesKey(ADDRESS),
+      JSON.stringify([{ ...PURCHASE, leaving: { ...LEAVING, signature: 'outsig' } }]),
+    )
+    params.current = { id: 'buysig1' }
+    const calls = stubFetch({
+      [`/demo/portfolio/${ADDRESS}`]: () => ({ body: PORTFOLIO_HELD }), // balances not caught up yet
+      '/demo/check': () => ({ body: CHECK }),
+      '/demo/swap/status': () => ({ body: { statuses: [{ signature: 'outsig', state: 'confirmed', err: null }] } }),
+    })
+    const s = await render(withQuery(<CashOutScreen />))
+    await waitFor(() => expect(s.getByText('You left orbit (devnet)')).toBeTruthy(), { timeout: 5_000 })
+    expect(s.getByText('3.50 demo USDC is back in your wallet.')).toBeTruthy()
+    expect(calls.some((c) => c.path === '/demo/cashout/build')).toBe(false)
+    expect(calls.find((c) => c.path === '/demo/swap/status')!.body).toEqual({ signatures: ['outsig'] })
+    const saved = JSON.parse((await AsyncStorage.getItem(purchasesKey(ADDRESS)))!) as Purchase[]
+    expect(saved[0]!.cashedOut).toMatchObject({ signature: 'outsig', usdcOut: 3.5 })
+  })
+
+  it('an orbit already left shows that (no error, no Try again) when the server finds nothing to sell', async () => {
+    await AsyncStorage.setItem(purchasesKey(ADDRESS), JSON.stringify([PURCHASE]))
+    params.current = { id: 'buysig1' }
+    stubFetch({
+      [`/demo/portfolio/${ADDRESS}`]: () => ({ body: PORTFOLIO_HELD }),
+      '/demo/check': () => ({ body: CHECK }),
+      '/demo/cashout/build': () => ({
+        status: 422,
+        body: { error: 'Nothing to cash out', code: 'nothing_to_sell' },
+      }),
+    })
+    const s = await render(withQuery(<CashOutScreen />))
+    await waitFor(() => expect(s.getByText('You’ve already left this orbit')).toBeTruthy())
+    expect(s.queryByText('Try again')).toBeNull()
+    await fireEvent.press(s.getByText('Back to My orbits'))
+    expect(push).toHaveBeenCalledWith('/baskets')
+    const saved = JSON.parse((await AsyncStorage.getItem(purchasesKey(ADDRESS)))!) as Purchase[]
+    expect(saved[0]!.cashedOut).toMatchObject({ usdcOut: null, auto: true })
+  })
+
+  it('BookKeeper closes a leave in flight by its signature with no screen open', async () => {
+    await AsyncStorage.setItem(
+      purchasesKey(ADDRESS),
+      JSON.stringify([{ ...PURCHASE, leaving: { ...LEAVING, signature: 'outsig' } }]),
+    )
+    stubFetch({
+      [`/demo/portfolio/${ADDRESS}`]: () => ({ body: PORTFOLIO_HELD }),
+      '/demo/swap/status': () => ({ body: { statuses: [{ signature: 'outsig', state: 'confirmed', err: null }] } }),
+    })
+    await render(withQuery(<BookKeeper />))
+    await waitFor(async () => {
+      const saved = JSON.parse((await AsyncStorage.getItem(purchasesKey(ADDRESS)))!) as Purchase[]
+      expect(saved[0]!.cashedOut).toMatchObject({ signature: 'outsig', usdcOut: 3.5 })
+    })
+  })
+})
+
+describe('My orbits: reconciling with the wallet', () => {
+  const EMPTY = { ...PORTFOLIO, usdc: 23.5, holdings: [], totalUsd: 0, knownMints: ['nos', 'grif'] }
+
+  it('an orbit whose coins are all gone moves to Past orbits and is never counted in the total', async () => {
+    await AsyncStorage.setItem(purchasesKey(ADDRESS), JSON.stringify([{ ...PURCHASE, pending: false }]))
+    stubFetch({
+      [`/demo/portfolio/${ADDRESS}`]: () => ({ body: EMPTY }),
+      '/demo/check': () => ({ body: CHECK }),
+    })
+    const s = await render(withQuery(<PortfolioScreen />))
+    await waitFor(() => expect(s.getByText('Past orbits (1)')).toBeTruthy())
+    expect(s.getByText('Your orbits (0)')).toBeTruthy()
+    expect(s.queryByText('AI ›')).toBeNull()
+    // Only the USDC: the closed orbit's $3.53 isn't added on top.
+    expect(s.getByText(/You have 23\.5 demo USDC/)).toBeTruthy()
+    expect(s.queryByText(/in orbits/)).toBeNull()
+  })
+
+  it('BookKeeper writes the reconciled close into the book', async () => {
+    await AsyncStorage.setItem(purchasesKey(ADDRESS), JSON.stringify([{ ...PURCHASE, pending: false }]))
+    stubFetch({ [`/demo/portfolio/${ADDRESS}`]: () => ({ body: EMPTY }) })
+    await render(withQuery(<BookKeeper />))
+    await waitFor(async () => {
+      const saved = JSON.parse((await AsyncStorage.getItem(purchasesKey(ADDRESS)))!) as Purchase[]
+      expect(saved[0]!.cashedOut).toMatchObject({ usdcOut: null, auto: true })
+    })
   })
 })
 
