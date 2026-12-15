@@ -39,3 +39,35 @@ export function claimIntro(): boolean {
 export function resetIntro() {
   played = false
 }
+
+/**
+ * The word's look, shared by the intro (components/space-background) and the splash image
+ * (scripts/make-brand-art.mjs), so the splash and the intro's first frame are the same picture.
+ * Sizes are fractions of the letter size L (dp): letter centres are LETTER_PITCH·L apart, the baseline sits
+ * LETTER_BASELINE·L below the screen's centre, and the glow is a blur of LETTER_GLOW·L.
+ */
+export const LETTER_PITCH = 1.12
+export const LETTER_BASELINE = 0.36
+export const LETTER_GLOW = 0.14
+export const LETTER_GLOW_ALPHA = 0.55
+export const LETTER_COLOR = '#F5F0F0'
+export const LETTER_GLOW_COLOR = '#FF5A78'
+/**
+ * The letter size on the splash (dp). Android 12+ shows the splash icon inside a 192 dp circle, so the word
+ * (glow included) has to fit in it; the intro opens at this size, then grows the word to its own.
+ */
+export const SPLASH_LETTER_DP = 30
+/** The splash icon's canvas (dp; expo-splash-screen centres the image on it) and the PNG's scale. */
+export const SPLASH_CANVAS_DP = 288
+export const SPLASH_PX_PER_DP = 4
+/** The splash fades out over this long (Android); the word grows only once it has gone, so nothing ghosts. */
+export const SPLASH_FADE_MS = 400
+export const INTRO_GROW_AT = SPLASH_FADE_MS
+export const INTRO_GROW_MS = 380
+
+/** The word's letter size at intro progress `grow` (0: the splash's size, 1: the intro's `full` size). */
+export const letterSizeAt = (grow: number, full: number) => {
+  'worklet'
+  const g = Math.min(1, Math.max(0, grow))
+  return SPLASH_LETTER_DP + (full - SPLASH_LETTER_DP) * g * g * (3 - 2 * g)
+}

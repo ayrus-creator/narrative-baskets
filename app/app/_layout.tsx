@@ -13,12 +13,14 @@ import { Intro } from '@/components/intro'
 import { RING_BG_TURN_MS, SpaceBackground } from '@/components/space-background'
 import { fonts, palette } from '@/components/theme'
 import { useAppFonts } from '@/lib/fonts'
-import { INTRO_FAILSAFE_MS, claimIntro } from '@/lib/intro'
+import { INTRO_FAILSAFE_MS, SPLASH_FADE_MS, claimIntro } from '@/lib/intro'
 import { useBackgroundClock } from '@/lib/orbit'
 import { useMotion } from '@/lib/motion'
 
 // Keep the splash up until the letters' font and the ring's coins are ready, so the intro never opens on black.
 void SplashScreen.preventAutoHideAsync().catch(() => undefined)
+// The splash's "ORBIT" sits exactly on the intro's first frame; it fades out over the stars, then the word grows.
+SplashScreen.setOptions({ fade: true, duration: SPLASH_FADE_MS })
 /** The splash hides by now even if something is slow (no logo is worth a frozen launch). */
 const SPLASH_MAX_MS = 2_500
 
@@ -31,12 +33,14 @@ export default function RootLayout() {
   // Intro state lives here (not in module scope), so a hot reload or remount can't leave the app hidden.
   const pose = useSharedValue(intro ? 0 : 1)
   const show = useSharedValue(intro ? 0 : 1)
-  const letters = useSharedValue(0)
+  // The intro's first frame is the splash: the word already showing, at the splash's size.
+  const letters = useSharedValue(intro ? 1 : 0)
+  const grow = useSharedValue(intro ? 0 : 1)
   const flip = useSharedValue(intro ? 0 : 1)
   const gather = useSharedValue(intro ? 0 : 1)
-  const active = useSharedValue(0)
+  const active = useSharedValue(intro ? 1 : 0)
   const appFade = useSharedValue(intro ? 0 : 1)
-  const [introValues] = useState(() => ({ pose, show, letters, flip, gather, active }))
+  const [introValues] = useState(() => ({ pose, show, letters, grow, flip, gather, active }))
   // The background's clock: it never stops for scrolls or transitions (only in the background / reduce motion).
   const ringClock = useBackgroundClock(RING_BG_TURN_MS)
   // The splash hides once the background can draw the intro (or after SPLASH_MAX_MS).

@@ -16,7 +16,8 @@
     "test:coverage": "vitest run --coverage",
     "test:watch": "vitest",
     "web": "expo start --web",
-    "snapshot:themes": "node scripts/snapshot-themes.mjs"
+    "snapshot:themes": "node scripts/snapshot-themes.mjs",
+    "brand:art": "node scripts/make-brand-art.mjs"
   },
   "displayName": "Expo Kit Minimal example",
   "description": "A minimal template for building a Solana mobile app with Expo, React Native, and Solana Kit.",

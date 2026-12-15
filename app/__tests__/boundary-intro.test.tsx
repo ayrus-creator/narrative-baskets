@@ -54,11 +54,12 @@ describe('cold-start intro', () => {
       const pose = useSharedValue(0)
       const show = useSharedValue(0)
       const letters = useSharedValue(0)
+      const grow = useSharedValue(0)
       const flip = useSharedValue(0)
       const gather = useSharedValue(0)
       const active = useSharedValue(0)
       const fade = useSharedValue(0)
-      const [v] = useState(() => ({ pose, show, letters, flip, gather, active }))
+      const [v] = useState(() => ({ pose, show, letters, grow, flip, gather, active }))
       useEffect(() => void Object.assign(values, v), [v])
       return <Intro values={v} appFade={fade} onDone={() => undefined} />
     }
@@ -71,5 +72,8 @@ describe('cold-start intro', () => {
     expect(s.getByLabelText('Orbit. Tap to continue')).toBeTruthy()
     expect(values.active!.value).toBe(1)
     expect([values.pose!.value, values.show!.value]).toEqual([1, 1])
+    // The word is the splash's from the first frame (no fade-in), and with reduce motion it keeps the splash's size.
+    expect(values.letters!.value).toBe(1)
+    expect(values.grow!.value).toBe(0)
   })
 })

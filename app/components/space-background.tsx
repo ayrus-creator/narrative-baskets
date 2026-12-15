@@ -1,11 +1,23 @@
 import { BlurStyle, Canvas, Picture, Skia, TileMode, useFont } from '@shopify/react-native-skia'
 import { memo, useEffect, useMemo, useState } from 'react'
-import { StyleSheet, View, useWindowDimensions } from 'react-native'
+import { LinearGradient } from 'expo-linear-gradient'
+import { StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native'
 import { useDerivedValue, type SharedValue } from 'react-native-reanimated'
+import { CanvasBoundary } from '@/components/canvas-boundary'
 import { coinSizeOf, thickOf } from '@/components/chrome-coin'
 import { RING_COINS_LITE, RING_MAX, ringFrame } from '@/components/coin-ring'
 import { isLowEnd } from '@/lib/device'
-import { INTRO_WORD, letterRingIndex } from '@/lib/intro'
+import {
+  INTRO_WORD,
+  LETTER_BASELINE,
+  LETTER_COLOR,
+  LETTER_GLOW,
+  LETTER_GLOW_ALPHA,
+  LETTER_GLOW_COLOR,
+  LETTER_PITCH,
+  letterRingIndex,
+  letterSizeAt,
+} from '@/lib/intro'
 import { RING_COINS } from '@/lib/known-coins'
 import { orbitPoint, orbitPose } from '@/lib/orbit'
 import { useCoinArts } from '@/lib/skia/coin-art'
@@ -83,8 +95,10 @@ export interface IntroValues {
   pose: SharedValue<number>
   /** The ring's other coins (0 while only the letter-coins show). */
   show: SharedValue<number>
-  /** The word "ORBIT" fading in. */
+  /** The word "ORBIT" showing (1 from the first frame: it is the splash's word). */
   letters: SharedValue<number>
+  /** The word growing from the splash's size (0) to the intro's (1). */
+  grow: SharedValue<number>
   /** The letters flipping into coins (0..1, staggered per letter). */
   flip: SharedValue<number>
   /** The coins pulling apart onto the ring (0..1). */
@@ -152,16 +166,43 @@ function staticSky(width: number, height: number, still: Star[]) {
  * letter flipping into one of the ring's coins, the coins pulling apart onto the ring, and the ring settling into
  * its spot. `onReady`: the letters' font and the ring's coin logos are in (the splash can hide).
  */
-export const SpaceBackground = memo(function SpaceBackground({
-  clock,
-  intro,
-  onReady,
-}: {
+export const SpaceBackground = memo(function SpaceBackground(props: SpaceProps) {
+  return (
+    <CanvasBoundary name="space" fallback={<PlainSpace />} onError={() => props.onReady?.()}>
+      <SpaceCanvas {...props} />
+    </CanvasBoundary>
+  )
+})
+
+interface SpaceProps {
   clock: SharedValue<number>
   intro?: IntroValues
   onReady?: () => void
-}) {
-  const { width, height } = useWindowDimensions()
+}
+
+/** If the space canvas ever fails: just the dark gradient. */
+export function PlainSpace() {
+  return (
+    <View
+      testID="space-fallback"
+      pointerEvents="none"
+      style={[StyleSheet.absoluteFill, { backgroundColor: SPACE_GRADIENT[0] }]}
+    >
+      <LinearGradient colors={SPACE_GRADIENT} style={StyleSheet.absoluteFill} />
+    </View>
+  )
+}
+
+function SpaceCanvas({ clock, intro, onReady }: SpaceProps) {
+  // The real size of the canvas once laid out (edge to edge, the splash is centred on the whole screen, which the
+  // window size may leave the system bars out of), so the intro's word lands exactly on the splash's.
+  const win = useWindowDimensions()
+  const [laid, setLaid] = useState<{ width: number; height: number } | null>(null)
+  const onLayout = (e: LayoutChangeEvent) => {
+    const { width: w, height: h } = e.nativeEvent.layout
+    if (w > 0 && h > 0 && (w !== laid?.width || h !== laid?.height)) setLaid({ width: w, height: h })
+  }
+  const { width, height } = laid ?? win
   const [lite] = useState(isLowEnd)
   const { ringH, top } = ringLayout(width, height)
   const sky = useMemo(() => splitSky(makeSky(7, lite)), [lite])
@@ -174,19 +215,22 @@ export const SpaceBackground = memo(function SpaceBackground({
   const frame = ringFrame(width, ringH)
   const n = ring.length
   const letterSize = Math.min(width / 6.5, 72)
-  const font = useFont(LETTER_FONT, letterSize)
+  // Null until loaded (and for good if it can't load: the intro then skips the word).
+  const [fontFailed, setFontFailed] = useState(false)
+  const font = useFont(LETTER_FONT, letterSize, () => setFontFailed(true))
   const paints = useMemo(() => makePaints(8), [])
   const glyph = useMemo(() => {
     const crisp = Skia.Paint()
     crisp.setAntiAlias(true)
-    crisp.setColor(Skia.Color('#F5F0F0'))
+    crisp.setColor(Skia.Color(LETTER_COLOR))
     const glow = Skia.Paint()
     glow.setAntiAlias(true)
-    glow.setColor(Skia.Color('#FF5A78'))
-    glow.setMaskFilter(Skia.MaskFilter.MakeBlur(BlurStyle.Normal, 10, true))
+    glow.setColor(Skia.Color(LETTER_GLOW_COLOR))
+    // Relative to the letter size and scaled with it (respects the canvas transform), as on the splash.
+    glow.setMaskFilter(Skia.MaskFilter.MakeBlur(BlurStyle.Normal, LETTER_GLOW * letterSize, true))
     const layer = Skia.Paint()
     return { crisp, glow, layer }
-  }, [])
+  }, [letterSize])
   const letterOf = useMemo(() => {
     const m: number[] = new Array(n).fill(-1)
     for (let j = 0; j < INTRO_WORD.length; j++) m[letterRingIndex(j, n)] = j
@@ -197,8 +241,8 @@ export const SpaceBackground = memo(function SpaceBackground({
   // Ready when the letters' font and the ring's logos are in.
   const logosIn = arts.every((a, i) => !ring[i]?.image || !!a)
   useEffect(() => {
-    if (font && logosIn) onReady?.()
-  }, [font, logosIn, onReady])
+    if ((font || fontFailed) && logosIn) onReady?.()
+  }, [font, fontFailed, logosIn, onReady])
 
   const picture = useDerivedValue(() => {
     const rec = Skia.PictureRecorder()
@@ -218,6 +262,8 @@ export const SpaceBackground = memo(function SpaceBackground({
     const gather = intro ? smooth(intro.gather.value) : 1
     const flip = intro ? intro.flip.value : 1
     const lettersIn = intro ? intro.letters.value : 0
+    // The word's size now: the splash's at first, growing to the intro's.
+    const L = letterSizeAt(intro ? intro.grow.value : 1, letterSize)
     // The ring: centred and larger in the intro, settled and darkened behind the app.
     const scale = INTRO_RING_SCALE + (1 - INTRO_RING_SCALE) * pose
     const rcx = width / 2
@@ -242,10 +288,10 @@ export const SpaceBackground = memo(function SpaceBackground({
         // One of the letter-coins: from its letter's spot onto the ring.
         const f = letterFlip(flip, j)
         if (f < 0.5) continue
-        const lx = width / 2 + (j - (INTRO_WORD.length - 1) / 2) * letterSize * 1.12
+        const lx = width / 2 + (j - (INTRO_WORD.length - 1) / 2) * L * LETTER_PITCH
         const x = lx + (rcx + pt.x - lx) * gather
         const y = height / 2 + (rcy + pt.y - height / 2) * gather
-        const size = letterSize * (1 - gather) + d * gather
+        const size = L * (1 - gather) + d * gather
         const turnIn = (1 - (f - 0.5) * 2) * (Math.PI / 2)
         drawCoin(c, art, paints, x, y, size, thicks[i]!, turnIn + angle * gather, 1 - (1 - shade) * gather)
       } else if (show > 0.001) {
@@ -263,14 +309,16 @@ export const SpaceBackground = memo(function SpaceBackground({
         const f = letterFlip(flip, j)
         if (f >= 0.5) continue
         const sx = Math.max(0.02, Math.cos(f * Math.PI))
-        const lx = width / 2 + (j - (INTRO_WORD.length - 1) / 2) * letterSize * 1.12
+        const lx = width / 2 + (j - (INTRO_WORD.length - 1) / 2) * L * LETTER_PITCH
+        // The font is at the intro's size; scale it to the word's current size.
+        const k = L / letterSize
         c.save()
         c.translate(lx, height / 2)
-        c.scale(sx, 1)
-        glyph.glow.setAlphaf(0.55 * lettersIn)
+        c.scale(sx * k, k)
+        glyph.glow.setAlphaf(LETTER_GLOW_ALPHA * lettersIn)
         glyph.crisp.setAlphaf(lettersIn)
-        c.drawText(INTRO_WORD[j]!, -widths[j]! / 2, letterSize * 0.36, glyph.glow, font)
-        c.drawText(INTRO_WORD[j]!, -widths[j]! / 2, letterSize * 0.36, glyph.crisp, font)
+        c.drawText(INTRO_WORD[j]!, -widths[j]! / 2, letterSize * LETTER_BASELINE, glyph.glow, font)
+        c.drawText(INTRO_WORD[j]!, -widths[j]! / 2, letterSize * LETTER_BASELINE, glyph.crisp, font)
         c.restore()
       }
     }
@@ -283,6 +331,7 @@ export const SpaceBackground = memo(function SpaceBackground({
       pointerEvents="none"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
+      onLayout={onLayout}
       style={[StyleSheet.absoluteFill, { backgroundColor: SPACE_GRADIENT[0] }]}
     >
       <Canvas style={StyleSheet.absoluteFill}>
@@ -291,7 +340,7 @@ export const SpaceBackground = memo(function SpaceBackground({
       </Canvas>
     </View>
   )
-})
+}
 
 const LETTER_FONT = require('@expo-google-fonts/space-grotesk/700Bold/SpaceGrotesk_700Bold.ttf')
 
