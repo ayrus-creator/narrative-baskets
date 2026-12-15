@@ -5,6 +5,7 @@ import { Pressable, RefreshControl, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { BalanceCard } from '@/components/balance-card'
 import { DemoBanner, DemoFeesNote, FaucetButton, TryInstantly } from '@/components/demo'
+import { CoinGeckoAttribution } from '@/components/coingecko-attribution'
 import { ErrorBox } from '@/components/error-box'
 import { TAB_CLEARANCE } from '@/components/tab-bar'
 import {
@@ -124,6 +125,7 @@ export default function HomeScreen() {
           keyExtractor={themeRowKey}
           renderItem={renderItem}
           ListHeaderComponent={header}
+          ListFooterComponent={!firstRun && q.data ? <CoinGeckoAttribution style={{ marginTop: 8 }} /> : null}
           contentContainerStyle={[styles.content, { paddingBottom: TAB_CLEARANCE }]}
           refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => void q.refetch()} />}
           getItemType={themeRowType}

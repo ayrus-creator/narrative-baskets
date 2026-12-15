@@ -19,6 +19,7 @@ import {
 } from '@/components/ui'
 import { BasketVsSolCard } from '@/components/charts'
 import { ChromeCoin } from '@/components/chrome-coin'
+import { CoinGeckoAttribution } from '@/components/coingecko-attribution'
 import { OrbitSystem } from '@/components/orbit'
 import { STAYING_NOTE, StayingChip } from '@/components/theme-cards'
 import { InTheNews, NewsChip, useThemeNews } from '@/components/theme-news'
@@ -126,6 +127,7 @@ export default function BasketScreen() {
                 </Text>
               ) : null}
               <Muted>Updated {timeAgo(q.data.updatedAt)}</Muted>
+              <CoinGeckoAttribution />
             </Card>
 
             {q.data.status === 'ok' ? (

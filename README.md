@@ -10,6 +10,8 @@ Pick a theme (AI, memes, DePIN…). Orbit finds its Solana coins on CoinGecko, r
 <b>🧪 No wallet, no SOL, no sign-up needed</b>
 </p>
 
+Data provided by [CoinGecko](https://www.coingecko.com).
+
 <p align="center">Built for the <b>Solana Seeker</b> · Long Tail hackathon (CoinGecko × Superteam), Seeker Mobile Apps track</p>
 
 ---

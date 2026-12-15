@@ -3,6 +3,7 @@ import { useCallback, useMemo, useRef, useState } from 'react'
 import { Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { CoinSearch } from '@/components/coin-search'
+import { CoinGeckoAttribution } from '@/components/coingecko-attribution'
 import { TAB_CLEARANCE } from '@/components/tab-bar'
 import {
   LIST_TUNING,
@@ -76,6 +77,7 @@ export default function ExploreScreen() {
           keyExtractor={themeRowKey}
           renderItem={renderItem}
           ListHeaderComponent={header}
+          ListFooterComponent={q.data ? <CoinGeckoAttribution style={{ marginTop: 8 }} /> : null}
           contentContainerStyle={[styles.content, { paddingBottom: TAB_CLEARANCE }]}
           keyboardShouldPersistTaps="handled"
           getItemType={themeRowType}

@@ -2,6 +2,7 @@ import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-quer
 import { router } from 'expo-router'
 import { memo, useCallback, useEffect, useState } from 'react'
 import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native'
+import { CoinGeckoAttribution } from '@/components/coingecko-attribution'
 import { ChromeCoin } from '@/components/chrome-coin'
 import { useSettings } from '@/components/settings-provider'
 import { Button, Muted, PnL, colors, styles } from '@/components/ui'
@@ -122,6 +123,7 @@ export function CoinSearch({ debounceMs = SEARCH_DEBOUNCE_MS }: { debounceMs?: n
               ) : null}
               {/* A failed "Show more" keeps the results already shown. */}
               {results.isFetchNextPageError ? <Muted>{plainError(results.error).text}</Muted> : null}
+              <CoinGeckoAttribution />
             </>
           )}
         </View>

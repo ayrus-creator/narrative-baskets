@@ -4,6 +4,7 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, GestureResponderEvent, LayoutChangeEvent, StyleSheet, Text, View } from 'react-native'
 import Animated, { useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated'
 import Svg, { Defs, G, Line, LinearGradient as SvgGradient, Path, Rect, Stop, Text as SvgText } from 'react-native-svg'
+import { CoinGeckoAttribution } from '@/components/coingecko-attribution'
 import { DrawIn } from '@/components/motion'
 import { useSettings } from '@/components/settings-provider'
 import { palette } from '@/components/theme'
@@ -412,7 +413,8 @@ export function PriceChartCard({
 
       <Segmented role="tab" options={PRICE_RANGES} value={range} onChange={setRange} />
       <Segmented options={KINDS} value={kind} onChange={setKind} />
-      <Muted>Prices from CoinGecko. Press and drag the chart to see a price.</Muted>
+      <Muted>Press and drag the chart to see a price.</Muted>
+      <CoinGeckoAttribution />
     </View>
   )
 }

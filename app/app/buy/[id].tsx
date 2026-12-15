@@ -3,6 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { Linking, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native'
+import { CoinGeckoAttribution } from '@/components/coingecko-attribution'
 import { useWallet } from '@/components/wallet-provider'
 import { OrbitCapture, OrbitLaunch, launchLabel, orbitLabel } from '@/components/celebrate'
 import { Banner, Button, Card, Label, Muted, SectionTitle, Segmented, colors, styles } from '@/components/ui'
@@ -415,6 +416,7 @@ function Preview({
           )}
         </Card>
       ))}
+      <CoinGeckoAttribution />
       <View style={styles.between}>
         <Text style={[styles.body, { flex: 1 }]}>Approve each coin separately (for slower phones)</Text>
         <Switch

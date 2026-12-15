@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { router, Stack, useLocalSearchParams } from 'expo-router'
 import { useEffect, useMemo, useState } from 'react'
 import { Linking, Pressable, ScrollView, Text } from 'react-native'
+import { CoinGeckoAttribution } from '@/components/coingecko-attribution'
 import { OrbitLaunch } from '@/components/celebrate'
 import { DemoBanner, TryInstantly } from '@/components/demo'
 import { ErrorBox } from '@/components/error-box'
@@ -290,6 +291,7 @@ export default function CashOutScreen() {
                 .
               </Text>
               <Muted>The demo treasury pays every network fee. Prices can move a little before you approve.</Muted>
+              <CoinGeckoAttribution />
               {phase.build.warnings.map((w) => (
                 <Text key={w} style={{ color: colors.warn }}>
                   {w}

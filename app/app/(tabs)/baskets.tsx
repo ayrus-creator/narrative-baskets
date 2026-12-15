@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { router } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Linking, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
+import { CoinGeckoAttribution } from '@/components/coingecko-attribution'
 import { BalanceCard } from '@/components/balance-card'
 import { BasketSparkline } from '@/components/charts'
 import { OrbitSystem } from '@/components/orbit'
@@ -114,6 +115,7 @@ export default function PortfolioScreen() {
             {portfolio.data?.snapshotUpdatedAt ? (
               <Muted>Prices updated {timeAgo(portfolio.data.snapshotUpdatedAt)}</Muted>
             ) : null}
+            <CoinGeckoAttribution />
             <Pressable onPress={() => Linking.openURL(solscanAccount(owner, true))} accessibilityRole="link">
               <Text style={{ color: colors.primary, fontFamily: fonts.bodySemi, paddingVertical: 12 }}>
                 Wallet on Solscan (devnet) ›

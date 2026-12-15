@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { router, Stack, useLocalSearchParams } from 'expo-router'
 import { useEffect, useState } from 'react'
 import { Linking, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import { CoinGeckoAttribution } from '@/components/coingecko-attribution'
 import { DemoBanner, DemoFeesNote, FaucetButton, TryInstantly } from '@/components/demo'
 import { ErrorBox } from '@/components/error-box'
 import { OrbitCapture, OrbitLaunch, launchLabel, orbitLabel } from '@/components/celebrate'
@@ -297,6 +298,7 @@ function Preview({ build, basket }: { build: DemoBuild; basket?: Basket }) {
           You pay <Text style={{ fontFamily: fonts.bodyBold }}>{build.input.amount} demo USDC</Text>. Network fees and
           token accounts: paid by the demo treasury.
         </Text>
+        <CoinGeckoAttribution />
         {build.warnings.map((w) => (
           <Text key={w} style={{ color: colors.warn }}>
             {w}

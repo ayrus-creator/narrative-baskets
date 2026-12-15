@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Linking, Pressable, StyleProp, Text, View, ViewStyle } from 'react-native'
+import { CoinGeckoAttribution } from '@/components/coingecko-attribution'
 import { fonts, palette } from '@/components/theme'
 import { Card, Muted, SectionTitle, colors, styles } from '@/components/ui'
 import { api, ThemeNews } from '@/lib/api'
@@ -82,6 +83,7 @@ export function InTheNews({ news }: { news: ThemeNews | undefined }) {
           </Pressable>
         ))}
         <Muted>Headlines from CoinGecko News. Buzz only: it doesn’t change the heat.</Muted>
+        <CoinGeckoAttribution />
       </Card>
     </>
   )
