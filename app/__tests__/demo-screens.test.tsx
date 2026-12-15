@@ -527,6 +527,17 @@ describe('My orbits: reconciling with the wallet', () => {
     expect(s.queryByText(/in orbits/)).toBeNull()
   })
 
+  it('never closes on a read from a server still warming up (no coin list yet)', async () => {
+    await AsyncStorage.setItem(purchasesKey(ADDRESS), JSON.stringify([{ ...PURCHASE, pending: false }]))
+    stubFetch({
+      [`/demo/portfolio/${ADDRESS}`]: () => ({ body: { ...EMPTY, snapshotUpdatedAt: null, knownMints: undefined } }),
+      '/demo/check': () => ({ body: CHECK }),
+    })
+    const s = await render(withQuery(<PortfolioScreen />))
+    await waitFor(() => expect(s.getByText('Your orbits (1)')).toBeTruthy())
+    expect(s.queryByText(/Past orbits/)).toBeNull()
+  })
+
   it('BookKeeper writes the reconciled close into the book', async () => {
     await AsyncStorage.setItem(purchasesKey(ADDRESS), JSON.stringify([{ ...PURCHASE, pending: false }]))
     stubFetch({ [`/demo/portfolio/${ADDRESS}`]: () => ({ body: EMPTY }) })

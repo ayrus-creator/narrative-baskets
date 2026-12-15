@@ -43,7 +43,8 @@ export function useDemoBook() {
   // is closed (and never counted) even before BookKeeper writes that down.
   const read = useMemo<BalanceRead | null>(
     () =>
-      portfolio.data
+      // Only a read the server made with its coin list loaded (a warming server lists no holdings at all).
+      portfolio.data?.snapshotUpdatedAt
         ? { holdings: portfolio.data.holdings, readAt: portfolio.dataUpdatedAt, knownMints: portfolio.data.knownMints }
         : null,
     [portfolio.data, portfolio.dataUpdatedAt],
