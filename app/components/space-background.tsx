@@ -17,6 +17,7 @@ import {
   LETTER_PITCH,
   letterRingIndex,
   letterSizeAt,
+  letterFlip,
 } from '@/lib/intro'
 import { RING_COINS } from '@/lib/known-coins'
 import { orbitPoint, orbitPose } from '@/lib/orbit'
@@ -112,12 +113,6 @@ export const ringLayout = (width: number, height: number) => ({
   ringH: Math.min(360, Math.round(height * 0.42)),
   top: Math.round(height * 0.12),
 })
-
-/** This letter's share of the flip: they turn one after another. */
-export const letterFlip = (f: number, j: number) => {
-  'worklet'
-  return Math.min(1, Math.max(0, f * 1.6 - j * 0.15))
-}
 
 const smooth = (x: number) => {
   'worklet'
@@ -291,8 +286,11 @@ function SpaceCanvas({ clock, intro, onReady }: SpaceProps) {
         const lx = width / 2 + (j - (INTRO_WORD.length - 1) / 2) * L * LETTER_PITCH
         const x = lx + (rcx + pt.x - lx) * gather
         const y = height / 2 + (rcy + pt.y - height / 2) * gather
-        const size = L * (1 - gather) + d * gather
-        const turnIn = (1 - (f - 0.5) * 2) * (Math.PI / 2)
+        // It turns in edge-on at the letter's height and grows to a full coin as it faces you: no jump in size.
+        const faced = (f - 0.5) * 2
+        const atLetter = L * (0.72 + 0.28 * smooth(faced))
+        const size = atLetter * (1 - gather) + d * gather
+        const turnIn = (1 - faced) * (Math.PI / 2)
         drawCoin(c, art, paints, x, y, size, thicks[i]!, turnIn + angle * gather, 1 - (1 - shade) * gather)
       } else if (show > 0.001) {
         if (show < 0.999) {

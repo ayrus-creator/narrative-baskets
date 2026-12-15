@@ -1,6 +1,21 @@
 import { describe, expect, it } from 'vitest'
 import type { Narrative } from '@/lib/api'
-import { INTRO_MAX_MS, INTRO_MIN_MS, canSkipIntro, introEndMs } from '@/lib/intro'
+import {
+  FULL_INTRO,
+  INTRO_FAILSAFE_MS,
+  INTRO_SEEN_KEY,
+  INTRO_WAIT_MS,
+  SHORT_INTRO,
+  canSkipIntro,
+  flipAt,
+  gatherAt,
+  handoffAt,
+  introEndMs,
+  introTimeline,
+  introTotalMs,
+  letterFlip,
+  markIntroSeen,
+} from '@/lib/intro'
 import { bandOf, emptyBandNote, formingNote, heatCounts, moonsOf, sortedThemes, themeCountLabel } from '@/lib/themes'
 
 const theme = (id: string, score: number, flag: Narrative['flag'] = 'basketable') =>
@@ -37,12 +52,61 @@ describe('themes on Home and Explore', () => {
 })
 
 describe('cold-start intro timing', () => {
-  it('at least 3 s, at most 5 s, otherwise as soon as the data is ready', () => {
-    expect(introEndMs(200)).toBe(INTRO_MIN_MS)
-    expect(introEndMs(3_800)).toBe(3_800)
-    expect(introEndMs(9_000)).toBe(INTRO_MAX_MS)
-    expect(introEndMs(null)).toBe(INTRO_MAX_MS)
-    expect([INTRO_MIN_MS, INTRO_MAX_MS]).toEqual([3_000, 5_000])
+  it('first launch: ORBIT holds 4 s, the letters turn into coins over 3 s, the ring turns 4 s, then Home', () => {
+    expect(flipAt(FULL_INTRO)).toBe(4_000)
+    expect(FULL_INTRO.flipMs).toBe(3_000)
+    expect(gatherAt(FULL_INTRO)).toBe(7_000)
+    expect(handoffAt(FULL_INTRO)).toBe(11_000)
+    expect(introTotalMs(FULL_INTRO)).toBeLessThan(12_000)
+    // Later launches: about 3 s.
+    expect(introTotalMs(SHORT_INTRO)).toBeGreaterThanOrEqual(2_800)
+    expect(introTotalMs(SHORT_INTRO)).toBeLessThanOrEqual(3_400)
+    // The failsafe never cuts the long one short.
+    expect(INTRO_FAILSAFE_MS).toBeGreaterThan(introTotalMs(FULL_INTRO) + INTRO_WAIT_MS)
+  })
+
+  it('ends on time when the data is ready, waits at most 2 s more when it is late', () => {
+    expect(introEndMs(200, FULL_INTRO)).toBe(11_000)
+    expect(introEndMs(12_000, FULL_INTRO)).toBe(12_000)
+    expect(introEndMs(null, FULL_INTRO)).toBe(11_000 + INTRO_WAIT_MS)
+    expect(introEndMs(200)).toBe(handoffAt(SHORT_INTRO))
+  })
+
+  it('the long version plays on the first launch only', async () => {
+    const m = new Map<string, string>()
+    const store = {
+      getItem: async (k: string) => m.get(k) ?? null,
+      setItem: async (k: string, v: string) => void m.set(k, v),
+      removeItem: async (k: string) => void m.delete(k),
+    }
+    expect(await introTimeline(store)).toBe(FULL_INTRO)
+    await markIntroSeen(store)
+    expect(m.has(INTRO_SEEN_KEY)).toBe(true)
+    expect(await introTimeline(store)).toBe(SHORT_INTRO)
+    // Storage can't be read: the short one.
+    expect(await introTimeline({ ...store, getItem: async () => Promise.reject(new Error('x')) })).toBe(SHORT_INTRO)
+  })
+
+  it('letters turn one after another, each eased, with no jumps, the last ending with the flip', () => {
+    const at = (f: number) => [0, 1, 2, 3, 4].map((j) => letterFlip(f, j))
+    expect(at(0)).toEqual([0, 0, 0, 0, 0])
+    expect(at(1)).toEqual([1, 1, 1, 1, 1])
+    // Midway: earlier letters further along.
+    const mid = at(0.45)
+    for (let j = 1; j < 5; j++) expect(mid[j]!).toBeLessThanOrEqual(mid[j - 1]!)
+    expect(mid[0]).toBe(1)
+    expect(mid[4]).toBe(0)
+    // Smooth: no step bigger than a small fraction for a small step in time, and eased at both ends.
+    for (let j = 0; j < 5; j++) {
+      let prev = 0
+      for (let f = 0; f <= 1.0001; f += 0.005) {
+        const v = letterFlip(f, j)
+        expect(v).toBeGreaterThanOrEqual(prev)
+        expect(v - prev).toBeLessThan(0.02)
+        prev = v
+      }
+    }
+    expect(letterFlip(0.01, 0)).toBeLessThan(0.01)
   })
 
   it('a tap skips only after 1 s', () => {

@@ -3,14 +3,13 @@ import { Pressable, StyleSheet } from 'react-native'
 import { Easing, runOnJS, withDelay, withTiming, type SharedValue } from 'react-native-reanimated'
 import type { IntroValues } from '@/components/space-background'
 import {
-  INTRO_FLIP_AT,
-  INTRO_FLIP_MS,
-  INTRO_GATHER_AT,
-  INTRO_GATHER_MS,
   INTRO_GROW_AT,
   INTRO_GROW_MS,
-  INTRO_HANDOFF_MS,
+  IntroTimeline,
+  SHORT_INTRO,
   canSkipIntro,
+  flipAt,
+  gatherAt,
   introEndMs,
 } from '@/lib/intro'
 import { useMotion } from '@/lib/motion'
@@ -18,19 +17,22 @@ import { useThemes } from '@/lib/theme-cache'
 
 /**
  * The cold-start intro's timeline (the background canvas draws it, on the UI thread): "ORBIT" as the splash showed
- * it (same size, place and colour), growing once the splash has faded, then each letter
- * flipping into a ring coin, the coins pulling apart onto the ring, the ring settling into its spot as Home fades
- * in. Themes load meanwhile; it ends when they're ready after 3 s, or at 5 s. A tap skips it after 1 s. Reduce
- * motion: the word, then a plain fade.
+ * it (same size, place and colour), growing once the splash has faded and then holding still; each letter turning
+ * into a ring coin, one after another; the coins pulling apart onto the ring, which turns; then the ring settling
+ * into its spot as Home fades in. `timeline`: the full ~11 s version on the first launch, ~3 s after that (themes
+ * load meanwhile; if they're late the ring keeps turning up to 2 s more). A tap skips it after 1 s. Reduce motion:
+ * the word, then a plain fade.
  */
 export function Intro({
   values,
   appFade,
   onDone,
+  timeline = SHORT_INTRO,
 }: {
   values: IntroValues
   appFade: SharedValue<number>
   onDone: () => void
+  timeline?: IntroTimeline
 }) {
   const motion = useMotion()
   const [start] = useState(() => Date.now())
@@ -52,16 +54,20 @@ export function Intro({
     values.grow.set(
       withDelay(INTRO_GROW_AT, withTiming(1, { duration: INTRO_GROW_MS, easing: Easing.out(Easing.cubic) })),
     )
-    values.flip.set(withDelay(INTRO_FLIP_AT, withTiming(1, { duration: INTRO_FLIP_MS, easing: Easing.linear })))
-    values.gather.set(
-      withDelay(INTRO_GATHER_AT, withTiming(1, { duration: INTRO_GATHER_MS, easing: Easing.inOut(Easing.cubic) })),
+    // Linear here: each letter eases its own turn (lib/intro letterFlip), one after another.
+    values.flip.set(withDelay(flipAt(timeline), withTiming(1, { duration: timeline.flipMs, easing: Easing.linear })))
+    const gatherEase = { duration: timeline.gatherMs, easing: Easing.inOut(Easing.cubic) }
+    values.gather.set(withDelay(gatherAt(timeline), withTiming(1, gatherEase)))
+    // The rest of the ring fades in as the letter-coins reach it.
+    values.show.set(
+      withDelay(gatherAt(timeline) + timeline.gatherMs * 0.5, withTiming(1, { duration: timeline.gatherMs * 0.6 })),
     )
-  }, [motion, values])
+  }, [motion, values, timeline])
 
   const leave = useCallback(() => {
     if (leaving) return
     setLeaving(true)
-    const handoff = { duration: INTRO_HANDOFF_MS, easing: Easing.inOut(Easing.cubic) }
+    const handoff = { duration: timeline.handoffMs, easing: Easing.inOut(Easing.cubic) }
     const finish = () => {
       'worklet'
       values.active.set(0)
@@ -84,12 +90,12 @@ export function Intro({
         withTiming(1, handoff, (done) => done && finish()),
       ),
     )
-  }, [leaving, motion, values, appFade, onDone])
+  }, [leaving, motion, values, appFade, onDone, timeline])
 
   useEffect(() => {
-    const id = setTimeout(leave, Math.max(0, introEndMs(readyAt) - (Date.now() - start)))
+    const id = setTimeout(leave, Math.max(0, introEndMs(readyAt, timeline) - (Date.now() - start)))
     return () => clearTimeout(id)
-  }, [leave, readyAt, start])
+  }, [leave, readyAt, start, timeline])
 
   return (
     <Pressable

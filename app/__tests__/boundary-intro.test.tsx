@@ -6,7 +6,7 @@ import { useSharedValue } from 'react-native-reanimated'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ErrorBoundary } from '@/components/error-boundary'
 import { Intro } from '@/components/intro'
-import { INTRO_FAILSAFE_MS, INTRO_MAX_MS, claimIntro, letterRingIndex, resetIntro } from '@/lib/intro'
+import { INTRO_FAILSAFE_MS, FULL_INTRO, introTotalMs, claimIntro, letterRingIndex, resetIntro } from '@/lib/intro'
 
 afterEach(async () => {
   await cleanup()
@@ -40,7 +40,7 @@ describe('cold-start intro', () => {
     resetIntro()
     expect(claimIntro()).toBe(true)
     expect(claimIntro()).toBe(false)
-    expect(INTRO_FAILSAFE_MS).toBeGreaterThan(INTRO_MAX_MS)
+    expect(INTRO_FAILSAFE_MS).toBeGreaterThan(introTotalMs(FULL_INTRO))
   })
 
   it('each letter of ORBIT becomes a ring coin, spread evenly round the ring', () => {

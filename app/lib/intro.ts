@@ -1,26 +1,81 @@
-/** The cold-start intro: the coin ring alone, centred, with "Orbit" fading in, while themes load. */
-export const INTRO_MIN_MS = 3_000
-export const INTRO_MAX_MS = 5_000
+import type { KeyValueStore } from '@/lib/mwa'
+
+/**
+ * The cold-start intro, as a timeline (ms): "ORBIT" holds still, its letters turn into coins one after another,
+ * the coins pull apart onto the ring and the ring turns, then it moves into its background spot as Home fades in.
+ * The first launch ever plays the full ~11 s version; later launches a ~3 s one.
+ */
+export interface IntroTimeline {
+  /** The word holds still (the splash's word; it grows to its intro size early in this). */
+  holdMs: number
+  /** The letters turn into coins, one after another. */
+  flipMs: number
+  /** The coins pulling apart onto the ring (starts as the flip ends; part of `ringMs`). */
+  gatherMs: number
+  /** The ring turning, from the end of the flip to the hand-off. */
+  ringMs: number
+  /** The ring settles into its background spot while Home fades in. */
+  handoffMs: number
+}
+
+export const FULL_INTRO: IntroTimeline = {
+  holdMs: 4_000,
+  flipMs: 3_000,
+  gatherMs: 1_400,
+  ringMs: 4_000,
+  handoffMs: 900,
+}
+export const SHORT_INTRO: IntroTimeline = { holdMs: 800, flipMs: 1_000, gatherMs: 700, ringMs: 700, handoffMs: 700 }
+
+export const flipAt = (t: IntroTimeline) => t.holdMs
+export const gatherAt = (t: IntroTimeline) => t.holdMs + t.flipMs
+/** When the hand-off starts (if the data is ready). */
+export const handoffAt = (t: IntroTimeline) => t.holdMs + t.flipMs + t.ringMs
+/** The whole intro, hand-off included. */
+export const introTotalMs = (t: IntroTimeline) => handoffAt(t) + t.handoffMs
+
+/** If the themes aren't in when the timeline ends, the ring keeps turning up to this long more. */
+export const INTRO_WAIT_MS = 2_000
 /** Taps skip the intro only after this long (a stray tap on launch shouldn't). */
 export const INTRO_SKIP_AFTER_MS = 1_000
-/** The hand-off: the ring settles into its background spot while Home fades in. */
-export const INTRO_HANDOFF_MS = 900
 
-/** When the intro ends, from launch: when the data is ready, but never before 3 s nor after 5 s. */
-export function introEndMs(readyAtMs: number | null): number {
-  return Math.min(INTRO_MAX_MS, Math.max(INTRO_MIN_MS, readyAtMs ?? INTRO_MAX_MS))
+/** When the hand-off starts, from launch: the timeline's end, or later if the data is late (at most WAIT more). */
+export function introEndMs(readyAtMs: number | null, t: IntroTimeline = SHORT_INTRO): number {
+  const end = handoffAt(t)
+  return Math.min(end + INTRO_WAIT_MS, Math.max(end, readyAtMs ?? end + INTRO_WAIT_MS))
 }
 
 export const canSkipIntro = (elapsedMs: number) => elapsedMs >= INTRO_SKIP_AFTER_MS
 
-/** The letters' flip into coins, and the coins pulling apart into the ring (ms from launch). */
-export const INTRO_LETTERS_MS = 600
-export const INTRO_FLIP_AT = 800
-export const INTRO_FLIP_MS = 1_000
-export const INTRO_GATHER_AT = 1_900
-export const INTRO_GATHER_MS = 1_000
-/** If anything holds the intro up, the app shows anyway this long after launch. */
-export const INTRO_FAILSAFE_MS = INTRO_MAX_MS + 3_000
+/** The short intro's flip start (the splash hand-off checks the word has grown by then). */
+export const INTRO_FLIP_AT = SHORT_INTRO.holdMs
+/** If anything holds the intro up, the app shows anyway this long after launch (covers the full intro). */
+export const INTRO_FAILSAFE_MS = introTotalMs(FULL_INTRO) + INTRO_WAIT_MS + 3_000
+
+/** Set once the full intro has played on this phone: later launches get the short one. */
+export const INTRO_SEEN_KEY = 'narrative-baskets:intro-seen:v1'
+
+/** Which intro this launch plays: the full one until it has been seen once (short if storage can't be read). */
+export async function introTimeline(store: KeyValueStore): Promise<IntroTimeline> {
+  try {
+    return (await store.getItem(INTRO_SEEN_KEY)) ? SHORT_INTRO : FULL_INTRO
+  } catch {
+    return SHORT_INTRO
+  }
+}
+
+export const markIntroSeen = (store: KeyValueStore) =>
+  Promise.resolve(store.setItem(INTRO_SEEN_KEY, new Date().toISOString())).catch(() => undefined)
+
+/**
+ * Letter `j`'s turn into a coin (0..1, eased) at flip progress `f` (linear in time): each letter takes 40% of the
+ * flip and starts 15% after the one before, so they turn one after another and the last ends with the flip.
+ */
+export const letterFlip = (f: number, j: number) => {
+  'worklet'
+  const x = Math.min(1, Math.max(0, (f - j * 0.15) / 0.4))
+  return x * x * (3 - 2 * x)
+}
 
 export const INTRO_WORD = 'ORBIT'
 

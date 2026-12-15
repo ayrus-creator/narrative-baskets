@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage'
 import { Stack } from 'expo-router'
 import * as SplashScreen from 'expo-splash-screen'
 import { StatusBar } from 'expo-status-bar'
@@ -13,7 +14,15 @@ import { Intro } from '@/components/intro'
 import { RING_BG_TURN_MS, SpaceBackground } from '@/components/space-background'
 import { fonts, palette } from '@/components/theme'
 import { useAppFonts } from '@/lib/fonts'
-import { INTRO_FAILSAFE_MS, SPLASH_FADE_MS, claimIntro } from '@/lib/intro'
+import {
+  INTRO_FAILSAFE_MS,
+  IntroTimeline,
+  SHORT_INTRO,
+  SPLASH_FADE_MS,
+  claimIntro,
+  introTimeline,
+  markIntroSeen,
+} from '@/lib/intro'
 import { useBackgroundClock } from '@/lib/orbit'
 import { useMotion } from '@/lib/motion'
 
@@ -30,6 +39,20 @@ export default function RootLayout() {
   const motion = useMotion()
   // The intro plays once per cold start (not on resume, not when the providers remount on a mode switch).
   const [intro, setIntro] = useState(claimIntro)
+  // Full on the first launch ever, short after; read before the intro mounts (with the splash still up).
+  const [timeline, setTimeline] = useState<IntroTimeline | null>(null)
+  useEffect(() => {
+    if (!intro) return
+    void introTimeline(AsyncStorage).then((t) => {
+      setTimeline(t)
+      // Seen as soon as it starts: the long version is for the very first launch only.
+      void markIntroSeen(AsyncStorage)
+    })
+    // Storage slow or stuck: the short intro rather than a hidden app.
+    const id = setTimeout(() => setTimeline((t) => t ?? SHORT_INTRO), 1_000)
+    return () => clearTimeout(id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   // Intro state lives here (not in module scope), so a hot reload or remount can't leave the app hidden.
   const pose = useSharedValue(intro ? 0 : 1)
   const show = useSharedValue(intro ? 0 : 1)
@@ -110,7 +133,9 @@ export default function RootLayout() {
               </Stack>
             </ErrorBoundary>
           </Animated.View>
-          {intro && splashDone ? <Intro values={introValues} appFade={appFade} onDone={() => setIntro(false)} /> : null}
+          {intro && splashDone && timeline ? (
+            <Intro values={introValues} appFade={appFade} timeline={timeline} onDone={() => setIntro(false)} />
+          ) : null}
           <StatusBar style="light" />
         </AppProviders>
       </ErrorBoundary>
