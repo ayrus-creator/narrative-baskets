@@ -43,6 +43,8 @@ export interface Narrative {
   name: string
   flag: 'basketable' | 'no_safe_basket' | 'hot_no_safe_basket' | 'watchlist'
   solanaTokenCount: number
+  /** The category's market cap (USD), for "Biggest theme". */
+  categoryMarketCapUsd?: number | null
   heat: Heat
   gates: { passed: number; failed: number; topFailureReasons: FailureReason[] }
   basket?: { tokens: { coinId: string; symbol: string; image?: string | null; weight: number }[] } | null

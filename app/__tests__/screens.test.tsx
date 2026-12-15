@@ -679,16 +679,17 @@ describe('Tabs', () => {
     const order = s.getAllByText(/^(Cat-Themed|Meme)$/).map((n) => n.props.children)
     expect(order).toEqual(['Meme', 'Cat-Themed'])
     expect(s.getByTestId('forming')).toBeTruthy()
-    // Heat filter chips with counts, and sort.
-    await fireEvent.press(s.getByText('Fading 1'))
+    // Body-band chips with counts (Meme 20 = cold planet, Cat-Themed WARM = cooling star), and sort.
+    await fireEvent.press(s.getByText('Cold planets 1'))
     await waitFor(() => expect(s.queryByText('Cat-Themed')).toBeNull())
     expect(s.getByText('Meme')).toBeTruthy()
-    expect(s.getByTestId('theme-count').props.children).toBe('1 Fading theme · 1 ready to launch')
-    await fireEvent.press(s.getByText('Steady 1'))
-    await waitFor(() => expect(s.getByText('Cat-Themed')).toBeTruthy())
-    expect(s.queryByText('Meme')).toBeNull()
+    expect(s.getByTestId('theme-count').props.children).toBe('1 cold planet · 1 ready to launch')
+    await fireEvent.press(s.getByText('Giant stars 0'))
+    await waitFor(() =>
+      expect(s.getByText('No giant stars right now. The market is quiet; try Cooling stars.')).toBeTruthy(),
+    )
     await fireEvent.press(s.getByText('All 2'))
-    await fireEvent.press(s.getByText('A–Z'))
+    await fireEvent.press(s.getByText('Most moons'))
     // Recycled rows keep their tree order, so order is checked in lib/themes.test; here: both are back.
     await waitFor(() => expect(s.getAllByText(/^(Cat-Themed|Meme)$/)).toHaveLength(2))
   })

@@ -489,6 +489,7 @@ export function liteList(s: Snapshot, all = false) {
     name: n.name,
     flag: n.flag,
     solanaTokenCount: n.solanaTokenCount,
+    categoryMarketCapUsd: n.categoryMarketCapUsd ?? n.solanaMarketCapUsd,
     heat: { label: n.heat.label, score: n.heat.score, temperature: n.heat.temperature, relativeStrength: n.heat.relativeStrength },
     staying: n.staying ? { kind: n.staying.kind, label: n.staying.label } : undefined,
     gates: { passed: n.gates.passed, failed: n.gates.failed, topFailureReasons: n.gates.topFailureReasons },

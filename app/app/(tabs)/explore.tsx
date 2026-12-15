@@ -19,7 +19,7 @@ import { LiveLoading, Muted, SectionTitle, styles } from '@/components/ui'
 import type { Narrative } from '@/lib/api'
 import { useScrollPause } from '@/lib/scroll-activity'
 import { prefetchTheme, useThemes } from '@/lib/theme-cache'
-import { type HeatFilter, type ThemeSort, heatCounts, sortedThemes, themeCountLabel } from '@/lib/themes'
+import { type HeatFilter, type ThemeSort, emptyBandNote, heatCounts, sortedThemes, themeCountLabel } from '@/lib/themes'
 import { ThemeControls } from '@/components/theme-controls'
 
 /**
@@ -39,14 +39,7 @@ export default function ExploreScreen() {
   const rows = useMemo((): ThemeRow[] => {
     if (!q.data) return q.isPending ? SKELETON_ROWS : []
     const all = sortedThemes(q.data, sort, filter)
-    if (all.length === 0)
-      return [
-        {
-          type: 'note',
-          key: 'n-none',
-          text: filter === 'all' ? 'No planets right now.' : 'No planets in this band right now. Try All.',
-        },
-      ]
+    if (all.length === 0) return [{ type: 'note', key: 'n-none', text: emptyBandNote(filter, heatCounts(q.data)) }]
     return all.map((n) =>
       n.flag === 'basketable' ? { type: 'theme', key: `t-${n.id}`, n } : { type: 'watch', key: `w-${n.id}`, n },
     )
