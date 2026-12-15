@@ -2,6 +2,27 @@ import { beforeAll, vi } from 'vitest'
 
 // Native Expo modules the app imports: in-memory stand-ins for tests.
 const secure = new Map<string, string>()
+// Skia draws on the GPU, which tests don't have: canvases render as plain views; the drawing API is a no-op stand-in.
+vi.mock('@shopify/react-native-skia', async () => {
+  const React = await import('react')
+  const { View } = await import('react-native')
+  const deep = (): unknown =>
+    new Proxy(function () {}, {
+      get: (_t, k) => (k === Symbol.toPrimitive ? () => 0 : k === 'then' ? undefined : deep()),
+      apply: () => deep(),
+    })
+  const Skia = new Proxy({}, { get: (_t, k) => (k === 'Data' ? { fromURI: async () => deep() } : deep()) })
+  return {
+    Skia,
+    TileMode: deep(),
+    BlendMode: deep(),
+    BlurStyle: deep(),
+    useFont: () => null,
+    Canvas: ({ style }: { style?: object }) => React.createElement(View, { testID: 'skia-canvas', style }),
+    Picture: () => null,
+  }
+})
+
 vi.mock('expo-secure-store', () => ({
   getItemAsync: vi.fn(async (k: string) => secure.get(k) ?? null),
   setItemAsync: vi.fn(async (k: string, v: string) => void secure.set(k, v)),

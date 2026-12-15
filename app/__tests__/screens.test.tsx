@@ -274,6 +274,8 @@ describe('Basket factsheet', () => {
     expect(s.getByText('Mid wave · usually weeks')).toBeTruthy()
     expect(s.getByText('Based on size and past swings, not a promise.')).toBeTruthy()
     // The coins orbit the planet; tapping one holds the orbit and opens why it's in, with its weight.
+    // The system mounts once the screen has slid in.
+    await waitFor(() => expect(s.getByTestId('orbit-system')).toBeTruthy())
     await fireEvent(s.getByTestId('orbit-system'), 'layout', { nativeEvent: { layout: { width: 340, height: 180 } } })
     expect(s.getByText('Tap a moon to see why it’s in.')).toBeTruthy()
     await fireEvent.press(s.getByLabelText("WIF moon: why it's in"))

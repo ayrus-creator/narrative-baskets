@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render } from '@testing-library/react-native'
+import { useSharedValue } from 'react-native-reanimated'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('expo-router', () => ({ router: { push: vi.fn() } }))
@@ -152,16 +153,19 @@ describe('space background', () => {
     }
   })
 
-  it('draws the stars and the coin ring behind everything, hidden from screen readers and from touches', async () => {
-    const s = await render(<SpaceBackground />)
+  it('is one Skia canvas behind everything, hidden from screen readers and from touches', async () => {
+    function Host() {
+      const clock = useSharedValue(0)
+      return <SpaceBackground clock={clock} />
+    }
+    const s = await render(<Host />)
     const bg = s.getByTestId('space-background', { includeHiddenElements: true })
     expect(bg.props.pointerEvents).toBe('none')
     expect(bg.props.importantForAccessibility).toBe('no-hide-descendants')
-    const tree = s.toJSON()
-    // The still stars are drawn once as SVG circles; only TWINKLERS are animated views.
-    expect(count(tree, (n) => n.type === 'Circle' || n.type === 'RNSVGCircle')).toBe(STAR_COUNT - TWINKLERS)
+    expect(s.getAllByTestId('skia-canvas', { includeHiddenElements: true })).toHaveLength(1)
+    // Still stars go into a cached picture; only TWINKLERS are drawn per frame.
+    expect(splitSky(makeSky()).twinkle).toHaveLength(TWINKLERS)
     expect(TWINKLERS).toBe(10)
-    expect(s.getByTestId('coin-ring', { includeHiddenElements: true })).toBeTruthy()
   })
 
   it('the ring never shows more than 10 coins', async () => {
@@ -187,17 +191,7 @@ describe('space background', () => {
     expect(split.twinkle).toHaveLength(TWINKLERS)
     expect(split.still).toHaveLength(STAR_COUNT_LITE - TWINKLERS)
 
-    setLowEndOverride(true)
-    const s = await render(<SpaceBackground />)
-    const ring = s.getByTestId('coin-ring', { includeHiddenElements: true })
-    await fireEvent(ring, 'layout', { nativeEvent: { layout: { width: 360, height: 300 } } })
-    const tree = s.toJSON()
-    expect(count(tree, (n) => n.type === 'Circle' || n.type === 'RNSVGCircle')).toBe(STAR_COUNT_LITE - TWINKLERS)
-    const logo = (src: unknown) =>
-      [src]
-        .flat()
-        .some((x) => !!x && typeof x === 'object' && String((x as { uri?: string }).uri).includes('coin-images'))
-    expect(count(tree, (n) => !!n.props && 'source' in n.props && logo(n.props.source))).toBe(RING_COINS_LITE)
+    expect(RING_COINS_LITE).toBe(7)
   })
 })
 

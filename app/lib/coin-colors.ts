@@ -133,3 +133,17 @@ export function useCoinTint(symbol: string, image?: string | null): CoinTint | n
   }, [needs, image])
   return tint
 }
+
+/** Tints for a list of coins (one hook for many); asks the server once for any logo colour not known yet. */
+export function useCoinTints(coins: readonly { symbol: string; image?: string | null }[]): (CoinTint | null)[] {
+  const v = useSyncExternalStore(subscribe, getVersion, getVersion)
+  const key = coins.map((c) => `${c.symbol}|${c.image ?? ''}`).join(',')
+  useEffect(() => {
+    for (const c of coins) {
+      if (!coinTint(c.symbol, c.image) && c.image && isCoinGeckoLogo(c.image) && !colors.has(c.image)) void ask(c.image)
+    }
+    // `coins` is described by `key`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key])
+  return coins.map((c) => (v >= 0 ? coinTint(c.symbol, c.image) : null))
+}

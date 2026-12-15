@@ -1,12 +1,15 @@
-import { LinearGradient } from 'expo-linear-gradient'
-import { memo, useMemo, useState, type ReactNode } from 'react'
+import { BlurStyle, Canvas, Picture, Skia, TileMode, useFont } from '@shopify/react-native-skia'
+import { memo, useEffect, useMemo, useState } from 'react'
 import { StyleSheet, View, useWindowDimensions } from 'react-native'
-import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated'
-import Svg, { Circle } from 'react-native-svg'
-import { CoinRing3D } from '@/components/coin-ring'
-import { Glow } from '@/components/ui'
+import { useDerivedValue, type SharedValue } from 'react-native-reanimated'
+import { coinSizeOf, thickOf } from '@/components/chrome-coin'
+import { RING_COINS_LITE, RING_MAX, ringFrame } from '@/components/coin-ring'
 import { isLowEnd } from '@/lib/device'
-import { useOrbitClock } from '@/lib/orbit'
+import { INTRO_WORD, letterRingIndex } from '@/lib/intro'
+import { RING_COINS } from '@/lib/known-coins'
+import { orbitPoint, orbitPose } from '@/lib/orbit'
+import { useCoinArts } from '@/lib/skia/coin-art'
+import { drawCoin, makePaints, rgba } from '@/lib/skia/draw'
 
 /** Deep space, top to bottom: near-black into a very dark crimson-navy. */
 export const SPACE_GRADIENT = ['#010001', '#06020A', '#12040F'] as const
@@ -68,143 +71,26 @@ export function splitSky(sky: Star[][]): { still: Star[]; twinkle: Star[] } {
   return { still: all.filter((s) => !set.has(s)), twinkle }
 }
 
-/** The still stars: one SVG drawn once (memoized, never re-rendered or animated). */
-const StillStars = memo(function StillStars({
-  stars,
-  width,
-  height,
-}: {
-  stars: Star[]
-  width: number
-  height: number
-}) {
-  return (
-    <Svg width={width} height={height} style={StyleSheet.absoluteFill}>
-      {stars.map((s, i) => (
-        <Circle
-          key={i}
-          cx={s.x * width}
-          cy={s.y * height}
-          r={s.r}
-          fill={s.r > 1.4 ? '#FFE9E6' : '#FFFFFF'}
-          opacity={s.a}
-        />
-      ))}
-    </Svg>
-  )
-})
-
-/** One twinkling star: a tiny round view whose opacity breathes on the shared sky clock (UI thread). */
-function Twinkler({
-  s,
-  width,
-  height,
-  t,
-  k,
-  phase,
-}: {
-  s: Star
-  width: number
-  height: number
-  t: SharedValue<number>
-  k: number
-  phase: number
-}) {
-  const style = useAnimatedStyle(() => ({ opacity: s.a * (0.45 + 0.55 * (0.5 + 0.5 * Math.sin(t.value * k + phase))) }))
-  const d = s.r * 2.2
-  return (
-    <Animated.View
-      style={[
-        {
-          position: 'absolute',
-          left: s.x * width - d / 2,
-          top: s.y * height - d / 2,
-          width: d,
-          height: d,
-          borderRadius: d / 2,
-          backgroundColor: '#FFF4F0',
-        },
-        style,
-      ]}
-    />
-  )
-}
-
-/**
- * ~80 stars (40 when `lite`): all but TWINKLERS drawn once as a still layer; TWINKLERS breathe (opacity only, UI
- * thread, one shared clock). Everything holds still while a list scrolls.
- */
-export const Starfield = memo(function Starfield({
-  width,
-  height,
-  lite = false,
-}: {
-  width: number
-  height: number
-  lite?: boolean
-}) {
-  const t = useOrbitClock({ turnMs: SKY_TURN_MS, yieldToShows: true })
-  const { still, twinkle } = useMemo(() => splitSky(makeSky(7, lite)), [lite])
-  return (
-    <View testID="starfield" pointerEvents="none" style={StyleSheet.absoluteFill}>
-      <StillStars stars={still} width={width} height={height} />
-      {twinkle.map((s, i) => (
-        <Twinkler key={i} s={s} width={width} height={height} t={t} k={TWINKLE[i % TWINKLE.length]!} phase={i * 2.1} />
-      ))}
-    </View>
-  )
-})
-
-/**
- * The space behind every screen, mounted once in the root layout so it persists across tabs and pushes: the deep
- * gradient, a faint crimson nebula, the twinkling starfield, and the chrome coin ring turning slowly, dimmed so
- * text stays readable. It all stops while a list scrolls (and 500 ms after), while a buy, cash out or celebration
- * holds the rings, in the background, and with reduce motion. No blur. Memoized: no screen ever re-renders it.
- * Low-end Android gets half the stars and 7 ring coins without shine.
- */
-export const SpaceBackground = memo(function SpaceBackground({
-  clock,
-  intro,
-}: {
-  /** The ring's clock (the root layout's, shared with the intro). */
-  clock?: SharedValue<number>
-  /** The cold-start intro's ring pose (0 centred, 1 in its spot) and visibility. */
-  intro?: IntroValues
-}) {
-  const { width, height } = useWindowDimensions()
-  const [lite] = useState(isLowEnd)
-  const { ringH } = ringLayout(width, height)
-  return (
-    <View
-      testID="space-background"
-      pointerEvents="none"
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-      style={[StyleSheet.absoluteFill, { backgroundColor: SPACE_GRADIENT[0] }]}
-    >
-      <LinearGradient colors={SPACE_GRADIENT} style={StyleSheet.absoluteFill} />
-      {/* Nebula: two faint crimson glows, static. */}
-      <Glow color="#8A0A2C" opacity={0.22} style={{ left: '20%', right: '-35%', top: '-8%', bottom: '45%' }} />
-      <Glow color="#3A0A3E" opacity={0.2} style={{ left: '-40%', right: '35%', top: '50%', bottom: '-10%' }} />
-      <Starfield width={width} height={height} lite={lite} />
-      <IntroRing width={width} height={height} ringH={ringH} intro={intro}>
-        <CoinRing3D bare lite={lite} height={ringH} turnMs={RING_BG_TURN_MS} t={clock} />
-      </IntroRing>
-    </View>
-  )
-})
-
-/** How dim the ring sits behind the app (0.62 = 62% dimmer), and how much bigger it is in the intro. */
-const RING_DIM = 0.62
+/** How dim the ring sits behind the app (its coins darkened, never see-through), and its size in the intro. */
+const RING_DARKEN = 0.55
 export const INTRO_RING_SCALE = 1.18
 /** One background ring turn. */
 export { RING_BG_TURN_MS }
 
+/** The cold-start intro's shared values (owned by the root layout; drawn here, driven by components/intro). */
 export interface IntroValues {
-  /** 0: centred and full strength (intro); 1: in its background spot, dimmed. */
+  /** 0: the ring centred and full strength; 1: in its background spot. */
   pose: SharedValue<number>
-  /** The ring's visibility (0 while the intro's letter-coins stand in for it). */
+  /** The ring's other coins (0 while only the letter-coins show). */
   show: SharedValue<number>
+  /** The word "ORBIT" fading in. */
+  letters: SharedValue<number>
+  /** The letters flipping into coins (0..1, staggered per letter). */
+  flip: SharedValue<number>
+  /** The coins pulling apart onto the ring (0..1). */
+  gather: SharedValue<number>
+  /** 1 while the intro plays; 0 once the app has taken over. */
+  active: SharedValue<number>
 }
 
 /** Where the background ring sits: its height and top. */
@@ -213,36 +99,205 @@ export const ringLayout = (width: number, height: number) => ({
   top: Math.round(height * 0.12),
 })
 
-/**
- * The ring's spot: centred and full strength during the cold-start intro (introRingPose 0), then settled in its
- * background spot, dimmed (1). The same ring throughout, so it keeps turning behind the app.
- */
-function IntroRing({
-  width,
-  height,
-  ringH,
-  intro,
-  children,
-}: {
-  width: number
-  height: number
-  ringH: number
-  intro?: IntroValues
-  children: ReactNode
-}) {
-  const { top } = ringLayout(width, height)
-  const centreShift = height / 2 - ringH / 2 - top
-  const style = useAnimatedStyle(() => {
-    const p = intro ? intro.pose.value : 1
-    const show = intro ? intro.show.value : 1
-    return {
-      opacity: (1 - RING_DIM * p) * show,
-      transform: [{ translateY: centreShift * (1 - p) }, { scale: INTRO_RING_SCALE + (1 - INTRO_RING_SCALE) * p }],
-    }
-  })
-  return (
-    <Animated.View style={[{ position: 'absolute', left: 0, width, top, height: ringH }, style]}>
-      {children}
-    </Animated.View>
+/** This letter's share of the flip: they turn one after another. */
+export const letterFlip = (f: number, j: number) => {
+  'worklet'
+  return Math.min(1, Math.max(0, f * 1.6 - j * 0.15))
+}
+
+const smooth = (x: number) => {
+  'worklet'
+  return x * x * (3 - 2 * x)
+}
+
+/** Draws the gradient, nebula and still stars once (a cached picture). */
+function staticSky(width: number, height: number, still: Star[]) {
+  const rec = Skia.PictureRecorder()
+  const c = rec.beginRecording({ x: 0, y: 0, width, height })
+  const p = Skia.Paint()
+  p.setShader(
+    Skia.Shader.MakeLinearGradient(
+      { x: 0, y: 0 },
+      { x: 0, y: height },
+      SPACE_GRADIENT.map((x) => Skia.Color(x)),
+      null,
+      TileMode.Clamp,
+    ),
   )
+  c.drawRect({ x: 0, y: 0, width, height }, p)
+  const neb = (x: number, y: number, r: number, col: string) => {
+    const q = Skia.Paint()
+    q.setShader(
+      Skia.Shader.MakeRadialGradient({ x, y }, r, [Skia.Color(col), Skia.Color('#00000000')], null, TileMode.Clamp),
+    )
+    c.drawCircle(x, y, r, q)
+  }
+  neb(width * 0.85, height * 0.2, width * 0.9, '#8A0A2C38')
+  neb(width * 0.05, height * 0.8, width * 0.8, '#3A0A3E33')
+  const star = Skia.Paint()
+  star.setAntiAlias(true)
+  for (const s of still) {
+    star.setColor(Skia.Color(s.r > 1.4 ? '#FFE9E6' : '#FFFFFF'))
+    star.setAlphaf(s.a)
+    c.drawCircle(s.x * width, s.y * height, s.r, star)
+  }
+  return rec.finishRecordingAsPicture()
+}
+
+/**
+ * The space behind every screen: ONE Skia canvas, mounted once in the root layout. A cached picture holds the
+ * gradient, the nebula and the still stars; each frame (UI thread, no JS) draws the twinkling stars and the opaque
+ * metal coin ring, dimmed by darkening rather than transparency. It keeps moving while lists scroll and screens
+ * change; it stops only in the background or with reduce motion. It also draws the cold-start intro: "ORBIT", each
+ * letter flipping into one of the ring's coins, the coins pulling apart onto the ring, and the ring settling into
+ * its spot. `onReady`: the letters' font and the ring's coin logos are in (the splash can hide).
+ */
+export const SpaceBackground = memo(function SpaceBackground({
+  clock,
+  intro,
+  onReady,
+}: {
+  clock: SharedValue<number>
+  intro?: IntroValues
+  onReady?: () => void
+}) {
+  const { width, height } = useWindowDimensions()
+  const [lite] = useState(isLowEnd)
+  const { ringH, top } = ringLayout(width, height)
+  const sky = useMemo(() => splitSky(makeSky(7, lite)), [lite])
+  const still = useMemo(() => staticSky(width, height, sky.still), [width, height, sky])
+  const ring = useMemo(() => RING_COINS.slice(0, lite ? RING_COINS_LITE : RING_MAX), [lite])
+  const arts = useCoinArts(ring)
+  const caps = ring.map((c) => c.marketCapUsd)
+  const sizes = ring.map((c) => coinSizeOf(c.marketCapUsd, caps))
+  const thicks = sizes.map(thickOf)
+  const frame = ringFrame(width, ringH)
+  const n = ring.length
+  const letterSize = Math.min(width / 6.5, 72)
+  const font = useFont(LETTER_FONT, letterSize)
+  const paints = useMemo(() => makePaints(8), [])
+  const glyph = useMemo(() => {
+    const crisp = Skia.Paint()
+    crisp.setAntiAlias(true)
+    crisp.setColor(Skia.Color('#F5F0F0'))
+    const glow = Skia.Paint()
+    glow.setAntiAlias(true)
+    glow.setColor(Skia.Color('#FF5A78'))
+    glow.setMaskFilter(Skia.MaskFilter.MakeBlur(BlurStyle.Normal, 10, true))
+    const layer = Skia.Paint()
+    return { crisp, glow, layer }
+  }, [])
+  const letterOf = useMemo(() => {
+    const m: number[] = new Array(n).fill(-1)
+    for (let j = 0; j < INTRO_WORD.length; j++) m[letterRingIndex(j, n)] = j
+    return m
+  }, [n])
+  const widths = useMemo(() => INTRO_WORD.split('').map((ch) => (font ? font.measureText(ch).width : 0)), [font])
+
+  // Ready when the letters' font and the ring's logos are in.
+  const logosIn = arts.every((a, i) => !ring[i]?.image || !!a)
+  useEffect(() => {
+    if (font && logosIn) onReady?.()
+  }, [font, logosIn, onReady])
+
+  const picture = useDerivedValue(() => {
+    const rec = Skia.PictureRecorder()
+    const c = rec.beginRecording({ x: 0, y: 0, width, height })
+    const tt = clock.value
+    // Twinkling stars (opacity only).
+    for (let i = 0; i < sky.twinkle.length; i++) {
+      const s = sky.twinkle[i]!
+      const k = TWINKLE[i % TWINKLE.length]!
+      paints.fill.setShader(null)
+      paints.fill.setColor(rgba(255, 244, 240, s.a * (0.45 + 0.55 * (0.5 + 0.5 * Math.sin(tt * k + i * 2.1)))))
+      c.drawCircle(s.x * width, s.y * height, s.r * 1.1, paints.fill)
+    }
+    const pose = intro ? intro.pose.value : 1
+    const show = intro ? intro.show.value : 1
+    const playing = intro ? intro.active.value : 0
+    const gather = intro ? smooth(intro.gather.value) : 1
+    const flip = intro ? intro.flip.value : 1
+    const lettersIn = intro ? intro.letters.value : 0
+    // The ring: centred and larger in the intro, settled and darkened behind the app.
+    const scale = INTRO_RING_SCALE + (1 - INTRO_RING_SCALE) * pose
+    const rcx = width / 2
+    const rcy = height / 2 + (top + ringH / 2 - height / 2) * pose
+    const light = 1 - RING_DARKEN * pose
+    const order: number[] = []
+    for (let i = 0; i < n; i++) order.push(i)
+    const ph = (i: number) => (i / n) * Math.PI * 2
+    order.sort((x, y) => Math.sin(tt + ph(x)) - Math.sin(tt + ph(y)))
+    for (const i of order) {
+      const art = arts[i]
+      if (!art) continue
+      const a = tt + ph(i)
+      const pt = orbitPoint(a, frame.rx * scale, frame.ry * scale, frame.tilt)
+      const p = orbitPose(a)
+      const spin = coinSpinWorklet(i)
+      const d = frame.size * sizes[i]! * p.scale * scale * 0.9
+      const angle = tt * spin.k + spin.phase
+      const shade = light * (0.5 + 0.5 * p.depth)
+      const j = letterOf[i]!
+      if (playing > 0 && j >= 0) {
+        // One of the letter-coins: from its letter's spot onto the ring.
+        const f = letterFlip(flip, j)
+        if (f < 0.5) continue
+        const lx = width / 2 + (j - (INTRO_WORD.length - 1) / 2) * letterSize * 1.12
+        const x = lx + (rcx + pt.x - lx) * gather
+        const y = height / 2 + (rcy + pt.y - height / 2) * gather
+        const size = letterSize * (1 - gather) + d * gather
+        const turnIn = (1 - (f - 0.5) * 2) * (Math.PI / 2)
+        drawCoin(c, art, paints, x, y, size, thicks[i]!, turnIn + angle * gather, 1 - (1 - shade) * gather)
+      } else if (show > 0.001) {
+        if (show < 0.999) {
+          glyph.layer.setAlphaf(show)
+          c.saveLayer(glyph.layer)
+        }
+        drawCoin(c, art, paints, rcx + pt.x, rcy + pt.y, d, thicks[i]!, angle, shade)
+        if (show < 0.999) c.restore()
+      }
+    }
+    // The word, each letter flipping away as its coin turns in.
+    if (font && lettersIn > 0.001 && playing > 0) {
+      for (let j = 0; j < INTRO_WORD.length; j++) {
+        const f = letterFlip(flip, j)
+        if (f >= 0.5) continue
+        const sx = Math.max(0.02, Math.cos(f * Math.PI))
+        const lx = width / 2 + (j - (INTRO_WORD.length - 1) / 2) * letterSize * 1.12
+        c.save()
+        c.translate(lx, height / 2)
+        c.scale(sx, 1)
+        glyph.glow.setAlphaf(0.55 * lettersIn)
+        glyph.crisp.setAlphaf(lettersIn)
+        c.drawText(INTRO_WORD[j]!, -widths[j]! / 2, letterSize * 0.36, glyph.glow, font)
+        c.drawText(INTRO_WORD[j]!, -widths[j]! / 2, letterSize * 0.36, glyph.crisp, font)
+        c.restore()
+      }
+    }
+    return rec.finishRecordingAsPicture()
+  })
+
+  return (
+    <View
+      testID="space-background"
+      pointerEvents="none"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={[StyleSheet.absoluteFill, { backgroundColor: SPACE_GRADIENT[0] }]}
+    >
+      <Canvas style={StyleSheet.absoluteFill}>
+        <Picture picture={still} />
+        <Picture picture={picture} />
+      </Canvas>
+    </View>
+  )
+})
+
+const LETTER_FONT = require('@expo-google-fonts/space-grotesk/700Bold/SpaceGrotesk_700Bold.ttf')
+
+/** coinSpin as a worklet (the same rates as the planets' moons). */
+const SPIN_K = [2, 2.25, 1.75, 2.5, 2.125, 1.875, 2.375, 1.625, 2.25, 2]
+const coinSpinWorklet = (i: number) => {
+  'worklet'
+  return { k: SPIN_K[i % SPIN_K.length]!, phase: i * 1.3 }
 }

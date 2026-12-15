@@ -114,3 +114,21 @@ export function useOrbitClock({
   }, [running, t, turnMs, turns])
   return t
 }
+
+/**
+ * The background's clock: it never stops for scrolling, transitions or shows; only when the app is in the
+ * background or reduce motion is on.
+ */
+export function useBackgroundClock(turnMs: number): SharedValue<number> {
+  const motion = useMotion()
+  const active = useAppActive()
+  const running = motion && active
+  const t = useSharedValue(ORBIT_REST)
+  useEffect(() => {
+    if (!running) return
+    const from = t.get()
+    t.set(withRepeat(withTiming(from + Math.PI * 2, { duration: turnMs, easing: Easing.linear }), -1))
+    return () => cancelAnimation(t)
+  }, [running, t, turnMs])
+  return t
+}

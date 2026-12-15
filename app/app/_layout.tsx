@@ -1,7 +1,8 @@
-import { Stack } from 'expo-router/js-stack'
+import { Stack } from 'expo-router'
+import * as SplashScreen from 'expo-splash-screen'
 import { StatusBar } from 'expo-status-bar'
 import * as SystemUI from 'expo-system-ui'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated'
 import { AppProviders } from '@/components/app-providers'
@@ -13,9 +14,13 @@ import { RING_BG_TURN_MS, SpaceBackground } from '@/components/space-background'
 import { fonts, palette } from '@/components/theme'
 import { useAppFonts } from '@/lib/fonts'
 import { INTRO_FAILSAFE_MS, claimIntro } from '@/lib/intro'
-import { useOrbitClock } from '@/lib/orbit'
+import { useBackgroundClock } from '@/lib/orbit'
 import { useMotion } from '@/lib/motion'
-import { fadeInterpolator, fadeSpec, vaultInterpolator, vaultSpec } from '@/lib/transitions'
+
+// Keep the splash up until the letters' font and the ring's coins are ready, so the intro never opens on black.
+void SplashScreen.preventAutoHideAsync().catch(() => undefined)
+/** The splash hides by now even if something is slow (no logo is worth a frozen launch). */
+const SPLASH_MAX_MS = 2_500
 
 export default function RootLayout() {
   // Wait for the fonts (a moment, from the app bundle) so text doesn't jump; on failure the system font is used.
@@ -26,10 +31,24 @@ export default function RootLayout() {
   // Intro state lives here (not in module scope), so a hot reload or remount can't leave the app hidden.
   const pose = useSharedValue(intro ? 0 : 1)
   const show = useSharedValue(intro ? 0 : 1)
+  const letters = useSharedValue(0)
+  const flip = useSharedValue(intro ? 0 : 1)
+  const gather = useSharedValue(intro ? 0 : 1)
+  const active = useSharedValue(0)
   const appFade = useSharedValue(intro ? 0 : 1)
-  const [introValues] = useState(() => ({ pose, show }))
-  // One clock for the background ring and the intro's letter-coins (they hand over in the same spot).
-  const ringClock = useOrbitClock({ turnMs: RING_BG_TURN_MS, yieldToShows: true })
+  const [introValues] = useState(() => ({ pose, show, letters, flip, gather, active }))
+  // The background's clock: it never stops for scrolls or transitions (only in the background / reduce motion).
+  const ringClock = useBackgroundClock(RING_BG_TURN_MS)
+  // The splash hides once the background can draw the intro (or after SPLASH_MAX_MS).
+  const [splashDone, setSplashDone] = useState(false)
+  const hideSplash = useCallback(() => {
+    setSplashDone(true)
+    void SplashScreen.hideAsync().catch(() => undefined)
+  }, [])
+  useEffect(() => {
+    const id = setTimeout(hideSplash, SPLASH_MAX_MS)
+    return () => clearTimeout(id)
+  }, [hideSplash])
   const appStyle = useAnimatedStyle(() => ({ opacity: appFade.value }))
   // Failsafe: whatever happens to the intro, the app shows.
   useEffect(() => {
@@ -37,11 +56,12 @@ export default function RootLayout() {
     const id = setTimeout(() => {
       pose.set(1)
       show.set(1)
+      active.set(0)
       appFade.set(1)
       setIntro(false)
-    }, INTRO_FAILSAFE_MS)
+    }, INTRO_FAILSAFE_MS + SPLASH_MAX_MS)
     return () => clearTimeout(id)
-  }, [intro, pose, show, appFade])
+  }, [intro, pose, show, active, appFade])
   // The window behind every screen (runtime call; the splash colour in app.json is native config).
   useEffect(() => {
     void SystemUI.setBackgroundColorAsync(palette.bg).catch(() => undefined)
@@ -51,7 +71,7 @@ export default function RootLayout() {
     <View style={{ flex: 1, backgroundColor: palette.bg }}>
       {/* Space behind every screen, mounted once here (outside the providers, which remount on a mode switch) so
           it never remounts between tabs or pushes. */}
-      <SpaceBackground clock={ringClock} intro={introValues} />
+      <SpaceBackground clock={ringClock} intro={introValues} onReady={ready ? hideSplash : undefined} />
       <ErrorBoundary>
         <AppProviders>
           <GuardianNotifier />
@@ -61,19 +81,16 @@ export default function RootLayout() {
             <ErrorBoundary>
               <Stack
                 screenOptions={{
-                  headerStyle: { backgroundColor: 'transparent', elevation: 0, shadowOpacity: 0, borderBottomWidth: 0 },
+                  // Native stack: transitions run natively, off the JS thread; screens are see-through, so the
+                  // space background (which keeps moving) shows behind them.
+                  headerStyle: { backgroundColor: 'transparent' },
+                  headerShadowVisible: false,
                   headerTintColor: palette.text,
                   headerTitleStyle: { fontFamily: fonts.display, fontSize: 18, color: palette.text },
-                  headerMode: 'screen',
-                  // Transparent, so the space background shows through.
-                  cardStyle: { backgroundColor: 'transparent' },
-                  // New screens slide up on a spring while the one below scales to 0.94 and fades; a cross-fade with reduce
-                  // motion. No dimming overlay: cards are see-through, and it would darken the space behind them.
-                  cardOverlayEnabled: false,
+                  contentStyle: { backgroundColor: 'transparent' },
+                  animation: motion ? 'slide_from_right' : 'fade',
+                  animationDuration: 260,
                   gestureEnabled: false,
-                  ...(motion
-                    ? { cardStyleInterpolator: vaultInterpolator, transitionSpec: vaultSpec }
-                    : { cardStyleInterpolator: fadeInterpolator, transitionSpec: fadeSpec }),
                 }}
               >
                 <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
@@ -88,9 +105,7 @@ export default function RootLayout() {
               </Stack>
             </ErrorBoundary>
           </Animated.View>
-          {intro ? (
-            <Intro values={introValues} appFade={appFade} clock={ringClock} onDone={() => setIntro(false)} />
-          ) : null}
+          {intro && splashDone ? <Intro values={introValues} appFade={appFade} onDone={() => setIntro(false)} /> : null}
           <StatusBar style="light" />
         </AppProviders>
       </ErrorBoundary>

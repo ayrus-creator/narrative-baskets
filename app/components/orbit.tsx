@@ -1,11 +1,16 @@
+import { Canvas, Picture, Skia } from '@shopify/react-native-skia'
 import { useMemo, useState } from 'react'
-import { LayoutChangeEvent, Pressable, StyleProp, View, ViewStyle, useWindowDimensions } from 'react-native'
-import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated'
+import { LayoutChangeEvent, Pressable, StyleProp, StyleSheet, View, ViewStyle, useWindowDimensions } from 'react-native'
+import Animated, { useAnimatedStyle, useDerivedValue, type SharedValue } from 'react-native-reanimated'
 import { CoinArt, coinSizeOf, thickOf } from '@/components/chrome-coin'
-import { Planet, heatTurnMs } from '@/components/planet'
+import { Planet, PlanetSymbol, bodyKind, heatTurnMs } from '@/components/planet'
 import type { HeatLabel } from '@/lib/api'
 import { knownLogo } from '@/lib/known-coins'
-import { orbitPoint, orbitPose, orbitZ, useOrbitClock } from '@/lib/orbit'
+import { bodyScale, temperatureOf, useTemperature } from '@/lib/heat-body'
+import { useMotion } from '@/lib/motion'
+import { orbitDepth, orbitPoint, orbitPose, orbitZ, useOrbitClock } from '@/lib/orbit'
+import { useCoinArts } from '@/lib/skia/coin-art'
+import { drawBody, drawCoin, makePaints } from '@/lib/skia/draw'
 
 export interface MoonCoin {
   symbol: string
@@ -169,11 +174,12 @@ const useFirstWidth = (estimate?: number) => {
 }
 
 /**
- * A theme's planet with its coins as moons: one tidy ring, evenly spaced, in one plane, passing behind and in
- * front of the planet; each coin turns on its own axis and is sized by market cap. One shared clock on the UI
- * thread: `turnMs` is one orbit at base speed (sped up by ORBIT_SPEEDUP; hotter is faster). It holds still when
- * `paused` (a list card that isn't one of the 1-2 settled on screen), in the background, while a list scrolls,
- * and with reduce motion; a still system is always drawn, never blank. `onMoonPress`: tappable moons.
+ * A theme's body with its coins as moons, drawn in ONE Skia canvas: each frame is a single picture recorded on the
+ * UI thread from the shared clock (moons behind, the body, moons in front), so there is no per-frame JS and no
+ * view re-stacking. Moons ride one tidy ring, evenly spaced, each turning on its own axis, sized by market cap,
+ * darker behind and brighter in front (never see-through). The body follows the heat scale. It holds still when
+ * `paused`, in the background, while a list scrolls, and with reduce motion; a still frame is always drawn.
+ * `onMoonPress`: tap a moon (also reachable by screen readers through invisible buttons).
  */
 export function OrbitSystem({
   id,
@@ -182,13 +188,11 @@ export function OrbitSystem({
   height = 120,
   max = 6,
   turnMs = 24_000,
-  shine = false,
   heat,
   temperature,
   morphFrom,
   label,
   paused = false,
-  detail = true,
   estimatedWidth,
   onMoonPress,
   moonLabel,
@@ -205,9 +209,11 @@ export function OrbitSystem({
   height?: number
   max?: number
   turnMs?: number
+  /** Kept for callers (every coin has its specular sweep now). */
   shine?: boolean
   label?: string
   paused?: boolean
+  /** Kept for callers. */
   detail?: boolean
   estimatedWidth?: number
   onMoonPress?: (i: number) => void
@@ -215,6 +221,7 @@ export function OrbitSystem({
   moonLabel?: (i: number) => string
   style?: StyleProp<ViewStyle>
 }) {
+  const motion = useMotion()
   const first = useFirstWidth(estimatedWidth)
   const [measured, setWidth] = useState(0)
   const width = measured || first
@@ -228,10 +235,70 @@ export function OrbitSystem({
     const caps = shown.map((m) => m.marketCapUsd)
     return shown.map((m) => coinSizeOf(m.marketCapUsd, caps))
   }, [shown])
-  const onLayout = (e: LayoutChangeEvent) => setWidth(Math.round(e.nativeEvent.layout.width))
+  const arts = useCoinArts(shown)
+  const target = temperatureOf(temperature, heat)
+  const temp = useTemperature(target, morphFrom, motion)
   const frame = frameFor(width, height, shown.length)
+  const D = planetSize(frame)
+  const paints = useMemo(() => makePaints(Math.max(4, D * 0.16)), [D])
   const ph = phases(shown.length)
+  const spins = shown.map((_, i) => coinSpin(i))
+  const thicks = sizes.map(thickOf)
+
+  const picture = useDerivedValue(() => {
+    const rec = Skia.PictureRecorder()
+    const c = rec.beginRecording({ x: 0, y: 0, width, height })
+    const clock = t.value
+    const order: number[] = []
+    for (let i = 0; i < ph.length; i++) order.push(i)
+    order.sort((x, y) => Math.sin(clock + ph[x]!) - Math.sin(clock + ph[y]!))
+    let bodyDrawn = false
+    for (const i of order) {
+      const a = clock + ph[i]!
+      const depth = orbitDepth(a)
+      if (!bodyDrawn && depth >= 0.5) {
+        drawBody(c, paints, frame.cx, frame.cy, D, temp.value, clock)
+        bodyDrawn = true
+      }
+      const art = arts[i]
+      if (!art) continue
+      const pt = orbitPoint(a, frame.rx, frame.ry, frame.tilt)
+      const p = orbitPose(a)
+      const d = frame.size * sizes[i]! * p.scale * 0.9
+      const spin = spins[i]!
+      drawCoin(
+        c,
+        art,
+        paints,
+        frame.cx + pt.x,
+        frame.cy + pt.y,
+        d,
+        thicks[i]!,
+        clock * spin.k + spin.phase,
+        0.45 + 0.55 * depth,
+      )
+    }
+    if (!bodyDrawn) drawBody(c, paints, frame.cx, frame.cy, D, temp.value, clock)
+    return rec.finishRecordingAsPicture()
+  })
+
+  const symbolStyle = useAnimatedStyle(() => ({ transform: [{ scale: bodyScale(temp.value) }] }))
+  const onLayout = (e: LayoutChangeEvent) => setWidth(Math.round(e.nativeEvent.layout.width))
   const interactive = !!onMoonPress
+  // A tap on the canvas picks the nearest moon (positions at the clock's current value).
+  const pick = (x: number, y: number) => {
+    if (!onMoonPress) return
+    const clock = t.get()
+    let best = -1
+    let bestD = Infinity
+    shown.forEach((_, i) => {
+      const a = clock + ph[i]!
+      const pt = orbitPoint(a, frame.rx, frame.ry, frame.tilt)
+      const dist = Math.hypot(frame.cx + pt.x - x, frame.cy + pt.y - y)
+      if (dist < bestD) [best, bestD] = [i, dist]
+    })
+    if (best >= 0 && bestD < frame.size * 0.9) onMoonPress(best)
+  }
   return (
     <View
       testID="orbit-system"
@@ -242,31 +309,38 @@ export function OrbitSystem({
         interactive ? undefined : (label ?? `${name}: ${shown.length} moons, ${shown.map((m) => m.symbol).join(', ')}`)
       }
     >
-      <PlanetAt
-        frame={frame}
-        id={id}
-        name={name}
-        heat={heat}
-        temperature={temperature}
-        morphFrom={morphFrom}
-        detail={detail}
-        t={t}
-      />
-      {shown.map((m, i) => (
-        <OrbitMoon
-          key={`${m.symbol}${i}`}
-          coin={m}
-          index={i}
-          phase={ph[i]!}
-          t={t}
-          frame={frame}
-          scale={sizes[i]!}
-          thick={thickOf(sizes[i]!)}
-          shine={shine}
-          label={moonLabel ? moonLabel(i) : `${m.symbol} moon`}
-          onPress={onMoonPress ? () => onMoonPress(i) : undefined}
+      <Canvas style={{ width, height }} pointerEvents="none">
+        <Picture picture={picture} />
+      </Canvas>
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          { position: 'absolute', left: frame.cx - D * 0.8, top: frame.cy - D * 0.8, width: D * 1.6, height: D * 1.6 },
+          symbolStyle,
+        ]}
+        accessibilityLabel={`${name} ${bodyKind(target) === 'star' ? 'star' : 'planet'}`}
+        testID="planet"
+      >
+        <PlanetSymbol id={id} name={name} size={D} cold={bodyKind(target) === 'planet'} />
+      </Animated.View>
+      {interactive ? (
+        <Pressable
+          style={StyleSheet.absoluteFill}
+          onPress={(e) => pick(e.nativeEvent.locationX, e.nativeEvent.locationY)}
+          accessible={false}
         />
-      ))}
+      ) : null}
+      {interactive
+        ? shown.map((m, i) => (
+            <Pressable
+              key={`${m.symbol}${i}`}
+              onPress={() => onMoonPress?.(i)}
+              accessibilityRole="button"
+              accessibilityLabel={moonLabel ? moonLabel(i) : `${m.symbol} moon`}
+              style={{ position: 'absolute', left: 0, top: 0, width: 1, height: 1, opacity: 0 }}
+            />
+          ))
+        : null}
     </View>
   )
 }

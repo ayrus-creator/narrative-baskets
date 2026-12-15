@@ -78,7 +78,8 @@ export class RowVisibility {
   constructor(private readonly onSeen?: (n: Narrative) => void) {}
   private active = new Set<string>()
   private listeners = new Set<() => void>()
-  readonly viewabilityConfig = { itemVisiblePercentThreshold: 95, minimumViewTime: 250 }
+  // Reported only once a card has sat still on screen 600 ms: nothing re-renders while the list moves.
+  readonly viewabilityConfig = { itemVisiblePercentThreshold: 95, minimumViewTime: 600 }
   readonly onViewableItemsChanged = ({ viewableItems }: { viewableItems: ViewToken<ThemeRow | undefined>[] }) => {
     const cards = viewableItems.filter((v) => v.isViewable && (v.item?.type === 'theme' || v.item?.type === 'watch'))
     for (const v of cards) if (v.item?.type === 'theme') this.onSeen?.(v.item.n)

@@ -3,6 +3,7 @@ import { router, Stack, useLocalSearchParams } from 'expo-router'
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
 import { PriceChartCard } from '@/components/charts'
 import { ChromeCoin } from '@/components/chrome-coin'
+import { SpinningCoin } from '@/components/skia-coin'
 import { CountUp, Stagger } from '@/components/motion'
 import { fonts, palette } from '@/components/theme'
 import { ErrorBox } from '@/components/error-box'
@@ -93,7 +94,7 @@ function PriceCard({ c }: { c: CoinCheck }) {
   return (
     <View style={{ alignItems: 'center', gap: 8, paddingVertical: 14 }}>
       <Glow opacity={0.7} style={{ left: -40, right: -40, top: -20, bottom: -10 }} />
-      <ChromeCoin symbol={c.symbol} image={c.image} size={84} spin />
+      <SpinningCoin symbol={c.symbol} image={c.image} size={84} />
       <Text style={styles.h2}>
         {c.symbol} <Text style={styles.muted}>{c.name}</Text>
       </Text>

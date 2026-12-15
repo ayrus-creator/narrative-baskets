@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render } from '@testing-library/react-native'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Text } from 'react-native'
 import { useSharedValue } from 'react-native-reanimated'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -48,14 +48,19 @@ describe('cold-start intro', () => {
     expect(new Set([0, 1, 2, 3, 4].map((j) => letterRingIndex(j, 7))).size).toBe(5)
   })
 
-  it('starts with the word ORBIT; with reduce motion it is the word alone (no coins)', async () => {
+  it('drives the background: the word at once, then (reduce motion) a plain fade with the ring already in place', async () => {
+    const values: Record<string, { value: number }> = {}
     function Host() {
       const pose = useSharedValue(0)
       const show = useSharedValue(0)
+      const letters = useSharedValue(0)
+      const flip = useSharedValue(0)
+      const gather = useSharedValue(0)
+      const active = useSharedValue(0)
       const fade = useSharedValue(0)
-      const clock = useSharedValue(0)
-      const [values] = useState(() => ({ pose, show }))
-      return <Intro values={values} appFade={fade} clock={clock} onDone={() => undefined} />
+      const [v] = useState(() => ({ pose, show, letters, flip, gather, active }))
+      useEffect(() => void Object.assign(values, v), [v])
+      return <Intro values={v} appFade={fade} onDone={() => undefined} />
     }
     const qc = new QueryClient({ defaultOptions: { queries: { enabled: false } } })
     const s = await render(
@@ -63,7 +68,8 @@ describe('cold-start intro', () => {
         <Host />
       </QueryClientProvider>,
     )
-    expect(['O', 'R', 'B', 'I', 'T'].map((ch) => s.getByText(ch))).toHaveLength(5)
-    expect(s.queryAllByTestId('intro-coin')).toHaveLength(0)
+    expect(s.getByLabelText('Orbit. Tap to continue')).toBeTruthy()
+    expect(values.active!.value).toBe(1)
+    expect([values.pose!.value, values.show!.value]).toEqual([1, 1])
   })
 })

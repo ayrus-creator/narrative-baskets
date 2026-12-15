@@ -634,3 +634,16 @@ function PlanetBody({
     </View>
   )
 }
+
+/**
+ * The theme's symbol alone (static SVG, never animated), laid over a Skia body: dark ink on a star, white on a
+ * cold planet, with a soft glow under it.
+ */
+export function PlanetSymbol({ id, name, size, cold }: { id: string; name: string; size: number; cold: boolean }) {
+  const box = size * 1.6
+  return (
+    <Svg width={box} height={box} pointerEvents="none">
+      <Icon icon={planetIcon(id, name)} name={name} c={box / 2} size={size} ink={cold ? PLANET_INK : STAR_INK} />
+    </Svg>
+  )
+}

@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { useEffect, useState } from 'react'
+import { Easing, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated'
 import type { HeatLabel } from '@/lib/api'
 
 /**
@@ -133,4 +134,22 @@ export function useMorphFrom(id: string | undefined, temperature: number | null 
     }
   }, [key, id, temperature])
   return from?.key === key ? from.value : null
+}
+
+/**
+ * The body's temperature as a shared value (UI thread): it glides to `target`, and when `morphFrom` arrives (the
+ * theme screen, heat changed since the last visit) it morphs once from there. Instant with reduce motion.
+ */
+export function useTemperature(
+  target: number,
+  morphFrom: number | null | undefined,
+  motion: boolean,
+): SharedValue<number> {
+  const temp = useSharedValue(morphFrom != null && motion ? morphFrom : target)
+  useEffect(() => {
+    if (!motion) return temp.set(target)
+    if (morphFrom != null) temp.set(morphFrom)
+    if (temp.get() !== target) temp.set(withTiming(target, { duration: MORPH_MS, easing: Easing.inOut(Easing.cubic) }))
+  }, [motion, morphFrom, target, temp])
+  return temp
 }

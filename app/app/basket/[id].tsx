@@ -32,7 +32,11 @@ import { api, BasketToken } from '@/lib/api'
 import { plainError } from '@/lib/errors'
 import { costPct, pct, sellCost, timeAgo } from '@/lib/format'
 import { useScrollPause } from '@/lib/scroll-activity'
+import { useAfterTransition } from '@/lib/after-transition'
 import { useMorphFrom } from '@/lib/heat-body'
+
+/** The theme's system: a big hero body with its coins orbiting. */
+const THEME_ORBIT_H = 260
 
 export default function BasketScreen() {
   const scrollPause = useScrollPause()
@@ -43,6 +47,8 @@ export default function BasketScreen() {
   const owned = (purchases.data ?? []).some((p) => p.categoryId === id && !p.cashedOut)
   /** The moon tapped in the orbit: its reason card is open and the orbit holds still. */
   const [moon, setMoon] = useState<number | null>(null)
+  // Heavy parts (the Skia system, charts) mount once the screen has slid in.
+  const settled = useAfterTransition()
   const picked = moon != null ? q.data?.tokens[moon] : undefined
   // Heat since the last visit: the body morphs once from it.
   const morphFrom = useMorphFrom(id, q.data?.heat.temperature)
@@ -65,21 +71,25 @@ export default function BasketScreen() {
           <>
             <Card>
               <Glow opacity={0.5} style={{ left: 80, top: -60, right: -60, bottom: 40 }} />
-              <OrbitSystem
-                id={q.data.category.id}
-                name={q.data.category.name}
-                heat={q.data.heat.label}
-                temperature={q.data.heat.temperature}
-                morphFrom={morphFrom}
-                moons={q.data.tokens}
-                height={180}
-                max={10}
-                turnMs={30_000}
-                shine
-                paused={moon != null}
-                onMoonPress={(i) => setMoon((m) => (m === i ? null : i))}
-                moonLabel={(i) => `${q.data.tokens[i]?.symbol ?? 'Coin'} moon: why it's in`}
-              />
+              {settled ? (
+                <OrbitSystem
+                  id={q.data.category.id}
+                  name={q.data.category.name}
+                  heat={q.data.heat.label}
+                  temperature={q.data.heat.temperature}
+                  morphFrom={morphFrom}
+                  moons={q.data.tokens}
+                  height={THEME_ORBIT_H}
+                  max={10}
+                  turnMs={30_000}
+                  shine
+                  paused={moon != null}
+                  onMoonPress={(i) => setMoon((m) => (m === i ? null : i))}
+                  moonLabel={(i) => `${q.data.tokens[i]?.symbol ?? 'Coin'} moon: why it's in`}
+                />
+              ) : (
+                <View style={{ height: THEME_ORBIT_H }} />
+              )}
               {picked ? (
                 <MoonReason t={picked} onClose={() => setMoon(null)} />
               ) : (
@@ -142,7 +152,7 @@ export default function BasketScreen() {
               />
             ) : null}
 
-            {q.data.status === 'ok' ? <BasketVsSolCard categoryId={id} /> : null}
+            {q.data.status === 'ok' && settled ? <BasketVsSolCard categoryId={id} /> : null}
 
             <SectionTitle>Moons ({q.data.tokens.length})</SectionTitle>
             {q.data.tokens.length ? <Muted>Tap a moon for its price chart.</Muted> : null}
