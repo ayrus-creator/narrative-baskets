@@ -1,7 +1,7 @@
 import { router } from 'expo-router'
 import { memo } from 'react'
 import { Text, View } from 'react-native'
-import { BasketSparkline } from '@/components/charts'
+import { BasketSparkline, SparkLine } from '@/components/charts'
 import { moonCount } from '@/components/celebrate'
 import { OrbitSystem } from '@/components/orbit'
 import { fonts } from '@/components/theme'
@@ -45,7 +45,7 @@ export const ThemeCard = memo(function ThemeCard({ n, rowKey }: { n: Narrative; 
         detail={!LITE}
       />
       <Trend heat={n.heat} />
-      <BasketSparkline categoryId={n.id} />
+      {n.spark ? <SparkLine spark={n.spark} /> : <BasketSparkline categoryId={n.id} />}
       <View style={styles.row}>
         <Label>{moonCount(coins.length)}</Label>
         {n.small ? <Label testID="small-orbit">Small orbit</Label> : null}

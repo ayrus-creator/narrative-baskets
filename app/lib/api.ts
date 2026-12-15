@@ -27,6 +27,11 @@ export interface Heat {
   relativeStrength?: number
 }
 
+export interface Spark {
+  v: number[]
+  change: number | null
+}
+
 export interface StayingPower {
   kind: 'giant' | 'wave' | 'flash'
   /** "Big theme · usually months" / "Mid wave · usually weeks" / "Fast hype · often days" */
@@ -46,6 +51,8 @@ export interface Narrative {
   duplicate_of?: string
   /** How long its runs usually last: a chip, not a promise. */
   staying?: StayingPower
+  /** The 7-day sparkline, precomputed by the server: values scaled 0..1, and the change. */
+  spark?: Spark
   /** A buyable 3-coin orbit ("Small orbit"): the same checks and caps, at most 40% per coin. */
   small?: boolean
   reason?: string
@@ -482,7 +489,8 @@ async function request<T>(path: string, init?: RequestInit, fetcher: typeof fetc
 }
 
 export const api = {
-  narratives: (fetcher?: typeof fetch) => request<NarrativesResponse>('/narratives', undefined, fetcher),
+  // The lean list (only what the cards draw, sparklines precomputed by the server).
+  narratives: (fetcher?: typeof fetch) => request<NarrativesResponse>('/narratives?lite=1', undefined, fetcher),
   basket: (id: string, fetcher?: typeof fetch) =>
     request<Basket>(`/baskets/${encodeURIComponent(id)}`, undefined, fetcher),
   buildSwap: (

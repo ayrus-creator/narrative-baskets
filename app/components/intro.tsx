@@ -1,4 +1,3 @@
-import { useQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useState } from 'react'
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
 import Animated, {
@@ -15,7 +14,6 @@ import { RING_COINS_LITE, RING_MAX, ringFrame } from '@/components/coin-ring'
 import { coinSpin } from '@/components/orbit'
 import { INTRO_RING_SCALE, type IntroValues, ringLayout } from '@/components/space-background'
 import { fonts, palette } from '@/components/theme'
-import { api } from '@/lib/api'
 import { isLowEnd } from '@/lib/device'
 import {
   INTRO_FLIP_AT,
@@ -32,6 +30,7 @@ import {
 import { RING_COINS } from '@/lib/known-coins'
 import { useMotion } from '@/lib/motion'
 import { orbitPoint, orbitPose } from '@/lib/orbit'
+import { useThemes } from '@/lib/theme-cache'
 
 const clamp01 = (x: number) => {
   'worklet'
@@ -63,7 +62,7 @@ export function Intro({
   const motion = useMotion()
   const { width, height } = useWindowDimensions()
   const [start] = useState(() => Date.now())
-  const q = useQuery({ queryKey: ['narratives'], queryFn: () => api.narratives(), retry: false })
+  const q = useThemes()
   // When the themes arrived (or failed), from launch; a saved list counts as ready at once.
   const readyAt = q.isSuccess ? Math.max(0, q.dataUpdatedAt - start) : q.isError ? q.errorUpdatedAt - start : null
   const [leaving, setLeaving] = useState(false)

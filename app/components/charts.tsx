@@ -8,7 +8,7 @@ import { DrawIn } from '@/components/motion'
 import { useSettings } from '@/components/settings-provider'
 import { palette } from '@/components/theme'
 import { Card, Glow, Muted, PnL, Segmented, colors, styles } from '@/components/ui'
-import { api, BasketTf, PriceChart, PriceKind, PriceRange } from '@/lib/api'
+import { api, BasketTf, PriceChart, PriceKind, PriceRange, type Spark } from '@/lib/api'
 import {
   CandleBar,
   Domain,
@@ -517,6 +517,42 @@ const LegendDot = ({ color }: { color: string }) => (
 )
 
 /** A small 7-day line of the basket for My baskets. */
+/**
+ * A precomputed sparkline (from the theme list): one memoized SVG path, no request and no maths per render, no
+ * draw-in animation (it sits in scrolling lists).
+ */
+export const SparkLine = memo(function SparkLine({ spark }: { spark: Spark }) {
+  const [width, onLayout] = useWidth()
+  const d = useMemo(() => {
+    if (width <= 0 || spark.v.length < 2) return ''
+    const h = 32
+    const step = width / (spark.v.length - 1)
+    return spark.v
+      .map((y, i) => `${i ? 'L' : 'M'}${(i * step).toFixed(1)} ${(1.5 + (1 - y) * (h - 3)).toFixed(1)}`)
+      .join('')
+  }, [spark, width])
+  const color = spark.change == null ? colors.muted : spark.change >= 0 ? colors.gain : colors.loss
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+      <View style={{ flex: 1, height: 32 }} onLayout={onLayout} testID="spark">
+        {d ? (
+          <Svg
+            width={width}
+            height={32}
+            accessibilityLabel={`Orbit over 7 days ${spark.change == null ? '' : signedPct(spark.change)}`}
+          >
+            <Path d={d} stroke={color} strokeWidth={1.5} fill="none" />
+          </Svg>
+        ) : null}
+      </View>
+      <View style={{ alignItems: 'flex-end' }}>
+        <PnL pct={spark.change} />
+        <Muted>7 days</Muted>
+      </View>
+    </View>
+  )
+})
+
 export function BasketSparkline({ categoryId, initialWidth }: { categoryId: string; initialWidth?: number }) {
   const [width, onLayout] = useWidth(initialWidth)
   const q = useQuery({
