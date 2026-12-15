@@ -21,10 +21,12 @@ const day = (t: number) => new Date(t).toISOString().slice(0, 16).replace("T", "
 console.log(`Benchmarks (7d): ${BENCHMARKS.map((b) => `${b} ${signedPct(bench[b])}`).join(" | ")}`);
 console.log(`  global = /global/market_cap_chart?days=7: ${pts.length} points, ${day(pts[0]![0])} -> ${day(pts[pts.length - 1]![0])} UTC (first vs last point)`);
 const H = config.heat;
+const W = H.componentWeights;
 console.log(
-  `Scoring: rel strength clamp01(rel / ${H.fullScoreRelStrengthPct}pp) x${H.componentWeights.relStrength} + breadth x${H.componentWeights.breadth} + ` +
-    `volume clamp01((trend-1)/${H.fullScoreVolumeTrend - 1}) x${H.componentWeights.volumeTrend}; one-coin x${H.oneCoinPenalty}. ` +
-    `HOT >= ${H.hotMinScore} (and rel > 0, breadth >= ${pct(H.hotMinBreadth, 0)}), WARM >= ${H.warmMinScore}, else COOLING. Current benchmark: ${H.benchmark}\n`,
+  `Temperature 0-100: smooth scores (0.5 = level with the benchmark) for 7d rel strength (scale ${H.relStrength7dPct}pp) x${W.relStrength}, ` +
+    `24h rel strength (scale ${H.relStrength24hPct}pp) x${W.relStrength24h}, volume trend (scale ${H.volumeTrendScale}) x${W.volumeTrend}, breadth x${W.breadth}; ` +
+    `one-coin x${H.oneCoinPenalty}. HOT >= ${H.bands.hot} (and rel > 0, breadth >= ${pct(H.hotMinBreadth, 0)}), WARM >= ${H.bands.warm}, else COOLING. ` +
+    `Current benchmark: ${H.benchmark}\n`,
 );
 
 let ids = process.argv.slice(2).filter((a) => !a.startsWith("--"));
@@ -46,7 +48,7 @@ for (const id of ids) {
     base.components.volumeTrend.toFixed(2),
   ]);
   const per = BENCHMARKS.map((b) => computeHeat(u.solanaTokens.map((t) => t.market), bench[b], base.volumeTrend));
-  labels.push([id, ...per.flatMap((h) => [`${signedPct(h.relativeStrength)} -> ${h.components.relStrength.toFixed(2)}`, `${h.score.toFixed(2)} ${h.label}`])]);
+  labels.push([id, ...per.flatMap((h) => [`${signedPct(h.relativeStrength)} -> ${h.components.relStrength.toFixed(2)}`, `${h.temperature.toFixed(0)} ${h.label}`])]);
 }
 console.log("RAW INPUTS (benchmark-independent)");
 console.log(table(["Category", "Tokens", "Sol 7d mcap", "Breadth", "Vol trend", "One-coin", "Breadth score", "Vol score"], rows));

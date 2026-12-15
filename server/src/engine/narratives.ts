@@ -2,7 +2,8 @@ import { config } from "../config.js";
 import { plainFailure, plainReasons } from "./explain.js";
 import type { ChainSource, MarketDataSource } from "../clients/types.js";
 import { AuthorityInspector, type AuthorityLabel } from "./authority.js";
-import { type HeatResult, aggregate7dChange, computeHeat, market7dChange, volumeTrend } from "./heat.js";
+import { type HeatResult, aggregate24hChange, aggregate7dChange, computeHeat, market7dChange, medianVolatility, volumeTrend } from "./heat.js";
+import { type StayingPower, stayingPower } from "./stayingPower.js";
 import { type SafetyResult, excludedAssetReason, runSafety } from "./safety.js";
 import { type ProvisionalBasket, basketOverlap, provisionalBasket } from "./selection.js";
 import { type CategoryUniverse, loadExclusionIds, loadUniverse } from "./universe.js";
@@ -54,6 +55,8 @@ export interface NarrativeSummary {
   topSolanaTokens: string[];
   gates: GateSummary;
   heat: HeatResult;
+  /** How long its runs usually last (a chip; not a promise). */
+  staying?: StayingPower;
   /** Basketable themes: the basket before Jupiter exit quotes (null if fewer than 3 tokens have price history). */
   basket?: ProvisionalBasket | null;
   /** A buyable theme of 3 coins ("Small orbit"): same checks and caps, 40% per coin at most. */
@@ -153,14 +156,39 @@ export async function benchmark7dChange(src: MarketDataSource, benchmark: HeatBe
   return aggregate7dChange(rows.filter((r) => !excludedAssetReason(r, exclusionIds))).change;
 }
 
-/** Heat for one category: volume trend uses the daily volumes of its top Solana tokens by market cap. */
-export async function categoryHeat(src: MarketDataSource, u: CategoryUniverse, marketChange: number): Promise<HeatResult> {
+/** The benchmark's 7d and 24h changes (24h: null for "global", which has no 24h series here). */
+export interface Benchmark {
+  change7d: number;
+  change24h: number | null;
+}
+
+export async function benchmarkChanges(src: MarketDataSource, benchmark: HeatBenchmark = config.heat.benchmark): Promise<Benchmark> {
+  if (benchmark === "global") return { change7d: await overallMarket7dChange(src), change24h: null };
+  const [rows, exclusionIds] = await Promise.all([src.categoryMarkets("solana-ecosystem"), loadExclusionIds(src)]);
+  if (benchmark === "sol") {
+    const sol = rows.find((r) => r.id === "solana");
+    if (sol?.price_change_percentage_7d_in_currency == null) throw new Error("SOL 7d change unavailable");
+    const d1 = sol.price_change_percentage_24h_in_currency ?? sol.price_change_percentage_24h;
+    return { change7d: sol.price_change_percentage_7d_in_currency / 100, change24h: d1 == null ? null : d1 / 100 };
+  }
+  const kept = rows.filter((r) => !excludedAssetReason(r, exclusionIds));
+  return { change7d: aggregate7dChange(kept).change, change24h: aggregate24hChange(kept) };
+}
+
+/**
+ * Heat for one category: volume trend and 30-day volatility use the daily charts of its top Solana tokens by
+ * market cap. `marketChange`: the benchmark (a bare number is its 7d change, with no 24h).
+ */
+export async function categoryHeat(src: MarketDataSource, u: CategoryUniverse, marketChange: number | Benchmark): Promise<HeatResult> {
+  const bench = typeof marketChange === "number" ? { change7d: marketChange, change24h: null } : marketChange;
   const top = [...u.solanaTokens]
     .sort((a, b) => (b.market.market_cap ?? 0) - (a.market.market_cap ?? 0))
     .slice(0, config.universe.heatTopTokensForVolume);
   const charts = await Promise.all(top.map((t) => src.marketChart(t.coinId, config.weights.historyDays).catch(() => null)));
-  const vt = volumeTrend(charts.filter((c) => c != null).map((c) => c!.total_volumes));
-  return computeHeat(u.solanaTokens.map((t) => t.market), marketChange, vt);
+  const got = charts.filter((c) => c != null);
+  const vt = volumeTrend(got.map((c) => c!.total_volumes));
+  const vol = medianVolatility(got.map((c) => c!.prices));
+  return computeHeat(u.solanaTokens.map((t) => t.market), bench.change7d, vt, bench.change24h, vol);
 }
 
 /** Summarize gate results for a category. */
@@ -242,6 +270,12 @@ export function summarize(u: CategoryUniverse, heat: HeatResult, gates: GateSumm
     topSolanaTokens: sorted.slice(0, 5).map((t) => t.market.symbol.toUpperCase()),
     gates,
     heat,
+    staying: stayingPower({
+      id: u.category.id,
+      name: u.category.name,
+      categoryMarketCapUsd: u.category.market_cap,
+      volatility30d: heat.volatility30d,
+    }),
   };
 }
 
@@ -269,7 +303,7 @@ export async function listNarratives(src: MarketDataSource, opts: ListOptions = 
       onProgress: (d, t) => opts.onProgress?.("categories", d, t),
       skip: opts.scanExcluded ? undefined : (id) => categoryExclusion(id) !== null,
     }),
-    benchmark7dChange(src, opts.benchmark),
+    benchmarkChanges(src, opts.benchmark),
     loadExclusionIds(src),
   ]);
   const authority = opts.chain instanceof AuthorityInspector ? opts.chain : opts.chain ? new AuthorityInspector(opts.chain) : undefined;
@@ -324,7 +358,7 @@ export async function listNarratives(src: MarketDataSource, opts: ListOptions = 
   const listed = new Set([...kept, ...watchlist].map((s) => s.id));
   const basketable = markDuplicates(kept.filter((s) => s.flag === "basketable"));
   return {
-    marketChange7d: marketChange,
+    marketChange7d: marketChange.change7d,
     categoriesScanned: universe.length,
     excluded,
     eligibleCount: eligible.length,

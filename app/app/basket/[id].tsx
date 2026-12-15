@@ -20,6 +20,7 @@ import {
 import { BasketVsSolCard } from '@/components/charts'
 import { ChromeCoin } from '@/components/chrome-coin'
 import { OrbitSystem } from '@/components/orbit'
+import { STAYING_NOTE, StayingChip } from '@/components/theme-cards'
 import { fonts } from '@/components/theme'
 import { Stagger } from '@/components/motion'
 import { DemoBanner } from '@/components/demo'
@@ -31,6 +32,7 @@ import { api, BasketToken } from '@/lib/api'
 import { plainError } from '@/lib/errors'
 import { costPct, pct, sellCost, timeAgo } from '@/lib/format'
 import { useScrollPause } from '@/lib/scroll-activity'
+import { useMorphFrom } from '@/lib/heat-body'
 
 export default function BasketScreen() {
   const scrollPause = useScrollPause()
@@ -42,6 +44,8 @@ export default function BasketScreen() {
   /** The moon tapped in the orbit: its reason card is open and the orbit holds still. */
   const [moon, setMoon] = useState<number | null>(null)
   const picked = moon != null ? q.data?.tokens[moon] : undefined
+  // Heat since the last visit: the body morphs once from it.
+  const morphFrom = useMorphFrom(id, q.data?.heat.temperature)
 
   return (
     <>
@@ -65,6 +69,8 @@ export default function BasketScreen() {
                 id={q.data.category.id}
                 name={q.data.category.name}
                 heat={q.data.heat.label}
+                temperature={q.data.heat.temperature}
+                morphFrom={morphFrom}
                 moons={q.data.tokens}
                 height={180}
                 max={10}
@@ -81,6 +87,12 @@ export default function BasketScreen() {
               )}
               <Text style={[styles.title, { fontSize: 28 }]}>{q.data.category.name}</Text>
               <Trend heat={q.data.heat} />
+              {q.data.staying ? (
+                <View style={{ gap: 2 }}>
+                  <StayingChip staying={q.data.staying} />
+                  <Muted>{STAYING_NOTE}</Muted>
+                </View>
+              ) : null}
               {q.data.tokens.length < 4 ? (
                 <Muted>Small orbit: {q.data.tokens.length} moons, same safety checks, at most 40% in any one.</Muted>
               ) : null}

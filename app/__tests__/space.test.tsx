@@ -6,7 +6,22 @@ vi.mock('expo-router', () => ({ router: { push: vi.fn() } }))
 import { LANE_TURNS, OrbitSystem, moonLane } from '@/components/orbit'
 import { ThemeCard, WatchCard } from '@/components/theme-cards'
 import { RowVisibility } from '@/components/theme-list'
-import { COOLING_SLOWDOWN, Planet, RISING_SPEEDUP, bodyKind, heatTurnMs } from '@/components/planet'
+import { COOLING_SLOWDOWN, Planet, bodyKind, heatTurnMs } from '@/components/planet'
+import {
+  bodyLayers,
+  bodyScale,
+  coronaOf,
+  flaresOf,
+  giantMix,
+  glowOf,
+  lensOf,
+  orbitSpeedOf,
+  planetMix,
+  resetSeenTemperatures,
+  sunMix,
+  swapSeenTemperature,
+  temperatureOf,
+} from '@/lib/heat-body'
 import { CoinRing3D, RING_COINS, RING_MAX } from '@/components/coin-ring'
 import {
   STAR_COUNT,
@@ -41,29 +56,75 @@ function count(tree: unknown, pred: (n: Node) => boolean): number {
 }
 
 describe('celestial bodies by heat', () => {
-  it('Rising is a star, Steady a ringed planet, Fading a cooling planet (Steady when unknown)', () => {
-    expect(bodyKind('HOT')).toBe('star')
-    expect(bodyKind('WARM')).toBe('ringed')
-    expect(bodyKind('COOLING')).toBe('cooling')
-    expect(bodyKind(undefined)).toBe('ringed')
+  it('one heat scale: stars from 30 up, a cold planet below; label-only themes sit mid-band', () => {
+    expect([bodyKind(95), bodyKind(60), bodyKind(40), bodyKind(29)]).toEqual(['star', 'star', 'star', 'planet'])
+    expect([temperatureOf(null, 'HOT'), temperatureOf(undefined, 'WARM'), temperatureOf(null, 'COOLING')]).toEqual([
+      70, 45, 15,
+    ])
+    expect(temperatureOf(120)).toBe(100)
   })
 
-  it('Fading systems turn 1.6x slower, Rising a bit faster, Steady at the base speed', () => {
+  it('the body morphs continuously: size, glow, corona, flares and lens grow with heat, no jumps', () => {
+    for (const f of [bodyScale, glowOf, coronaOf, flaresOf, lensOf, sunMix, giantMix]) {
+      let prev = -1
+      for (let t = 0; t <= 100; t += 0.5) {
+        const v = f(t)
+        expect(v).toBeGreaterThanOrEqual(prev - 1e-9)
+        if (prev >= 0) expect(v - prev).toBeLessThan(0.08)
+        prev = v
+      }
+    }
+    // Giant at max size with a full corona, flares and lens glow; a cold planet small, with no glow at all.
+    expect([bodyScale(100), coronaOf(100), flaresOf(100), lensOf(100)]).toEqual([1, 1, 1, 1])
+    expect([glowOf(10), coronaOf(10), planetMix(10)]).toEqual([0, 0, 1])
+    expect(bodyScale(10)).toBeLessThan(0.7)
+    // The star/planet cross-fade is gradual (25 to 35).
+    expect(planetMix(30)).toBeCloseTo(0.5)
+    // Steady stars (30-55) fade their corona; the giant band (85+) has flares.
+    expect(coronaOf(40)).toBeLessThan(coronaOf(70))
+    expect(flaresOf(90)).toBeGreaterThan(0.9)
+  })
+
+  it('coins orbit faster the hotter the body: a cold planet 1.6x slower, a giant fastest', () => {
     expect(COOLING_SLOWDOWN).toBe(1.6)
-    expect(heatTurnMs(40_000, 'COOLING')).toBe(40_000 * COOLING_SLOWDOWN)
-    expect(heatTurnMs(40_000, 'HOT')).toBe(40_000 / RISING_SPEEDUP)
-    expect(heatTurnMs(40_000, 'HOT')).toBeLessThan(40_000)
-    expect(heatTurnMs(40_000, 'WARM')).toBe(40_000)
-    expect(heatTurnMs(40_000)).toBe(40_000)
+    expect(heatTurnMs(40_000, undefined, 0)).toBe(40_000 * COOLING_SLOWDOWN)
+    expect(heatTurnMs(40_000, undefined, 55)).toBe(40_000)
+    expect(heatTurnMs(40_000, undefined, 100)).toBeLessThan(heatTurnMs(40_000, undefined, 85))
+    expect(heatTurnMs(40_000, undefined, 85)).toBeLessThan(40_000)
+    expect(orbitSpeedOf(100)).toBeGreaterThan(orbitSpeedOf(60))
+    // Label only (older data): Rising faster than Steady, Fading slower.
+    expect(heatTurnMs(40_000, 'HOT')).toBeLessThan(heatTurnMs(40_000, 'WARM'))
+    expect(heatTurnMs(40_000, 'COOLING')).toBeGreaterThan(heatTurnMs(40_000, 'WARM'))
+  })
+
+  it('a cold planet mounts no star layers and a cool star no lens; a morph mounts what it passes through', () => {
+    expect(bodyLayers(10, 10)).toEqual({ planet: true, star: false, corona: false, lens: false })
+    expect(bodyLayers(60, 60)).toEqual({ planet: false, star: true, corona: true, lens: false })
+    expect(bodyLayers(20, 92)).toEqual({ planet: true, star: true, corona: true, lens: true })
+  })
+
+  it("morphs once per change: the last visit's heat, then nothing until it changes again", async () => {
+    resetSeenTemperatures()
+    expect(await swapSeenTemperature('ai', 62)).toBeNull()
+    expect(await swapSeenTemperature('ai', 62)).toBeNull()
+    expect(await swapSeenTemperature('ai', 88)).toBe(62)
+    expect(await swapSeenTemperature('ai', 88)).toBeNull()
   })
 
   it('names the body for screen readers: a star when Rising, a planet otherwise', async () => {
     setMotionOverride(true)
-    const star = await render(<Planet id="artificial-intelligence" name="AI" size={80} heat="HOT" />)
+    const star = await render(<Planet id="artificial-intelligence" name="AI" size={80} temperature={92} />)
     expect(star.getByLabelText('AI star')).toBeTruthy()
     await cleanup()
-    const cold = await render(<Planet id="gaming" name="Gaming" size={80} heat="COOLING" />)
+    const cold = await render(<Planet id="gaming" name="Gaming" size={80} temperature={12} />)
     expect(cold.getByLabelText('Gaming planet')).toBeTruthy()
+    await cleanup()
+    // Label only: Fading is a cold planet, Steady and Rising stars.
+    const fading = await render(<Planet id="gaming" name="Gaming" size={80} heat="COOLING" />)
+    expect(fading.getByLabelText('Gaming planet')).toBeTruthy()
+    await cleanup()
+    const morph = await render(<Planet id="ai" name="AI" size={80} temperature={90} morphFrom={15} />)
+    expect(morph.getByLabelText('AI star')).toBeTruthy()
   })
 
   it('a theme card system uses the body for its heat', async () => {
@@ -181,6 +242,7 @@ describe('coins orbiting their planet', () => {
               ...base,
               flag: 'basketable',
               small: true,
+              staying: { kind: 'flash', label: 'Fast hype · often days' },
               basket: { tokens: [{ coinId: 'a', symbol: 'A', weight: 0.4 }] },
             } as never
           }
@@ -188,6 +250,7 @@ describe('coins orbiting their planet', () => {
       </QueryClientProvider>,
     )
     expect(small.getByTestId('small-orbit')).toBeTruthy()
+    expect(small.getByTestId('staying-chip').props.children).toBe('Fast hype · often days')
     await cleanup()
     const forming = await render(
       <WatchCard n={{ ...base, flag: 'watchlist', passingTokens: ['A', 'B'], needed: 3 } as never} />,

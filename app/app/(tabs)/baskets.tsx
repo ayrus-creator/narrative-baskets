@@ -196,6 +196,7 @@ function PurchaseCard({
           id={p.categoryId}
           name={p.categoryName}
           heat={theme.data?.heat.label}
+          temperature={theme.data?.heat.temperature}
           moons={p.coins}
           height={110}
           turnMs={40_000}

@@ -7,7 +7,7 @@ import { OrbitSystem } from '@/components/orbit'
 import { fonts } from '@/components/theme'
 import { Bullets, Card, Label, Muted, RiskPill, Trend, colors, heatTone, styles } from '@/components/ui'
 import { useRowVisible } from '@/components/theme-list'
-import { Narrative } from '@/lib/api'
+import type { Narrative, StayingPower } from '@/lib/api'
 import { costPct } from '@/lib/format'
 
 /**
@@ -27,6 +27,7 @@ export const ThemeCard = memo(function ThemeCard({ n, rowKey }: { n: Narrative; 
         id={n.id}
         name={n.name}
         heat={n.heat.label}
+        temperature={n.heat.temperature}
         moons={coins}
         height={118}
         max={6}
@@ -38,6 +39,7 @@ export const ThemeCard = memo(function ThemeCard({ n, rowKey }: { n: Narrative; 
       <View style={styles.row}>
         <Label>{moonCount(coins.length)}</Label>
         {n.small ? <Label testID="small-orbit">Small orbit</Label> : null}
+        {n.staying ? <StayingChip staying={n.staying} /> : null}
         {n.riskometer ? <RiskPill level={n.riskometer.level} /> : null}
         {n.basketExitCost != null ? <Muted>Cost to leave orbit now: {costPct(n.basketExitCost)}</Muted> : null}
       </View>
@@ -68,6 +70,7 @@ export const WatchCard = memo(function WatchCard({ n, rowKey }: { n: Narrative; 
           id={n.id}
           name={n.name}
           heat={n.heat.label}
+          temperature={n.heat.temperature}
           moons={passing.map((symbol) => ({ symbol }))}
           height={100}
           max={2}
@@ -76,6 +79,7 @@ export const WatchCard = memo(function WatchCard({ n, rowKey }: { n: Narrative; 
         />
       ) : null}
       <Trend heat={n.heat} />
+      {n.staying ? <StayingChip staying={n.staying} /> : null}
       <Text style={styles.body}>
         {count} safe {count === 1 ? 'coin' : 'coins'} so far{passing.length ? ` (${passing.join(', ')})` : ''}; an orbit
         needs {n.needed ?? 3}. Not open for launch yet.
@@ -86,3 +90,28 @@ export const WatchCard = memo(function WatchCard({ n, rowKey }: { n: Narrative; 
     </Card>
   )
 })
+
+export const STAYING_NOTE = 'Based on size and past swings, not a promise.'
+
+/** How long a theme's runs usually last: a small text chip (never part of the body's look). */
+export function StayingChip({ staying }: { staying: StayingPower }) {
+  return (
+    <Text
+      testID="staying-chip"
+      style={{
+        alignSelf: 'flex-start',
+        color: colors.muted,
+        fontFamily: fonts.bodySemi,
+        fontSize: 12,
+        paddingHorizontal: 8,
+        paddingVertical: 3,
+        borderRadius: 999,
+        borderWidth: 1,
+        borderColor: 'rgba(255,255,255,0.16)',
+        overflow: 'hidden',
+      }}
+    >
+      {staying.label}
+    </Text>
+  )
+}

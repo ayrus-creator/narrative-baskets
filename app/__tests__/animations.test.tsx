@@ -30,7 +30,7 @@ describe('Launch: into orbit', () => {
     expect(Haptics.selectionAsync).toHaveBeenCalledTimes(4)
     expect(Haptics.impactAsync).toHaveBeenCalledWith(Haptics.ImpactFeedbackStyle.Medium)
     expect(s.getByTestId('confetti')).toBeTruthy()
-    expect(s.getByLabelText('AI planet')).toBeTruthy()
+    expect(s.getByLabelText('AI star')).toBeTruthy()
   })
 
   it('Leave orbit: the moons merge back into a USDC coin, a tick each, no confetti', async () => {
@@ -84,7 +84,7 @@ describe('Capture (preview)', () => {
     expect(s.getByText('TRUMP: Many coins are still locked.')).toBeTruthy()
     expect(s.getByText('COULDN’T HOLD ORBIT')).toBeTruthy()
     expect(s.getByLabelText("TRUMP couldn't hold orbit: Many coins are still locked.")).toBeTruthy()
-    expect(s.getByLabelText('Meme planet')).toBeTruthy()
+    expect(s.getByLabelText('Meme star')).toBeTruthy()
   })
 
   it('reduce motion: the moons in orbit and the reasons as a list, nothing flies', async () => {

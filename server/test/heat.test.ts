@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { OnchainPools, OnchainTokenInfo, OnchainTopHolders } from "../src/clients/types.js";
-import { aggregate7dChange, breadth, computeHeat, market7dChange, oneCoinCheck, volumeTrend } from "../src/engine/heat.js";
+import { aggregate24hChange, aggregate7dChange, breadth, computeHeat, heatBand, market7dChange, medianVolatility, oneCoinCheck, volumeTrend } from "../src/engine/heat.js";
+import { STAYING_LABEL, stayingPower } from "../src/engine/stayingPower.js";
 import { NOW, fixture, market } from "./helpers.js";
 
 const D = 86_400_000;
@@ -59,7 +60,8 @@ describe("narrative heat", () => {
       ...["c", "d", "e"].map((id) => market({ id, market_cap: 100, price_change_percentage_7d_in_currency: -1 })),
     ];
     const h = computeHeat(ms, 0, 1.6);
-    expect(h.score).toBeGreaterThanOrEqual(0.6);
+    // Hot enough on the numbers, but narrow: held just under the Rising band.
+    expect(h.temperature).toBe(54);
     expect(h.label).toBe("WARM");
   });
 
@@ -137,5 +139,62 @@ describe("narrative classification", async () => {
     for (const keep of ["solana-meme-coins", "artificial-intelligence", "ai-agents", "depin", "x402-ecosystem", "virtuals-protocol-ecosystem", "liquid-staking-governance-tokens", "decentralized-perpetuals", "cat-themed-coins"]) {
       expect(reason(keep)).toBeNull();
     }
+  });
+});
+
+describe("one heat scale, 0-100", () => {
+  const four = (p7: number, p24: number | null = null) =>
+    ["a", "b", "c", "d"].map((id) => market({ id, market_cap: 100, price_change_percentage_7d_in_currency: p7, price_change_percentage_24h_in_currency: p24 }));
+
+  it("level with the benchmark is mid-scale; the bands give the labels", () => {
+    const level = computeHeat(four(0, 0), 0, 1, 0);
+    expect(level.temperature).toBeGreaterThan(35);
+    expect(level.temperature).toBeLessThan(55);
+    expect([heatBand(90), heatBand(55), heatBand(54.9), heatBand(30), heatBand(29.9)]).toEqual(["HOT", "HOT", "WARM", "WARM", "COOLING"]);
+    expect(level.score).toBeCloseTo(level.temperature / 100);
+  });
+
+  it("moves smoothly with 7d and 24h performance against the benchmark (no jumps)", () => {
+    let prev = -1;
+    // Coins spread around the theme's move, as in real categories (so breadth changes coin by coin).
+    const spread = (p: number) =>
+      [-9, -6, -3, 0, 3, 6, 9].map((o, i) =>
+        market({ id: `c${i}`, market_cap: 100, price_change_percentage_7d_in_currency: p + o, price_change_percentage_24h_in_currency: (p + o) / 4 }),
+      );
+    for (let p = -30; p <= 30; p += 2) {
+      const t = computeHeat(spread(p), 0, 1.2, 0).temperature;
+      expect(t).toBeGreaterThanOrEqual(prev);
+      if (prev >= 0) expect(t - prev).toBeLessThan(8);
+      prev = t;
+    }
+    // A 24h pop warms it; a 24h drop cools it.
+    expect(computeHeat(four(5, 8), 0, 1.2, 0).temperature).toBeGreaterThan(computeHeat(four(5, -8), 0, 1.2, 0).temperature);
+    expect(aggregate24hChange(four(0, 10))).toBeCloseTo(0.1);
+    expect(aggregate24hChange([market({ id: "a", market_cap: 100, price_change_percentage_24h: null, price_change_percentage_24h_in_currency: null })])).toBeNull();
+  });
+
+  it("a strong, broad rally is a giant (85+); a lagging one is cold (under 30)", () => {
+    expect(computeHeat(four(40, 12), 0, 2.2, 0).temperature).toBeGreaterThanOrEqual(85);
+    expect(computeHeat(four(-25, -8), 0, 0.6, 0).temperature).toBeLessThan(30);
+  });
+
+  it("30-day volatility: median of the top coins' annualized daily swings", () => {
+    const series = (k: number) => Array.from({ length: 31 }, (_, i) => [i * D, 100 * (1 + (i % 2 ? k : 0))] as [number, number]);
+    const v = medianVolatility([series(0.01), series(0.05), series(0.1)])!;
+    expect(v).toBeGreaterThan(medianVolatility([series(0.01)])!);
+    expect(v).toBeLessThan(medianVolatility([series(0.1)])!);
+    expect(medianVolatility([])).toBeNull();
+  });
+});
+
+describe("staying power (a text chip, not the body)", () => {
+  it("big calm themes last months, small or wild ones days, the rest weeks", () => {
+    expect(stayingPower({ id: "decentralized-finance-defi", name: "DeFi", categoryMarketCapUsd: 8e10, volatility30d: 0.8 }).kind).toBe("giant");
+    expect(stayingPower({ id: "solana-meme-coins", name: "Solana Meme", categoryMarketCapUsd: 8e9, volatility30d: 1.1 }).kind).toBe("wave");
+    expect(stayingPower({ id: "cat-themed-coins", name: "Cat-Themed", categoryMarketCapUsd: 9e8, volatility30d: 1 }).kind).toBe("flash");
+    expect(stayingPower({ id: "x", name: "Tiny", categoryMarketCapUsd: 1e8, volatility30d: 0.5 }).kind).toBe("flash");
+    expect(stayingPower({ id: "y", name: "Wild", categoryMarketCapUsd: 4e10, volatility30d: 2.5 }).kind).toBe("flash");
+    expect(stayingPower({ id: "z", name: "Mid", categoryMarketCapUsd: 1e9, volatility30d: 1 }).kind).toBe("wave");
+    expect(STAYING_LABEL).toEqual({ giant: "Big theme · usually months", wave: "Mid wave · usually weeks", flash: "Fast hype · often days" });
   });
 });

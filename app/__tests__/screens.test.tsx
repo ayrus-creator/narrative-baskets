@@ -238,7 +238,8 @@ describe('Basket factsheet', () => {
         category: { id: 'meme-token', name: 'Meme' },
         status: 'ok',
         basketUsd: 100,
-        heat: { label: 'COOLING', score: 0.2 },
+        heat: { label: 'COOLING', score: 0.2, temperature: 20 },
+        staying: { kind: 'wave', label: 'Mid wave · usually weeks' },
         riskometer: { level: 'HIGH', basketVolatility: 1.02, reasons: ['basket volatility 102% annualized'] },
         exitCost: { basketExitCost: 0.0039, weightedPriceImpact: 0.0027 },
         tokens: [
@@ -269,6 +270,9 @@ describe('Basket factsheet', () => {
     })
     const s = await render(withQuery(<BasketScreen />))
     await waitFor(() => expect(s.getByText('20.7% ›')).toBeTruthy())
+    // Staying power: a chip with its caveat, never part of the body.
+    expect(s.getByText('Mid wave · usually weeks')).toBeTruthy()
+    expect(s.getByText('Based on size and past swings, not a promise.')).toBeTruthy()
     // The coins orbit the planet; tapping one holds the orbit and opens why it's in, with its weight.
     await fireEvent(s.getByTestId('orbit-system'), 'layout', { nativeEvent: { layout: { width: 340, height: 180 } } })
     expect(s.getByText('Tap a moon to see why it’s in.')).toBeTruthy()

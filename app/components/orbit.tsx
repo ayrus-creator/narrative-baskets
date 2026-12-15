@@ -127,18 +127,31 @@ export function PlanetAt({
   id,
   name,
   heat,
+  temperature,
+  morphFrom,
   t,
 }: {
   frame: OrbitFrame
   id: string
   name: string
   heat?: HeatLabel
+  temperature?: number | null
+  morphFrom?: number | null
   t?: SharedValue<number>
 }) {
   const s = planetSize(frame)
   return (
     <View style={{ position: 'absolute', left: frame.cx - s / 2, top: frame.cy - s / 2, zIndex: 50 }}>
-      <Planet id={id} name={name} size={s} heat={heat} t={t} spin={2 / LANE_TURNS} />
+      <Planet
+        id={id}
+        name={name}
+        size={s}
+        heat={heat}
+        temperature={temperature}
+        morphFrom={morphFrom}
+        t={t}
+        spin={2 / LANE_TURNS}
+      />
     </View>
   )
 }
@@ -149,7 +162,7 @@ export const phases = (n: number) => Array.from({ length: n }, (_, i) => (i / Ma
 /**
  * A theme's planet with its coins circling as moons, each in its own lane (speed, distance, tilt), passing behind
  * and in front of the planet. One shared clock per system, on the UI thread: `turnMs` is one orbit at base speed
- * (Rising a bit faster, Fading 1.6x slower). It stops when `paused`, off-screen, in the background, while a list
+ * (hotter is faster: a cold planet's coins 1.6x slower, a giant's fastest). It stops when `paused`, off-screen, in the background, while a list
  * scrolls, and with reduce motion. `onMoonPress` makes each moon tappable (the theme screen).
  */
 export function OrbitSystem({
@@ -161,6 +174,8 @@ export function OrbitSystem({
   turnMs = 24_000,
   shine = false,
   heat,
+  temperature,
+  morphFrom,
   label,
   paused = false,
   onMoonPress,
@@ -170,6 +185,10 @@ export function OrbitSystem({
   id: string
   name: string
   heat?: HeatLabel
+  /** Heat 0-100: the body (giant star to cold planet) and how fast the coins orbit. */
+  temperature?: number | null
+  /** Morph the body once from this temperature (the theme screen, when heat changed since the last visit). */
+  morphFrom?: number | null
   moons: MoonCoin[]
   height?: number
   max?: number
@@ -183,7 +202,7 @@ export function OrbitSystem({
   style?: StyleProp<ViewStyle>
 }) {
   const [width, setWidth] = useState(0)
-  const t = useOrbitClock({ turnMs: heatTurnMs(turnMs, heat), paused, turns: LANE_TURNS })
+  const t = useOrbitClock({ turnMs: heatTurnMs(turnMs, heat, temperature), paused, turns: LANE_TURNS })
   const shown = moons.slice(0, max)
   const onLayout = (e: LayoutChangeEvent) => setWidth(Math.round(e.nativeEvent.layout.width))
   const frame = width > 0 ? frameFor(width, height, shown.length) : null
@@ -201,7 +220,15 @@ export function OrbitSystem({
     >
       {frame ? (
         <>
-          <PlanetAt frame={frame} id={id} name={name} heat={heat} t={t} />
+          <PlanetAt
+            frame={frame}
+            id={id}
+            name={name}
+            heat={heat}
+            temperature={temperature}
+            morphFrom={morphFrom}
+            t={t}
+          />
           {shown.map((m, i) => {
             const lane = moonLane(frame, i)
             return (

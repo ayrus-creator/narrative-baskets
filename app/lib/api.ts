@@ -18,10 +18,19 @@ export interface FailureReason {
 
 /** The API's HOT / WARM / COOLING, shown as Rising / Steady / Fading (lib/format.ts trendWord). */
 export interface Heat {
+  /** A band of `temperature`: HOT (Rising) 55+, WARM (Steady) 30-55, COOLING (Fading) under 30. */
   label: HeatLabel
   score: number
+  /** One heat scale, 0-100 (vs the Solana ecosystem over 7d and 24h, plus volume trend). Drives the body. */
+  temperature?: number
   /** The theme's 7-day change minus Solana's, as a fraction. */
   relativeStrength?: number
+}
+
+export interface StayingPower {
+  kind: 'giant' | 'wave' | 'flash'
+  /** "Big theme · usually months" / "Mid wave · usually weeks" / "Fast hype · often days" */
+  label: string
 }
 
 export interface Narrative {
@@ -35,6 +44,8 @@ export interface Narrative {
   riskometer?: { level: RiskLevel; basketVolatility: number } | null
   basketExitCost?: number | null
   duplicate_of?: string
+  /** How long its runs usually last: a chip, not a promise. */
+  staying?: StayingPower
   /** A buyable 3-coin orbit ("Small orbit"): the same checks and caps, at most 40% per coin. */
   small?: boolean
   reason?: string
@@ -105,6 +116,7 @@ export interface Basket {
   exitCost: { basketExitCost: number; weightedPriceImpact: number } | null
   riskometer: { level: RiskLevel; basketVolatility: number; reasons: string[] } | null
   heat: Heat
+  staying?: StayingPower
 }
 
 export interface SwapLeg {

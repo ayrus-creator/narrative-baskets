@@ -298,17 +298,31 @@ export const config = {
      *  "sol"              SOL's 7d price change
      */
     benchmark: "solana-ecosystem" as "global" | "solana-ecosystem" | "sol",
-    /** Relative strength (category 7d − market 7d, in percentage points) that maps to a full score. */
-    fullScoreRelStrengthPct: 15,
-    /** Volume trend ratio (last 7d avg / prior 23d avg) that maps to a full score. */
-    fullScoreVolumeTrend: 1.5,
+    /** Relative strength (category − benchmark, percentage points) where its score reaches ~0.88 (tanh scale). */
+    relStrength7dPct: 12,
+    relStrength24hPct: 4,
+    /** Volume trend (last 7d avg / prior avg) − 1 where its score reaches ~0.88. */
+    volumeTrendScale: 0.4,
     oneCoinShare: 0.6,
     oneCoinPenalty: 0.75,
-    componentWeights: { relStrength: 0.45, breadth: 0.3, volumeTrend: 0.25 },
-    hotMinScore: 0.6,
-    warmMinScore: 0.4,
+    componentWeights: { relStrength: 0.4, relStrength24h: 0.25, volumeTrend: 0.2, breadth: 0.15 },
+    /**
+     * Temperature bands (0-100). Labels: HOT (Rising) >= hot, WARM (Steady) >= warm, else COOLING (Fading). The app
+     * draws a giant star from `giant`, a sun from `hot`, a shrinking star from `warm`, a cold planet below.
+     */
+    bands: { giant: 85, hot: 55, warm: 30 },
     /** HOT also needs at least this share of the category's Solana tokens up over 7d. */
     hotMinBreadth: 0.5,
+  },
+
+  /** Staying power (a text chip, see engine/stayingPower.ts). Volatility is annualized, of daily returns over 30d. */
+  stayingPower: {
+    giantFromMcapUsd: 5e9,
+    giantBelowVol: 1.2,
+    flashBelowMcapUsd: 3e8,
+    flashFromVol: 1.8,
+    /** A meme category this big still counts as a wave, not a flash. */
+    memeGiantFromMcapUsd: 2e9,
   },
 
   riskometer: {

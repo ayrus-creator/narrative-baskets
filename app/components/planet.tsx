@@ -1,6 +1,12 @@
-import { useId } from 'react'
-import { View } from 'react-native'
-import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated'
+import { useEffect, useId, type ReactNode } from 'react'
+import { StyleSheet, View } from 'react-native'
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+  type SharedValue,
+} from 'react-native-reanimated'
 import Svg, {
   Circle,
   Defs,
@@ -15,6 +21,23 @@ import Svg, {
 } from 'react-native-svg'
 import { fonts } from '@/components/theme'
 import type { HeatLabel } from '@/lib/api'
+import {
+  BANDS,
+  COLD_SLOWDOWN,
+  MORPH_MS,
+  bodyLayers,
+  bodyScale,
+  coronaOf,
+  flaresOf,
+  giantMix,
+  glowOf,
+  lensOf,
+  orbitSpeedOf,
+  planetMix,
+  sunMix,
+  temperatureOf,
+} from '@/lib/heat-body'
+import { useMotion } from '@/lib/motion'
 import { useOrbitClock } from '@/lib/orbit'
 
 export type PlanetIcon =
@@ -109,40 +132,29 @@ function IconPaths({ icon }: { icon: PlanetIcon }) {
 }
 
 /** What a theme looks like by heat: Rising burns as a star, Steady is a ringed crimson planet, Fading cools. */
-export type BodyKind = 'star' | 'ringed' | 'cooling'
-export const bodyKind = (heat: HeatLabel = 'WARM'): BodyKind =>
-  heat === 'HOT' ? 'star' : heat === 'COOLING' ? 'cooling' : 'ringed'
+/** What a body is at a temperature: a star (warm to giant) or a cold planet (under 30). */
+export type BodyKind = 'star' | 'planet'
+export const bodyKind = (temperature: number): BodyKind => (temperature < BANDS.warm ? 'planet' : 'star')
 
-/** Fading systems move slower (1.6x), Rising ones a little faster. */
-export const COOLING_SLOWDOWN = 1.6
-export const RISING_SPEEDUP = 1.25
-export const heatTurnMs = (turnMs: number, heat?: HeatLabel) =>
-  heat === 'COOLING'
-    ? Math.round(turnMs * COOLING_SLOWDOWN)
-    : heat === 'HOT'
-      ? Math.round(turnMs / RISING_SPEEDUP)
-      : turnMs
+/** Kept for callers: Fading's slowdown is now the cold end of the speed curve. */
+export const COOLING_SLOWDOWN = COLD_SLOWDOWN
+
+/** One orbit at this temperature (label-only themes: the middle of their band): faster when hotter. */
+export const heatTurnMs = (turnMs: number, heat?: HeatLabel, temperature?: number | null) =>
+  Math.round(turnMs / orbitSpeedOf(temperatureOf(temperature, heat)))
 
 /** One breath of a star's corona. */
 const CORONA_MS = 4_000
-/** A planet on its own (no system clock) turns its surface once in this long. */
+/** A body on its own (no system clock) turns its surface once in this long. */
 const SPIN_MS = 90_000
 
-/** The theme symbol on each body: high contrast, with a soft glow of its own so it reads at a glance. */
-const INK: Record<BodyKind, { color: string; opacity: number; glow: string }> = {
-  star: { color: '#4A1500', opacity: 0.92, glow: '#FFF7E0' },
-  ringed: { color: '#FFFFFF', opacity: 0.97, glow: '#FF8FA6' },
-  cooling: { color: '#FFFFFF', opacity: 0.95, glow: '#BFE3FF' },
-}
+/** Star palettes, cool to hot: ember (cooling star), sun, giant. Each is lit / mid / limb. */
+const EMBER = { lit: '#FFC4A0', mid: '#E2562C', dark: '#6E1408' }
+const SUN = { lit: '#FFFFFF', mid: '#FFC062', dark: '#F0601A' }
+const GIANT = { lit: '#FFFFFF', mid: '#FFF1C4', dark: '#FFA036' }
+const PLANET = { lit: '#B7C7D8', mid: '#62768C', dark: '#18212B' }
 
-/** Body colours: lit side, mid, night side, atmosphere rim. */
-const BODY: Record<BodyKind, { lit: string; mid: string; dark: string; rim: string; halo: string }> = {
-  star: { lit: '#FFFFFF', mid: '#FFC062', dark: '#F0601A', rim: '#FFD27A', halo: '#FFB45C' },
-  ringed: { lit: '#FF6F86', mid: '#C2122E', dark: '#4A0210', rim: '#FF6F8C', halo: '#DE2B50' },
-  cooling: { lit: '#C6D6E6', mid: '#6E8297', dark: '#1E2833', rim: '#D8ECFF', halo: '#9CC0DE' },
-}
-
-/** Tapered rays around a star, as one path (on a box of `box`, centred). */
+/** Tapered rays around a star, as one path (centred on c). */
 function rayPath(c: number, inner: number, outer: number, count: number): string {
   let d = ''
   for (let i = 0; i < count; i++) {
@@ -158,9 +170,9 @@ function rayPath(c: number, inner: number, outer: number, count: number): string
 
 /** Looping flares rising off a star's limb at a few angles. */
 function flarePath(c: number, r: number): string {
-  return [-0.9, 0.5, 2.2, 3.6]
+  return [-0.9, 0.5, 2.2, 3.6, 4.9]
     .map((a, i) => {
-      const h = r * (0.22 + 0.06 * (i % 2))
+      const h = r * (0.24 + 0.08 * (i % 2))
       const p = (ang: number, rr: number) =>
         `${(c + Math.cos(ang) * rr).toFixed(2)} ${(c + Math.sin(ang) * rr).toFixed(2)}`
       return `M${p(a - 0.14, r * 0.98)}Q${p(a - 0.05, r + h * 1.6)} ${p(a, r + h)}Q${p(a + 0.05, r + h * 1.6)} ${p(a + 0.14, r * 0.98)}`
@@ -168,55 +180,90 @@ function flarePath(c: number, r: number): string {
     .join('')
 }
 
-/** A star's corona: soft rays and flares that breathe (scale and fade) on the shared clock; still with reduce motion. */
-function Corona({ uid, box, r }: { uid: string; box: number; r: number }) {
-  const t = useOrbitClock({ turnMs: CORONA_MS })
-  const style = useAnimatedStyle(() => {
-    const k = Math.sin(t.value)
-    // A gentle sway, not a spin: the clock restarts each loop, and only periodic functions of it stay seamless.
-    return {
-      opacity: 0.72 + 0.28 * k,
-      transform: [{ scale: 1 + 0.06 * k }, { rotate: `${(Math.cos(t.value) * 5).toFixed(2)}deg` }],
-    }
-  })
-  const c = box / 2
+const fill = StyleSheet.absoluteFill
+
+/** A layer whose opacity follows the temperature (UI thread). */
+function Fade({
+  temp,
+  of,
+  children,
+  style,
+}: {
+  temp: SharedValue<number>
+  of: (t: number) => number
+  children: ReactNode
+  style?: object
+}) {
+  const a = useAnimatedStyle(() => ({ opacity: of(temp.value) }))
   return (
-    <Animated.View style={[{ position: 'absolute', left: 0, top: 0, width: box, height: box }, style]}>
-      <Svg width={box} height={box}>
-        <Defs>
-          <RadialGradient id={`ray${uid}`} cx="50%" cy="50%" rx="50%" ry="50%">
-            <Stop offset="0.3" stopColor="#FFC56B" stopOpacity={0.75} />
-            <Stop offset="1" stopColor="#FF7A2E" stopOpacity={0} />
-          </RadialGradient>
-        </Defs>
-        <Path d={rayPath(c, box * 0.3, box * 0.5, 16)} fill={`url(#ray${uid})`} />
-        <Path
-          d={flarePath(c, r)}
-          stroke="#FFB04A"
-          strokeOpacity={0.85}
-          strokeWidth={Math.max(1, r * 0.06)}
-          fill="none"
-          strokeLinecap="round"
-        />
-      </Svg>
+    <Animated.View pointerEvents="none" style={[fill, style, a]}>
+      {children}
     </Animated.View>
   )
 }
 
+/**
+ * A star's corona: rays (strength by temperature) and flares (only when hot), breathing on their own clock. Still
+ * with reduce motion.
+ */
+function Corona({ uid, box, r, temp }: { uid: string; box: number; r: number; temp: SharedValue<number> }) {
+  const t = useOrbitClock({ turnMs: CORONA_MS })
+  const rays = useAnimatedStyle(() => {
+    const k = Math.sin(t.value)
+    const big = coronaOf(temp.value)
+    return {
+      opacity: big * (0.75 + 0.25 * k),
+      transform: [{ scale: 0.82 + 0.3 * big + 0.05 * k }, { rotate: `${(Math.cos(t.value) * 5).toFixed(2)}deg` }],
+    }
+  })
+  const flares = useAnimatedStyle(() => ({
+    opacity: flaresOf(temp.value) * (0.7 + 0.3 * Math.sin(t.value * 2)),
+    transform: [{ scale: 1 + 0.04 * Math.sin(t.value * 2) }],
+  }))
+  const c = box / 2
+  return (
+    <>
+      <Animated.View pointerEvents="none" style={[fill, rays]}>
+        <Svg width={box} height={box}>
+          <Defs>
+            <RadialGradient id={`ray${uid}`} cx="50%" cy="50%" rx="50%" ry="50%">
+              <Stop offset="0.3" stopColor="#FFC56B" stopOpacity={0.8} />
+              <Stop offset="1" stopColor="#FF7A2E" stopOpacity={0} />
+            </RadialGradient>
+          </Defs>
+          <Path d={rayPath(c, box * 0.3, box * 0.5, 16)} fill={`url(#ray${uid})`} />
+        </Svg>
+      </Animated.View>
+      <Animated.View pointerEvents="none" style={[fill, flares]}>
+        <Svg width={box} height={box}>
+          <Path
+            d={flarePath(c, r)}
+            stroke="#FFB04A"
+            strokeOpacity={0.9}
+            strokeWidth={Math.max(1, r * 0.07)}
+            fill="none"
+            strokeLinecap="round"
+          />
+        </Svg>
+      </Animated.View>
+    </>
+  )
+}
+
+/** The theme symbol: crisp, with a soft glow under it. Dark ink on a star, white on a planet. */
 function Icon({
   icon,
   name,
   c,
   size,
-  kind,
+  ink,
 }: {
   icon: PlanetIcon | null
   name: string
   c: number
   size: number
-  kind: BodyKind
+  ink: { color: string; opacity: number; glow: string }
 }) {
-  const ink = INK[kind]
   const iconBox = size * 0.44
   const draw = (stroke: string, opacity: number, width: number) =>
     icon ? (
@@ -249,14 +296,15 @@ function Icon({
     )
   return (
     <G testID="planet-icon">
-      {/* A soft glow under the symbol, then the symbol itself, crisp. */}
       {draw(ink.glow, 0.45, 4.6)}
       {draw(ink.color, ink.opacity, 2)}
     </G>
   )
 }
+const STAR_INK = { color: '#4A1500', opacity: 0.92, glow: '#FFF7E0' }
+const PLANET_INK = { color: '#FFFFFF', opacity: 0.96, glow: '#BFE3FF' }
 
-/** A small seeded random, so every planet of a theme looks the same on every launch. */
+/** A small seeded random, so every body of a theme looks the same on every launch. */
 function seeded(seed: string) {
   let h = 2166136261
   for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 16777619)
@@ -267,11 +315,7 @@ function seeded(seed: string) {
   }
 }
 
-/**
- * One tile of a body's surface, `w` wide (the strip holds two, side by side, so it can slide round seamlessly):
- * wavy cloud bands and a storm (Steady), craters and frost (Fading), granulation and a sunspot (Rising), plus
- * a fine speckle for texture.
- */
+/** One tile of a surface, `w` wide (a strip holds two so it slides round seamlessly), plus a fine speckle. */
 function SurfaceTile({ kind, w, x0, seed }: { kind: BodyKind; w: number; x0: number; seed: string }) {
   const rnd = seeded(seed)
   const speck = Array.from({ length: 18 }, () => ({
@@ -280,25 +324,9 @@ function SurfaceTile({ kind, w, x0, seed }: { kind: BodyKind; w: number; x0: num
     r: w * (0.006 + rnd() * 0.012),
     a: 0.08 + rnd() * 0.12,
   }))
-  const wave = (y: number, amp: number, thick: number) => {
-    let d = `M${x0} ${y}`
-    for (let i = 1; i <= 8; i++)
-      d += `L${(x0 + (i / 8) * w).toFixed(1)} ${(y + Math.sin((i / 8) * Math.PI * 4) * amp).toFixed(1)}`
-    for (let i = 8; i >= 0; i--)
-      d += `L${(x0 + (i / 8) * w).toFixed(1)} ${(y + thick + Math.sin((i / 8) * Math.PI * 4 + 1) * amp).toFixed(1)}`
-    return `${d}Z`
-  }
   return (
     <G>
-      {kind === 'ringed' ? (
-        <>
-          <Path d={wave(w * 0.2, w * 0.02, w * 0.08)} fill="#FF9AAA" opacity={0.28} />
-          <Path d={wave(w * 0.38, w * 0.025, w * 0.12)} fill="#5E0414" opacity={0.35} />
-          <Path d={wave(w * 0.58, w * 0.02, w * 0.07)} fill="#FF8A9A" opacity={0.22} />
-          <Path d={wave(w * 0.72, w * 0.02, w * 0.1)} fill="#3E020D" opacity={0.3} />
-          <Ellipse cx={x0 + w * 0.62} cy={w * 0.47} rx={w * 0.09} ry={w * 0.045} fill="#FFC2CB" opacity={0.35} />
-        </>
-      ) : kind === 'cooling' ? (
+      {kind === 'planet' ? (
         <>
           {[0.2, 0.55, 0.8, 0.38].map((fx, i) => (
             <G key={i}>
@@ -335,7 +363,7 @@ function SurfaceTile({ kind, w, x0, seed }: { kind: BodyKind; w: number; x0: num
               opacity={0.16}
             />
           ))}
-          <Ellipse cx={x0 + w * 0.3} cy={w * 0.62} rx={w * 0.05} ry={w * 0.035} fill="#9A3204" opacity={0.45} />
+          <Ellipse cx={x0 + w * 0.3} cy={w * 0.62} rx={w * 0.05} ry={w * 0.035} fill="#9A3204" opacity={0.4} />
         </>
       )}
       {speck.map((p, i) => (
@@ -345,7 +373,7 @@ function SurfaceTile({ kind, w, x0, seed }: { kind: BodyKind; w: number; x0: num
   )
 }
 
-/** The turning surface: a strip of two tiles sliding left, clipped to the disc; one turn per `1/spin` clock turns. */
+/** The turning surface: two tiles sliding left inside the disc; `spin` turns per clock turn. */
 function Surface({
   kind,
   size,
@@ -373,21 +401,42 @@ function Surface({
   )
 }
 
+/** A sphere's base: a radial gradient lit from the top-left. */
+function Ball({ uid, size, col }: { uid: string; size: number; col: { lit: string; mid: string; dark: string } }) {
+  return (
+    <Svg width={size} height={size} style={fill}>
+      <Defs>
+        <RadialGradient id={`b${uid}`} cx="34%" cy="30%" rx="78%" ry="78%">
+          <Stop offset="0" stopColor={col.lit} />
+          <Stop offset="0.45" stopColor={col.mid} />
+          <Stop offset="1" stopColor={col.dark} />
+        </RadialGradient>
+      </Defs>
+      <Rect width={size} height={size} fill={`url(#b${uid})`} />
+    </Svg>
+  )
+}
+
 interface PlanetProps {
   id: string
   name: string
+  /** The largest the body gets (a giant); cooler bodies are drawn smaller inside it. */
   size: number
   heat?: HeatLabel
+  /** The theme's heat, 0-100 (from the server; label-only themes fall back to the middle of their band). */
+  temperature?: number | null
+  /** Morph once from this temperature (the last visit's) to `temperature`. */
+  morphFrom?: number | null
   /** The system's clock: the surface turns with it (`spin` turns per clock turn). Without it, its own slow clock. */
   t?: SharedValue<number>
   spin?: number
 }
 
 /**
- * A theme as a celestial body, by heat: Rising is a sun (bright core, soft corona, flares), Steady a crimson
- * banded planet with a tilted ring, Fading a grey-blue icy planet with frost. Each has a lit side and a night
- * side, a thin glowing atmosphere rim and a surface (bands, craters, granulation, a fine texture) that slowly
- * turns. The theme's symbol sits on it, bright, with a soft glow.
+ * A theme as a body on one heat scale (see lib/heat-body): from a small, dim, icy planet through a cooling star
+ * and a glowing sun to a giant star with a big corona, flares and a lens glow. Size, colour, glow and corona all
+ * follow the temperature continuously (a shared value, so a morph runs on the UI thread). The surface turns
+ * slowly; the theme's symbol sits on it, bright, with a soft glow.
  */
 export function Planet(p: PlanetProps) {
   return p.t ? <PlanetBody {...p} t={p.t} spin={p.spin ?? 1} /> : <PlanetOwnClock {...p} />
@@ -398,52 +447,68 @@ function PlanetOwnClock(p: PlanetProps) {
   return <PlanetBody {...p} t={t} spin={1} />
 }
 
-function PlanetBody({ id, name, size, heat, t, spin }: PlanetProps & { t: SharedValue<number>; spin: number }) {
+function PlanetBody({
+  id,
+  name,
+  size,
+  heat,
+  temperature,
+  morphFrom,
+  t,
+  spin,
+}: PlanetProps & { t: SharedValue<number>; spin: number }) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '')
-  const kind = bodyKind(heat)
+  const motion = useMotion()
+  const target = temperatureOf(temperature, heat)
+  const from = morphFrom != null && motion ? morphFrom : target
+  const temp = useSharedValue(from)
+  useEffect(() => {
+    if (!motion) return temp.set(target)
+    // A morph (the theme screen, heat changed since the last visit) starts from the old temperature; otherwise a
+    // changed score glides from wherever the body is.
+    if (morphFrom != null) temp.set(morphFrom)
+    if (temp.get() !== target) temp.set(withTiming(target, { duration: MORPH_MS, easing: Easing.inOut(Easing.cubic) }))
+  }, [motion, morphFrom, target, temp])
+
+  const layers = bodyLayers(from, target)
   const icon = planetIcon(id, name)
-  const col = BODY[kind]
   const box = size * 1.6
   const c = box / 2
   const r = size / 2
   const off = -(box - size) / 2
+  const kind = bodyKind(target)
+
+  const scaled = useAnimatedStyle(() => ({ transform: [{ scale: bodyScale(temp.value) }] }))
+  const starOnly = (v: number) => {
+    'worklet'
+    return 1 - planetMix(v)
+  }
+
   return (
     <View
       style={{ width: size, height: size }}
       accessibilityLabel={`${name} ${kind === 'star' ? 'star' : 'planet'}`}
       testID="planet"
     >
-      <View style={{ position: 'absolute', left: off, top: off, width: box, height: box }}>
-        {kind === 'star' ? <Corona uid={uid} box={box} r={r} /> : null}
-        {/* Behind the body: the halo, and the back half of the ring. */}
-        <Svg width={box} height={box} style={{ position: 'absolute' }}>
-          <Defs>
-            <RadialGradient id={`halo${uid}`} cx="50%" cy="50%" rx="50%" ry="50%">
-              <Stop offset={0.5} stopColor={col.halo} stopOpacity={kind === 'star' ? 0.55 : 0.32} />
-              <Stop offset={0.75} stopColor={col.halo} stopOpacity={kind === 'star' ? 0.16 : 0.08} />
-              <Stop offset={1} stopColor={col.halo} stopOpacity={0} />
-            </RadialGradient>
-            <LinearGradient id={`ring${uid}`} x1="0" y1="0" x2="1" y2="0">
-              <Stop offset="0" stopColor="#F2A5A0" stopOpacity={0.35} />
-              <Stop offset="0.5" stopColor="#FFD2C2" stopOpacity={0.9} />
-              <Stop offset="1" stopColor="#F2A5A0" stopOpacity={0.35} />
-            </LinearGradient>
-          </Defs>
-          <Circle cx={c} cy={c} r={box / 2} fill={`url(#halo${uid})`} />
-          {kind === 'ringed' ? (
-            <G transform={`translate(${c} ${c}) rotate(-18)`}>
-              <Ellipse
-                rx={r * 1.55}
-                ry={r * 0.4}
-                stroke={`url(#ring${uid})`}
-                strokeOpacity={0.6}
-                strokeWidth={size * 0.055}
-                fill="none"
-              />
-            </G>
-          ) : null}
-        </Svg>
-        {/* The body: base colour lit from the top-left, the turning surface, then light and shade over it. */}
+      <Animated.View style={[{ position: 'absolute', left: off, top: off, width: box, height: box }, scaled]}>
+        {/* Halo: warm light around a star (none on a cold planet). */}
+        {layers.star ? (
+          <Fade temp={temp} of={glowOf}>
+            <Svg width={box} height={box}>
+              <Defs>
+                <RadialGradient id={`halo${uid}`} cx="50%" cy="50%" rx="50%" ry="50%">
+                  <Stop offset={0.5} stopColor="#FFB45C" stopOpacity={0.6} />
+                  <Stop offset={0.75} stopColor="#FF7A3A" stopOpacity={0.18} />
+                  <Stop offset={1} stopColor="#FF5A2A" stopOpacity={0} />
+                </RadialGradient>
+              </Defs>
+              <Circle cx={c} cy={c} r={box / 2} fill={`url(#halo${uid})`} />
+            </Svg>
+          </Fade>
+        ) : null}
+        {layers.corona ? <Corona uid={uid} box={box} r={r} temp={temp} /> : null}
+
+        {/* The disc: star palettes (ember, sun, giant) and the cold planet, cross-faded by temperature. */}
         <View
           style={{
             position: 'absolute',
@@ -455,95 +520,114 @@ function PlanetBody({ id, name, size, heat, t, spin }: PlanetProps & { t: Shared
             overflow: 'hidden',
           }}
         >
-          <Svg width={size} height={size} style={{ position: 'absolute' }}>
+          {layers.star ? (
+            <>
+              <Ball uid={`e${uid}`} size={size} col={EMBER} />
+              <Fade temp={temp} of={sunMix}>
+                <Ball uid={`s${uid}`} size={size} col={SUN} />
+              </Fade>
+              <Fade temp={temp} of={giantMix}>
+                <Ball uid={`g${uid}`} size={size} col={GIANT} />
+              </Fade>
+              <Surface kind="star" size={size} seed={id} t={t} spin={spin} />
+            </>
+          ) : null}
+          {layers.planet ? (
+            <Fade temp={temp} of={planetMix}>
+              <Ball uid={`p${uid}`} size={size} col={PLANET} />
+              <Surface kind="planet" size={size} seed={id} t={t} spin={spin} />
+            </Fade>
+          ) : null}
+          <Svg width={size} height={size} style={fill}>
             <Defs>
-              <RadialGradient id={`body${uid}`} cx="34%" cy="30%" rx="78%" ry="78%">
-                <Stop offset="0" stopColor={col.lit} />
-                <Stop offset="0.45" stopColor={col.mid} />
-                <Stop offset="1" stopColor={col.dark} />
-              </RadialGradient>
-            </Defs>
-            <Rect width={size} height={size} fill={`url(#body${uid})`} />
-          </Svg>
-          <Surface kind={kind} size={size} seed={id} t={t} spin={spin} />
-          <Svg width={size} height={size} style={{ position: 'absolute' }}>
-            <Defs>
-              {/* Night side: shade growing towards the bottom-right. */}
-              <RadialGradient id={`night${uid}`} cx="28%" cy="24%" rx="95%" ry="95%">
-                <Stop offset="0.45" stopColor="#000000" stopOpacity={0} />
-                <Stop offset="0.8" stopColor="#000000" stopOpacity={kind === 'star' ? 0.12 : 0.5} />
-                <Stop offset="1" stopColor="#000000" stopOpacity={kind === 'star' ? 0.22 : 0.78} />
-              </RadialGradient>
-              {/* Limb: the edge of a sphere is darker (a sun's is redder). */}
               <RadialGradient id={`limb${uid}`} cx="50%" cy="50%" rx="50%" ry="50%">
-                <Stop offset="0.72" stopColor={kind === 'star' ? '#E0400A' : '#000000'} stopOpacity={0} />
-                <Stop
-                  offset="1"
-                  stopColor={kind === 'star' ? '#E0400A' : '#000000'}
-                  stopOpacity={kind === 'star' ? 0.45 : 0.35}
-                />
+                <Stop offset="0.72" stopColor="#000000" stopOpacity={0} />
+                <Stop offset="1" stopColor="#000000" stopOpacity={0.3} />
               </RadialGradient>
               <RadialGradient id={`lit${uid}`} cx="30%" cy="26%" rx="38%" ry="38%">
-                <Stop offset="0" stopColor="#FFFFFF" stopOpacity={kind === 'star' ? 0.55 : 0.3} />
+                <Stop offset="0" stopColor="#FFFFFF" stopOpacity={0.3} />
                 <Stop offset="1" stopColor="#FFFFFF" stopOpacity={0} />
               </RadialGradient>
             </Defs>
             <Rect width={size} height={size} fill={`url(#limb${uid})`} />
-            <Rect width={size} height={size} fill={`url(#night${uid})`} />
             <Rect width={size} height={size} fill={`url(#lit${uid})`} />
           </Svg>
-        </View>
-        {/* Over the body: the atmosphere rim (brighter on the lit side), frost, the symbol, the front of the ring. */}
-        <Svg width={box} height={box} style={{ position: 'absolute' }}>
-          <Defs>
-            <LinearGradient id={`rim${uid}`} x1="0.15" y1="0.1" x2="0.85" y2="0.9">
-              <Stop offset="0" stopColor={col.rim} stopOpacity={0.95} />
-              <Stop offset="0.55" stopColor={col.rim} stopOpacity={0.35} />
-              <Stop offset="1" stopColor={col.rim} stopOpacity={0.08} />
-            </LinearGradient>
-          </Defs>
-          <Circle
-            cx={c}
-            cy={c}
-            r={r + size * 0.025}
-            stroke={col.rim}
-            strokeOpacity={0.18}
-            strokeWidth={size * 0.06}
-            fill="none"
-          />
-          <Circle
-            cx={c}
-            cy={c}
-            r={r - size * 0.004}
-            stroke={`url(#rim${uid})`}
-            strokeWidth={size * 0.022}
-            fill="none"
-          />
-          {kind === 'cooling' ? (
-            <Path
-              d={`M${c - r * 0.92} ${c - r * 0.3}A${r} ${r} 0 0 1 ${c + r * 0.3} ${c - r * 0.95}`}
-              stroke="#F2F8FF"
-              strokeOpacity={0.7}
-              strokeWidth={size * 0.03}
-              strokeLinecap="round"
-              strokeDasharray={`${size * 0.04},${size * 0.025}`}
-              fill="none"
-            />
+          {/* A planet's night side (a star lights itself). */}
+          {layers.planet ? (
+            <Fade temp={temp} of={planetMix}>
+              <Svg width={size} height={size}>
+                <Defs>
+                  <RadialGradient id={`night${uid}`} cx="28%" cy="24%" rx="95%" ry="95%">
+                    <Stop offset="0.45" stopColor="#000000" stopOpacity={0} />
+                    <Stop offset="0.8" stopColor="#000000" stopOpacity={0.5} />
+                    <Stop offset="1" stopColor="#000000" stopOpacity={0.8} />
+                  </RadialGradient>
+                </Defs>
+                <Rect width={size} height={size} fill={`url(#night${uid})`} />
+              </Svg>
+            </Fade>
           ) : null}
-          <Icon icon={icon} name={name} c={c} size={size} kind={kind} />
-          {kind === 'ringed' ? (
-            <G transform={`translate(${c} ${c}) rotate(-18)`}>
-              <Path
-                d={`M${-r * 1.55} 0A${r * 1.55} ${r * 0.4} 0 0 0 ${r * 1.55} 0`}
-                stroke={`url(#ring${uid})`}
-                strokeWidth={size * 0.055}
-                strokeLinecap="round"
+        </View>
+
+        {/* Rims and the symbol: a warm limb glow on a star, a faint frost rim on a planet. */}
+        {layers.star ? (
+          <Fade temp={temp} of={starOnly}>
+            <Svg width={box} height={box}>
+              <Circle
+                cx={c}
+                cy={c}
+                r={r + size * 0.02}
+                stroke="#FFD27A"
+                strokeOpacity={0.3}
+                strokeWidth={size * 0.05}
                 fill="none"
               />
-            </G>
-          ) : null}
-        </Svg>
-      </View>
+              <Icon icon={icon} name={name} c={c} size={size} ink={STAR_INK} />
+            </Svg>
+          </Fade>
+        ) : null}
+        {layers.planet ? (
+          <Fade temp={temp} of={planetMix}>
+            <Svg width={box} height={box}>
+              <Circle
+                cx={c}
+                cy={c}
+                r={r - size * 0.006}
+                stroke="#D8ECFF"
+                strokeOpacity={0.45}
+                strokeWidth={size * 0.018}
+                fill="none"
+              />
+              <Path
+                d={`M${c - r * 0.92} ${c - r * 0.3}A${r} ${r} 0 0 1 ${c + r * 0.3} ${c - r * 0.95}`}
+                stroke="#F2F8FF"
+                strokeOpacity={0.55}
+                strokeWidth={size * 0.025}
+                strokeLinecap="round"
+                strokeDasharray={`${size * 0.04},${size * 0.025}`}
+                fill="none"
+              />
+              <Icon icon={icon} name={name} c={c} size={size} ink={PLANET_INK} />
+            </Svg>
+          </Fade>
+        ) : null}
+
+        {/* A giant's lens glow: a soft horizontal streak through the core. */}
+        {layers.lens ? (
+          <Fade temp={temp} of={lensOf}>
+            <Svg width={box} height={box}>
+              <Defs>
+                <RadialGradient id={`lens${uid}`} cx="50%" cy="50%" rx="50%" ry="50%">
+                  <Stop offset="0" stopColor="#FFFFFF" stopOpacity={0.85} />
+                  <Stop offset="0.4" stopColor="#FFE0A0" stopOpacity={0.35} />
+                  <Stop offset="1" stopColor="#FFB060" stopOpacity={0} />
+                </RadialGradient>
+              </Defs>
+              <Ellipse cx={c} cy={c} rx={box / 2} ry={size * 0.06} fill={`url(#lens${uid})`} />
+            </Svg>
+          </Fade>
+        ) : null}
+      </Animated.View>
     </View>
   )
 }

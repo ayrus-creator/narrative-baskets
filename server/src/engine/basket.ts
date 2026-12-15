@@ -3,7 +3,8 @@ import type { ChainSource, MarketDataSource, QuoteSource } from "../clients/type
 import { type AuthorityLabel, AuthorityInspector } from "./authority.js";
 import { type ExitTestResult, exitTest } from "./exitTest.js";
 import type { HeatResult } from "./heat.js";
-import { benchmark7dChange, categoryHeat } from "./narratives.js";
+import { benchmarkChanges, categoryHeat } from "./narratives.js";
+import { type StayingPower, stayingPower } from "./stayingPower.js";
 import { type RiskResult, riskometer } from "./riskometer.js";
 import { type CheckResult, type SafetyResult, type TokenMetrics, failureReasons, runSafety } from "./safety.js";
 import { loadCategory, loadExclusionIds } from "./universe.js";
@@ -83,6 +84,8 @@ export interface BasketResult {
   } | null;
   riskometer: RiskResult | null;
   heat: HeatResult;
+  /** How long its runs usually last (a chip; not a promise). */
+  staying: StayingPower;
   thresholds: Pick<typeof config, "universe" | "safety" | "authority" | "exitTest" | "weights" | "heat" | "riskometer">;
   generatedAt: string;
 }
@@ -140,7 +143,7 @@ export async function buildBasket(
   const [universe, exclusionIds, marketChange] = await Promise.all([
     loadCategory(src, categoryId),
     loadExclusionIds(src),
-    benchmark7dChange(src),
+    benchmarkChanges(src),
   ]);
   const heat = await categoryHeat(src, universe, marketChange);
   const base = {
@@ -148,6 +151,12 @@ export async function buildBasket(
     basketUsd,
     solanaTokenCount: universe.solanaTokens.length,
     heat,
+    staying: stayingPower({
+      id: universe.category.id,
+      name: universe.category.name,
+      categoryMarketCapUsd: universe.category.market_cap,
+      volatility30d: heat.volatility30d,
+    }),
     thresholds: {
       universe: config.universe,
       safety: config.safety,
