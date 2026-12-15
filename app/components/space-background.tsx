@@ -1,24 +1,31 @@
 import { LinearGradient } from 'expo-linear-gradient'
-import { memo, useMemo } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { StyleSheet, View, useWindowDimensions } from 'react-native'
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated'
 import Svg, { Circle } from 'react-native-svg'
 import { CoinRing3D } from '@/components/coin-ring'
 import { Glow } from '@/components/ui'
+import { isLowEnd } from '@/lib/device'
 import { useOrbitClock } from '@/lib/orbit'
 
 /** Deep space, top to bottom: near-black into a very dark crimson-navy. */
 export const SPACE_GRADIENT = ['#010001', '#06020A', '#12040F'] as const
 
-/** How many stars, and how they split across the three depth layers (far to near). */
+/** How many stars, and how they split across the three depth layers (far to near). Low-end phones get half. */
 export const STAR_COUNT = 80
+export const STAR_COUNT_LITE = 40
 const LAYERS = [
-  { count: 40, r: [0.5, 0.9], drift: 3 },
-  { count: 26, r: [0.8, 1.3], drift: 7 },
-  { count: 14, r: [1.2, 1.8], drift: 13 },
+  { count: 40, lite: 20, r: [0.5, 0.9], drift: 3 },
+  { count: 26, lite: 13, r: [0.8, 1.3], drift: 7 },
+  { count: 14, lite: 7, r: [1.2, 1.8], drift: 13 },
 ] as const
-/** Twinkle groups per layer: the stars of a group breathe together, out of step with the other groups. */
+/**
+ * Twinkle groups per layer: the stars of a group breathe together, out of step with the other groups. Each group
+ * is one animated view: 12 in all, 6 on low-end phones.
+ */
 const GROUPS = 4
+const GROUPS_LITE = 2
+
 /** Each group's twinkle, in whole cycles per sky turn (whole numbers keep the loop seamless). */
 const TWINKLE = [5, 7, 9, 11]
 /** One sky turn: the slow drift goes around once, the twinkles 5–11 times. */
@@ -46,13 +53,15 @@ function seeded(seed: number) {
   }
 }
 
-/** The sky: for each layer, its twinkle groups of stars (fractions of the screen). */
-export function makeSky(seed = 7): Star[][][] {
+/** The sky: for each layer, its twinkle groups of stars (fractions of the screen). `lite`: half the stars. */
+export function makeSky(seed = 7, lite = false): Star[][][] {
   const rnd = seeded(seed)
+  const g = lite ? GROUPS_LITE : GROUPS
   return LAYERS.map((l) => {
-    const groups: Star[][] = Array.from({ length: GROUPS }, () => [])
-    for (let i = 0; i < l.count; i++) {
-      groups[i % GROUPS]!.push({
+    const groups: Star[][] = Array.from({ length: g }, () => [])
+    const count = lite ? l.lite : l.count
+    for (let i = 0; i < count; i++) {
+      groups[i % g]!.push({
         x: rnd(),
         y: rnd(),
         r: l.r[0] + (l.r[1] - l.r[0]) * rnd(),
@@ -106,10 +115,21 @@ const StarGroup = memo(function StarGroup({
   )
 })
 
-/** ~80 stars in three depth layers on one shared clock: 12 animated views a frame, opacity and translate only. */
-export function Starfield({ width, height }: { width: number; height: number }) {
+/**
+ * ~80 stars (40 when `lite`) in three depth layers on one shared clock: 12 animated views (6 when lite), opacity
+ * and translate only, all on the UI thread. It holds still while a list scrolls.
+ */
+export const Starfield = memo(function Starfield({
+  width,
+  height,
+  lite = false,
+}: {
+  width: number
+  height: number
+  lite?: boolean
+}) {
   const t = useOrbitClock({ turnMs: SKY_TURN_MS, yieldToShows: true })
-  const sky = useMemo(() => makeSky(), [])
+  const sky = useMemo(() => makeSky(7, lite), [lite])
   return (
     <View testID="starfield" pointerEvents="none" style={StyleSheet.absoluteFill}>
       {sky.map((groups, li) =>
@@ -128,16 +148,18 @@ export function Starfield({ width, height }: { width: number; height: number }) 
       )}
     </View>
   )
-}
+})
 
 /**
  * The space behind every screen, mounted once in the root layout so it persists across tabs and pushes: the deep
  * gradient, a faint crimson nebula, the twinkling starfield, and the chrome coin ring turning slowly, dimmed so
- * text stays readable. It all stops while a buy, cash out or celebration holds the rings, in the background, and
- * with reduce motion. No blur.
+ * text stays readable. It all stops while a list scrolls (and 400 ms after), while a buy, cash out or celebration
+ * holds the rings, in the background, and with reduce motion. No blur. Memoized: no screen ever re-renders it.
+ * Low-end Android gets half the stars and 7 ring coins without shine.
  */
-export function SpaceBackground() {
+export const SpaceBackground = memo(function SpaceBackground() {
   const { width, height } = useWindowDimensions()
+  const [lite] = useState(isLowEnd)
   const ringH = Math.min(360, Math.round(height * 0.42))
   return (
     <View
@@ -151,9 +173,10 @@ export function SpaceBackground() {
       {/* Nebula: two faint crimson glows, static. */}
       <Glow color="#8A0A2C" opacity={0.22} style={{ left: '20%', right: '-35%', top: '-8%', bottom: '45%' }} />
       <Glow color="#3A0A3E" opacity={0.2} style={{ left: '-40%', right: '35%', top: '50%', bottom: '-10%' }} />
-      <Starfield width={width} height={height} />
+      <Starfield width={width} height={height} lite={lite} />
       <CoinRing3D
         bare
+        lite={lite}
         height={ringH}
         dim={0.62}
         turnMs={RING_BG_TURN_MS}
@@ -161,4 +184,4 @@ export function SpaceBackground() {
       />
     </View>
   )
-}
+})

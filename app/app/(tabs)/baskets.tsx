@@ -20,12 +20,14 @@ import { api } from '@/lib/api'
 import { plainError } from '@/lib/errors'
 import { amount, solscanAccount, timeAgo, usd } from '@/lib/format'
 import { EARLIER, GuardianWarning, Purchase, untracked, valuePurchase } from '@/lib/purchases'
+import { useScrollPause } from '@/lib/scroll-activity'
 
 const day = (iso: string) =>
   new Date(iso).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' })
 
 /** My baskets (Demo mode): each basket bought, its value now at mainnet prices, profit or loss, warnings. */
 export default function PortfolioScreen() {
+  const scrollPause = useScrollPause()
   const { isDemo } = useMode()
   useSettings() // re-render when the currency or "hide amounts" changes
   const { owner, purchases, portfolio, check, prices, warnings } = useDemoBook()
@@ -45,6 +47,7 @@ export default function PortfolioScreen() {
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
       <ScrollView
+        {...scrollPause}
         contentContainerStyle={[styles.content, { paddingBottom: TAB_CLEARANCE }]}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
       >

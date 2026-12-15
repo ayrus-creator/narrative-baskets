@@ -151,8 +151,19 @@ export interface ChartSource {
 /** Coin search and lookup (GET /search, GET /coin/:id). */
 export interface CoinLookupSource {
   search(query: string): Promise<CgSearch>;
-  /** /coins/markets for these ids (with 24h, 7d and 30d change). */
+  /** /coins/markets for these ids, up to 250 (with 24h, 7d and 30d change). */
   marketsByIds(ids: string[]): Promise<CgMarket[]>;
+}
+
+/** GET /coins/{id}/ohlc: [close time ms, open, high, low, close] rows, oldest first. */
+export type CgOhlc = [number, number, number, number, number][];
+
+/** Price charts of any CoinGecko coin by id (GET /chart/price/:id). */
+export interface PriceChartSource {
+  /** /coins/{id}/ohlc; `interval` "daily" (paid plans) for 30 / 90 days, otherwise CoinGecko's own candle size. */
+  coinOhlc(id: string, days: number, interval: "daily" | undefined, ttlSec: number): Promise<CgOhlc>;
+  /** /coins/{id}/market_chart at CoinGecko's own granularity (5 min for 1 day, hourly to 90 days, then daily). */
+  coinPrices(id: string, days: number, ttlSec: number): Promise<CgMarketChart>;
 }
 
 /** Jupiter GET /swap/v1/quote (priceImpactPct is a fraction: "0.01" = 1%). */

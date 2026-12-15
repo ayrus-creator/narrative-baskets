@@ -660,7 +660,7 @@ describe('Tabs', () => {
     await waitFor(() => expect(s.getByText('Trending planets')).toBeTruthy())
     await waitFor(() => expect(s.getByText('Cat-Themed')).toBeTruthy())
     // WARM (0.45) above COOLING (0.2).
-    const json = JSON.stringify(s.toJSON())
-    expect(json.indexOf('Cat-Themed')).toBeLessThan(json.indexOf('"Meme"'))
+    const order = s.getAllByText(/^(Cat-Themed|Meme)$/).map((n) => n.props.children)
+    expect(order).toEqual(['Cat-Themed', 'Meme'])
   })
 })

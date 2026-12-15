@@ -1,7 +1,7 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { router, Stack, useLocalSearchParams } from 'expo-router'
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
-import { CoinChartCard } from '@/components/charts'
+import { PriceChartCard } from '@/components/charts'
 import { ChromeCoin } from '@/components/chrome-coin'
 import { CountUp, Stagger } from '@/components/motion'
 import { fonts, palette } from '@/components/theme'
@@ -24,17 +24,27 @@ import { api, CoinCheck } from '@/lib/api'
 import { compactMoney, price } from '@/lib/chart-math'
 import { plainError } from '@/lib/errors'
 import { timeAgo, verdictTitle } from '@/lib/format'
+import { useScrollPause } from '@/lib/scroll-activity'
+
+/** Instead of the orbit verdict, for a coin with no Solana mint. */
+export const NOT_ON_SOLANA = 'Not on Solana, so it can’t join an orbit. Price and chart only.'
 
 /**
- * A coin: price and changes, its candlestick chart, and the basket safety verdict (every gate run on this coin,
- * with plain reasons) and the buyable themes that hold it. Opened from search or a basket factsheet.
+ * Any CoinGecko coin, on any chain: price and changes, market value and volume, its price chart, and, for coins
+ * with a Solana mint, the orbit safety verdict (every gate run on this coin, with plain reasons) and the buyable
+ * themes that hold it. Opened from search or a basket factsheet.
  */
 export default function CoinScreen() {
   useSettings() // prices follow the display currency
   const p = useLocalSearchParams<{ id: string; mint?: string; symbol?: string; name?: string }>()
+  const qc = useQueryClient()
+  const scroll = useScrollPause()
   const q = useQuery({ queryKey: ['coin', p.id], queryFn: () => api.coin(p.id) })
-  const mint = q.data?.mint ?? p.mint ?? null
   const symbol = q.data?.symbol ?? p.symbol
+  const refresh = () => {
+    void q.refetch()
+    void qc.invalidateQueries({ queryKey: ['price-chart', p.id] })
+  }
 
   return (
     <>
@@ -42,7 +52,8 @@ export default function CoinScreen() {
       <ScrollView
         style={styles.screen}
         contentContainerStyle={styles.content}
-        refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => void q.refetch()} />}
+        refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={refresh} />}
+        {...scroll}
       >
         {q.data ? (
           <PriceCard c={q.data} />
@@ -54,11 +65,7 @@ export default function CoinScreen() {
           </Card>
         )}
 
-        {mint ? (
-          <CoinChartCard mint={mint} />
-        ) : q.isPending ? null : (
-          <Muted>There’s no Solana price chart for this coin.</Muted>
-        )}
+        <PriceChartCard id={p.id} />
 
         {q.isPending ? (
           <LiveLoading failures={q.failureCount} text="Running the safety checks on this coin…" />
@@ -72,6 +79,8 @@ export default function CoinScreen() {
             <FoundIn c={q.data} />
             <Muted>Checked {timeAgo(q.data.checkedAt)} with live CoinGecko, on-chain and Jupiter data.</Muted>
           </>
+        ) : !q.data.onSolana ? (
+          <Banner kind="info">{NOT_ON_SOLANA}</Banner>
         ) : (
           <Banner kind="info">{q.data.message ?? 'This coin can’t be checked.'}</Banner>
         )}

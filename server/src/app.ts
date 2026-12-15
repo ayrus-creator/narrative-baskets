@@ -5,7 +5,8 @@ import { config } from "./config.js";
 import type { Deps } from "./context.js";
 import { buildBasket } from "./engine/basket.js";
 import { isBasketTf, isCoinTf } from "./engine/charts.js";
-import { CoinNotFoundError } from "./engine/coinCheck.js";
+import { CoinNotFoundError, SearchBusyError } from "./engine/coinCheck.js";
+import { PRICE_RANGES, isPriceKind, isPriceRange } from "./engine/priceChart.js";
 import { UnknownCategoryError } from "./engine/universe.js";
 import { HttpError } from "./lib/http.js";
 import { type CoinInfo, DemoError } from "./demo/devnet.js";
@@ -237,6 +238,7 @@ export function createApp(deps: Deps, snapshots: SnapshotService, opts: AppOptio
     return wait ? ({ error: `too many requests; try again in ${wait}s` } as const) : null;
   };
   const MINT = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+  const COIN_ID = /^[a-z0-9][a-z0-9._-]{0,99}$/i;
 
   /** OHLCV candles of the coin's most liquid Solana pool. ?tf=1d|7d|30d (default 1d). */
   app.get("/chart/coin/:mint", async (c) => {
@@ -266,21 +268,49 @@ export function createApp(deps: Deps, snapshots: SnapshotService, opts: AppOptio
     return c.json(await deps.charts.basket(id, basket.category.name, coins, tf), 200, { "cache-control": "public, max-age=3600" });
   });
 
-  /** CoinGecko search: coins with a Solana address have `mint`; the others are "not on Solana". ?q= (2-50 chars). */
+  /**
+   * Every CoinGecko coin matching ?q= (2-50 chars), on any chain, by market cap rank, 25 a page (?page=, from 1).
+   * Coins with a Solana address have `mint`; the others are price and chart only.
+   */
   app.get("/search", async (c) => {
     if (!deps.coins) return c.json({ error: "search is off on this server" }, 501);
     const q = (c.req.query("q") ?? "").trim();
     if (q.length < 2 || q.length > 50) return c.json({ error: "q must be 2-50 characters" }, 400);
+    const page = Number(c.req.query("page") ?? "1");
+    if (!Number.isInteger(page) || page < 1 || page > 20) return c.json({ error: "page must be 1-20" }, 400);
     const busy = limited(searchLimit, (n) => c.req.header(n));
     if (busy) return c.json(busy, 429);
-    return c.json({ query: q, results: await deps.coins.search(q) }, 200, { "cache-control": "public, max-age=600" });
+    try {
+      const r = await deps.coins.search(q, page);
+      return c.json(r, 200, { "cache-control": `public, max-age=${r.stale ? 30 : 600}` });
+    } catch (e) {
+      if (e instanceof SearchBusyError) return c.json({ error: e.message, code: "search_busy" }, 503, { "Retry-After": "10" });
+      throw e;
+    }
+  });
+
+  /** Price chart of any CoinGecko coin: ?range=1d|7d|1m|3m|1y (default 1d), ?kind=line|candles (default line). */
+  app.get("/chart/price/:id", async (c) => {
+    if (!deps.prices) return c.json({ error: "charts are off on this server" }, 501);
+    const id = c.req.param("id");
+    const range = c.req.query("range") ?? "1d";
+    const kind = c.req.query("kind") ?? "line";
+    if (!COIN_ID.test(id)) return c.json({ error: "not a CoinGecko coin id" }, 400);
+    if (!isPriceRange(range)) return c.json({ error: "range must be 1d, 7d, 1m, 3m or 1y" }, 400);
+    if (!isPriceKind(kind)) return c.json({ error: "kind must be line or candles" }, 400);
+    const busy = limited(chartLimit, (n) => c.req.header(n));
+    if (busy) return c.json(busy, 429);
+    const r = await deps.prices.chart(id, range, kind);
+    // A failed load ("busy") is not cached by phones either.
+    const maxAge = r.stats ? PRICE_RANGES[range].ttlSec : 0;
+    return c.json(r, 200, { "cache-control": maxAge ? `public, max-age=${maxAge}` : "no-store" });
   });
 
   /** One coin: price, changes, market value, volume, and the basket safety gates run on it. */
   app.get("/coin/:id", async (c) => {
     if (!deps.coins) return c.json({ error: "coin checks are off on this server" }, 501);
     const id = c.req.param("id");
-    if (!/^[a-z0-9][a-z0-9._-]{0,99}$/i.test(id)) return c.json({ error: "not a CoinGecko coin id" }, 400);
+    if (!COIN_ID.test(id)) return c.json({ error: "not a CoinGecko coin id" }, 400);
     const busy = limited(coinLimit, (n) => c.req.header(n));
     if (busy) return c.json(busy, 429);
     try {

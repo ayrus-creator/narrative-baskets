@@ -19,6 +19,7 @@ import { fonts } from '@/components/theme'
 import { WalletTimeoutError } from '@/lib/mwa'
 import { EARLIER, untracked, updatePurchases } from '@/lib/purchases'
 import { useHoldRings } from '@/lib/ring-pause'
+import { useScrollPause } from '@/lib/scroll-activity'
 
 const POLL_MS = 2_000
 const POLL_FOR_MS = 90_000
@@ -35,6 +36,7 @@ type Phase =
  * Jupiter mainnet prices. The wallet gives up the coins, the demo treasury pays the USDC and every fee.
  */
 export default function CashOutScreen() {
+  const scrollPause = useScrollPause()
   // The space background holds still for the whole buy / confirm / success (or cash-out) flow.
   useHoldRings()
   const { id } = useLocalSearchParams<{ id: string }>()
@@ -142,7 +144,7 @@ export default function CashOutScreen() {
   return (
     <>
       <Stack.Screen options={{ title: `Leave orbit: ${title}` }} />
-      <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+      <ScrollView {...scrollPause} style={styles.screen} contentContainerStyle={styles.content}>
         <DemoBanner />
         {!owner ? (
           <Card>

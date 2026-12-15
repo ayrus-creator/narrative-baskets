@@ -1,20 +1,37 @@
-import { useQuery } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
-import { GestureResponderEvent, LayoutChangeEvent, Text, View } from 'react-native'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import * as Haptics from 'expo-haptics'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { ActivityIndicator, GestureResponderEvent, LayoutChangeEvent, StyleSheet, Text, View } from 'react-native'
 import Animated, { useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated'
-import Svg, { Defs, G, Line, LinearGradient as SvgGradient, Path, Rect, Stop } from 'react-native-svg'
+import Svg, { Defs, G, Line, LinearGradient as SvgGradient, Path, Rect, Stop, Text as SvgText } from 'react-native-svg'
 import { DrawIn } from '@/components/motion'
 import { useSettings } from '@/components/settings-provider'
 import { palette } from '@/components/theme'
 import { Card, Glow, Muted, PnL, Segmented, colors, styles } from '@/components/ui'
-import { api, BasketTf, CoinTf } from '@/lib/api'
-import { Candle, candleLayout, candleTime, extent, indexAt, linePath, price } from '@/lib/chart-math'
+import { api, BasketTf, PriceChart, PriceKind, PriceRange } from '@/lib/api'
+import {
+  CandleBar,
+  Domain,
+  candleBars,
+  chartTime,
+  compactMoney,
+  extent,
+  fitDomain,
+  gridTicks,
+  indexAt,
+  lineX,
+  linePath,
+  lowHigh,
+  pointIndexAt,
+  price,
+  priceLine,
+  yOf,
+} from '@/lib/chart-math'
 import { signedPct } from '@/lib/format'
+import { getDisplay } from '@/lib/money'
 
-/** Price charts from CoinGecko onchain OHLCV (server GET /chart/*). Neutral styling until the design pass. */
+/** Price charts: any coin from CoinGecko (GET /chart/price/:id); baskets from onchain OHLCV (GET /chart/basket). */
 
-const PRICE_H = 180
-const VOL_H = 44
 const LINE_H = 150
 
 /** Width of the view, from its layout (0 until it is laid out). */
@@ -77,179 +94,349 @@ export function Tabs<T extends string>({
   )
 }
 
-/**
- * Press and hold for a crosshair; drag to move it. Before the hold time a drag scrolls the page instead
- * (the ScrollView may take the touch back until the crosshair shows).
- */
-function useCrosshair(width: number, count: number, holdMs: number) {
-  const [active, setActive] = useState<number | null>(null)
-  const holding = useRef(false)
-  const x = useRef(0)
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const end = () => {
-    if (timer.current) clearTimeout(timer.current)
-    timer.current = null
-    holding.current = false
-    setActive(null)
-  }
-  useEffect(() => () => (timer.current ? clearTimeout(timer.current) : undefined), [])
-  const handlers = {
-    onStartShouldSetResponder: () => count > 0,
-    onResponderGrant: (e: GestureResponderEvent) => {
-      x.current = e.nativeEvent.locationX
-      timer.current = setTimeout(() => {
-        holding.current = true
-        setActive(indexAt(x.current, width, count))
-      }, holdMs)
-    },
-    onResponderMove: (e: GestureResponderEvent) => {
-      x.current = e.nativeEvent.locationX
-      if (holding.current) setActive(indexAt(x.current, width, count))
-    },
-    onResponderTerminationRequest: () => !holding.current,
-    onResponderRelease: end,
-    onResponderTerminate: end,
-  }
-  return { active, handlers }
+/** A price chart's plot: Line or Candles over five ranges, on a plain dark card (server GET /chart/price/:id). */
+
+const PLOT_H = 200
+/** Room on the right for the price labels of the grid lines. */
+const AXIS_W = 56
+/** Hold this long (or drag sideways) before the trace starts, so a vertical swipe still scrolls the page. */
+const TRACE_HOLD_MS = 120
+const TRACE_SLOP = 6
+
+export const PRICE_RANGES: readonly { value: PriceRange; label: string }[] = [
+  { value: '1d', label: '1D' },
+  { value: '7d', label: '7D' },
+  { value: '1m', label: '1M' },
+  { value: '3m', label: '3M' },
+  { value: '1y', label: '1Y' },
+]
+const KINDS: readonly { value: PriceKind; label: string }[] = [
+  { value: 'line', label: 'Line' },
+  { value: 'candles', label: 'Candles' },
+]
+
+/** Plain dark card behind the chart: no space, stars, ring or gradient. */
+const CHART_CARD = '#0B0405'
+const GRID = 'rgba(255,255,255,0.06)'
+
+/** Price labels for the grid: in the display currency, compact past 100k so they fit the axis. */
+function axisLabel(usd: number): string {
+  const d = getDisplay()
+  return Math.abs(usd * d.rate) >= 100_000 ? compactMoney(usd) : price(usd)
 }
 
-/** Candles with volume bars below; press and hold for O/H/L/C and time. */
-export function CandleChart({
-  candles,
-  hourly,
-  holdMs = 220,
-  initialWidth = 0,
-}: {
-  candles: Candle[]
-  hourly: boolean
-  holdMs?: number
-  initialWidth?: number
-}) {
-  const [width, onLayout] = useWidth(initialWidth)
-  const { slot, bodyW, items } = candleLayout(candles, width, PRICE_H, VOL_H)
-  const { active, handlers } = useCrosshair(width, candles.length, holdMs)
-  const sel = active != null ? candles[active] : undefined
-  const g = active != null ? items[active] : undefined
-  const last = candles.at(-1)!
+interface Geometry {
+  kind: PriceKind
+  n: number
+  plotW: number
+  domain: Domain
+  ticks: number[]
+  /** x and y of each candle close or line point, for the crosshair. */
+  xs: number[]
+  ys: number[]
+  bars: CandleBar[]
+  bodyW: number
+  line: string
+}
 
+/** Everything the plot and the crosshair draw, from the data and the width (pure; memoized by the card). */
+export function chartGeometry(data: PriceChart, width: number, height = PLOT_H): Geometry | null {
+  const plotW = Math.max(0, width - AXIS_W)
+  const n = data.kind === 'candles' ? data.candles.length : data.points.length
+  if (plotW <= 0 || n === 0 || (data.kind === 'line' && n < 2)) return null
+  const [lo, hi] = data.kind === 'candles' ? lowHigh(data.candles, []) : lowHigh([], data.points)
+  const domain = fitDomain(lo, hi)
+  const ticks = gridTicks(domain, 4)
+  if (data.kind === 'candles') {
+    const { bars, bodyW } = candleBars(data.candles, plotW, height, domain)
+    return {
+      kind: 'candles',
+      n,
+      plotW,
+      domain,
+      ticks,
+      bars,
+      bodyW,
+      line: '',
+      xs: bars.map((b) => b.x),
+      ys: data.candles.map((c) => yOf(c.c, domain, height)),
+    }
+  }
+  const prices = data.points.map((x) => x.p)
+  return {
+    kind: 'line',
+    n,
+    plotW,
+    domain,
+    ticks,
+    bars: [],
+    bodyW: 0,
+    line: priceLine(prices, plotW, height, domain).line,
+    xs: prices.map((_, i) => lineX(i, n, plotW)),
+    ys: prices.map((p) => yOf(p, domain, height)),
+  }
+}
+
+/** The static drawing (grid, labels, candles or line). Memoized: tracing never re-renders it. */
+const Plot = memo(function Plot({ g, width, up }: { g: Geometry; width: number; up: boolean }) {
   return (
-    <View style={{ gap: 6 }}>
-      <View style={{ minHeight: 36 }} testID="chart-readout">
-        {sel ? (
-          <>
-            <Text style={styles.muted}>{candleTime(sel.t, hourly)}</Text>
-            <Text style={[styles.body, { fontVariant: ['tabular-nums'] }]}>
-              O {price(sel.o)} H {price(sel.h)} L {price(sel.l)} C {price(sel.c)}
-            </Text>
-          </>
-        ) : (
-          <>
-            <Text style={styles.muted}>Press and hold the chart for details</Text>
-            <Text style={styles.body}>
-              Last {price(last.c)} · {candleTime(last.t, hourly)}
-            </Text>
-          </>
-        )}
-      </View>
+    <Svg width={width} height={PLOT_H}>
+      {g.ticks.map((v) => {
+        const y = yOf(v, g.domain, PLOT_H)
+        return (
+          <G key={v}>
+            <Line x1={0} x2={g.plotW} y1={y} y2={y} stroke={GRID} strokeWidth={1} />
+            <SvgText x={width - 2} y={y + 3.5} fontSize={10} fill={palette.text2} textAnchor="end">
+              {axisLabel(v)}
+            </SvgText>
+          </G>
+        )
+      })}
+      {g.kind === 'candles' ? (
+        g.bars.map((b, i) => {
+          const color = b.up ? colors.gain : colors.loss
+          return (
+            <G key={i}>
+              <Line x1={b.x} x2={b.x} y1={b.wickTop} y2={b.wickBottom} stroke={color} strokeWidth={1} />
+              <Rect x={b.left} y={b.bodyY} width={g.bodyW} height={b.bodyH} fill={color} />
+            </G>
+          )
+        })
+      ) : (
+        <Path
+          d={g.line}
+          stroke={up ? colors.gain : colors.loss}
+          strokeWidth={2}
+          strokeLinejoin="round"
+          strokeLinecap="round"
+          fill="none"
+        />
+      )}
+    </Svg>
+  )
+})
+
+/** The crosshair at point `i`: a vertical and a horizontal hairline and a dot on the price. */
+function Crosshair({ g, i }: { g: Geometry; i: number }) {
+  const x = g.xs[i]!
+  const y = g.ys[i]!
+  return (
+    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
       <View
-        onLayout={onLayout}
-        style={{ height: PRICE_H + VOL_H }}
-        accessibilityLabel={`Price chart, ${candles.length} candles, last price ${price(last.c)}`}
-        {...handlers}
-      >
-        <Glow opacity={0.3} />
-        {width > 0 ? (
-          <DrawIn width={width} height={PRICE_H + VOL_H} revealKey={`${candles.length}:${candles[0]!.t}`}>
-            <Svg width={width} height={PRICE_H + VOL_H}>
-              <Line x1={0} x2={width} y1={PRICE_H} y2={PRICE_H} stroke={colors.border} strokeWidth={1} />
-              {items.map((c, i) => {
-                const color = c.up ? colors.gain : colors.loss
-                return (
-                  <G key={i}>
-                    <Line x1={c.x} x2={c.x} y1={c.wickTop} y2={c.wickBottom} stroke={color} strokeWidth={1} />
-                    <Rect x={c.x - bodyW / 2} y={c.bodyY} width={bodyW} height={c.bodyH} fill={color} />
-                    <Rect
-                      x={c.x - bodyW / 2}
-                      y={c.volY}
-                      width={bodyW}
-                      height={c.volH}
-                      fill={color}
-                      opacity={active == null || active === i ? 0.35 : 0.15}
-                    />
-                  </G>
-                )
-              })}
-              {g ? (
-                <>
-                  <Line
-                    x1={g.x}
-                    x2={g.x}
-                    y1={0}
-                    y2={PRICE_H + VOL_H}
-                    stroke={colors.text}
-                    strokeWidth={1}
-                    strokeDasharray="3,3"
-                  />
-                  <Line
-                    x1={0}
-                    x2={width}
-                    y1={g.up ? g.bodyY : g.bodyY + g.bodyH}
-                    y2={g.up ? g.bodyY : g.bodyY + g.bodyH}
-                    stroke={colors.text}
-                    strokeWidth={1}
-                    strokeDasharray="3,3"
-                  />
-                  <Rect
-                    x={g.x - slot / 2}
-                    y={0}
-                    width={slot}
-                    height={PRICE_H + VOL_H}
-                    fill={colors.text}
-                    opacity={0.06}
-                  />
-                </>
-              ) : null}
-            </Svg>
-          </DrawIn>
-        ) : null}
-      </View>
-      <View style={styles.between}>
-        <Muted>{candleTime(candles[0]!.t, hourly)}</Muted>
-        <Muted>Volume</Muted>
-        <Muted>{candleTime(last.t, hourly)}</Muted>
-      </View>
+        style={{
+          position: 'absolute',
+          left: x - 0.5,
+          top: 0,
+          bottom: 0,
+          width: 1,
+          backgroundColor: 'rgba(255,255,255,0.5)',
+        }}
+      />
+      <View
+        style={{
+          position: 'absolute',
+          top: y - 0.5,
+          left: 0,
+          width: g.plotW,
+          height: 1,
+          backgroundColor: 'rgba(255,255,255,0.28)',
+        }}
+      />
+      <View
+        style={{
+          position: 'absolute',
+          left: x - 5,
+          top: y - 5,
+          width: 10,
+          height: 10,
+          borderRadius: 5,
+          backgroundColor: palette.text,
+          borderWidth: 2,
+          borderColor: CHART_CARD,
+        }}
+      />
     </View>
   )
 }
 
-const COIN_TFS = ['1d', '7d', '30d'] as const
+/**
+ * Press and drag to trace: after a short hold, or at once when the finger moves sideways, a crosshair follows the
+ * finger with a light haptic tick per point. A vertical swipe before that scrolls the page instead. Release ends
+ * it. `onIndex` gets the point index, or null when the trace ends.
+ */
+export function useTrace(g: Geometry | null, onIndex: (i: number | null) => void, holdMs = TRACE_HOLD_MS) {
+  const on = useRef(false)
+  const start = useRef({ x: 0, y: 0 })
+  const x = useRef(0)
+  const last = useRef<number | null>(null)
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const geo = useRef(g)
+  const cb = useRef(onIndex)
+  useEffect(() => {
+    geo.current = g
+    cb.current = onIndex
+  }, [g, onIndex])
 
-/** The coin's candlestick chart with 1D / 7D / 30D tabs. */
-export function CoinChartCard({ mint, initialWidth }: { mint: string; initialWidth?: number }) {
+  return useMemo(() => {
+    const at = (px: number) => {
+      const gg = geo.current
+      if (!gg) return
+      const i = gg.kind === 'candles' ? indexAt(px, gg.plotW, gg.n) : pointIndexAt(px, gg.plotW, gg.n)
+      if (i === last.current || i < 0) return
+      last.current = i
+      void Haptics.selectionAsync().catch(() => undefined)
+      cb.current(i)
+    }
+    const activate = () => {
+      if (timer.current) clearTimeout(timer.current)
+      timer.current = null
+      on.current = true
+      at(x.current)
+    }
+    const end = () => {
+      if (timer.current) clearTimeout(timer.current)
+      timer.current = null
+      const was = on.current
+      on.current = false
+      last.current = null
+      if (was) cb.current(null)
+    }
+    return {
+      onStartShouldSetResponder: () => geo.current != null,
+      onResponderGrant: (e: GestureResponderEvent) => {
+        const { locationX, locationY } = e.nativeEvent
+        start.current = { x: locationX, y: locationY }
+        x.current = locationX
+        timer.current = setTimeout(activate, holdMs)
+      },
+      onResponderMove: (e: GestureResponderEvent) => {
+        const { locationX, locationY } = e.nativeEvent
+        x.current = locationX
+        if (on.current) return at(locationX)
+        const dx = Math.abs(locationX - start.current.x)
+        const dy = Math.abs(locationY - start.current.y)
+        if (dx > TRACE_SLOP && dx > dy) activate()
+      },
+      // Once tracing, keep the touch; before that, let the page scroll.
+      onResponderTerminationRequest: () => !on.current,
+      onResponderRelease: end,
+      onResponderTerminate: end,
+    }
+  }, [holdMs])
+}
+
+/**
+ * The coin's price chart, for any CoinGecko coin: Line (default) or Candles, 1D / 7D / 1M / 3M / 1Y. Above it,
+ * the price and the range's % change, and its high and low; press and drag to trace a price and its time (in the
+ * display currency); release goes back to the latest. Switching range keeps the old chart, dimmed, until the new
+ * one arrives, then fades it in, so nothing jumps.
+ */
+export function PriceChartCard({
+  id,
+  initialWidth = 0,
+  holdMs,
+}: {
+  id: string
+  initialWidth?: number
+  holdMs?: number
+}) {
   useSettings() // prices follow the display currency
-  const [tf, setTf] = useState<CoinTf>('1d')
-  const q = useQuery({ queryKey: ['chart', 'coin', mint, tf], queryFn: () => api.coinChart(mint, tf) })
+  const [range, setRange] = useState<PriceRange>('1d')
+  const [kind, setKind] = useState<PriceKind>('line')
+  const [width, onLayout] = useWidth(initialWidth)
+  const [active, setActive] = useState<number | null>(null)
+  const q = useQuery({
+    queryKey: ['price-chart', id, range, kind],
+    queryFn: () => api.priceChart(id, range, kind),
+    placeholderData: keepPreviousData,
+  })
+  const data = q.data
+  const g = useMemo(() => (data ? chartGeometry(data, width) : null), [data, width])
+  const trace = useTrace(g, setActive, holdMs)
+  const switching = q.isPlaceholderData
+
+  // Dim while the next range loads; fade back in when it lands.
+  const fade = useSharedValue(1)
+  useEffect(() => {
+    fade.set(withTiming(switching ? 0.4 : 1, { duration: switching ? 120 : 220 }))
+  }, [fade, switching, data])
+  const fadeStyle = useAnimatedStyle(() => ({ opacity: fade.value }))
+
+  const stats = data?.stats ?? null
+  const at = active != null && data && g ? pointAt(data, active) : null
+  const shown = at?.p ?? stats?.last ?? null
+  const change = at && stats ? at.p / stats.first - 1 : (stats?.change ?? null)
+  const rangeLabel = PRICE_RANGES.find((r) => r.value === (data?.range ?? range))!.label
+
   return (
-    <Card>
-      <View style={styles.between}>
-        <Text style={styles.h2}>Price</Text>
-        {q.data?.change != null ? <PnL pct={q.data.change} /> : null}
+    <View style={chartStyles.card}>
+      <View style={{ minHeight: 70, gap: 2 }} testID="chart-readout">
+        <Text style={[styles.bigNumber, { fontSize: 28 }]} accessibilityLiveRegion="polite" testID="chart-price">
+          {price(shown)}
+        </Text>
+        <View style={[styles.row, { gap: 6 }]}>
+          {change != null ? <PnL pct={change} /> : null}
+          <Muted>{at ? chartTime(at.t, data!.range) : stats ? rangeLabel : ''}</Muted>
+        </View>
+        <Muted>{stats ? `High ${price(stats.high)} · Low ${price(stats.low)}` : ' '}</Muted>
       </View>
-      <Tabs options={COIN_TFS} value={tf} onChange={setTf} />
-      {q.isPending ? (
-        <ChartSkeleton height={PRICE_H + VOL_H + 60} />
-      ) : q.isError || !q.data.candles.length ? (
-        <ChartEmpty
-          height={PRICE_H}
-          text={q.data?.message ?? "We couldn't load the price chart right now. Pull down to try again."}
-        />
-      ) : (
-        <CandleChart candles={q.data.candles} hourly={tf !== '30d'} initialWidth={initialWidth} />
-      )}
-      <Muted>Prices from the coin’s biggest trading pool (CoinGecko on-chain data).</Muted>
-    </Card>
+
+      <View
+        onLayout={onLayout}
+        style={{ height: PLOT_H }}
+        accessibilityLabel={
+          stats ? `${rangeLabel} price chart: now ${price(stats.last)}, ${signedPct(stats.change)}` : 'Price chart'
+        }
+        {...trace}
+      >
+        {q.isPending ? (
+          <ChartSkeleton height={PLOT_H} />
+        ) : !g ? (
+          <ChartEmpty
+            height={PLOT_H}
+            text={data?.message ?? "We couldn't load the price chart right now. Pull down to try again."}
+          />
+        ) : (
+          <Animated.View style={[StyleSheet.absoluteFill, fadeStyle]}>
+            <Plot g={g} width={width} up={(stats?.change ?? 0) >= 0} />
+            {active != null && active < g.n ? <Crosshair g={g} i={active} /> : null}
+          </Animated.View>
+        )}
+        {switching ? (
+          <ActivityIndicator
+            color={palette.text2}
+            style={{ position: 'absolute', alignSelf: 'center', top: PLOT_H / 2 - 10 }}
+          />
+        ) : null}
+      </View>
+
+      <Segmented role="tab" options={PRICE_RANGES} value={range} onChange={setRange} />
+      <Segmented options={KINDS} value={kind} onChange={setKind} />
+      <Muted>Prices from CoinGecko. Press and drag the chart to see a price.</Muted>
+    </View>
   )
 }
+
+/** The candle close or line price at index `i`, with its time. */
+function pointAt(d: PriceChart, i: number): { t: number; p: number } | null {
+  if (d.kind === 'candles') {
+    const c = d.candles[i]
+    return c ? { t: c.t, p: c.c } : null
+  }
+  return d.points[i] ?? null
+}
+
+const chartStyles = StyleSheet.create({
+  card: {
+    backgroundColor: CHART_CARD,
+    borderColor: palette.border,
+    borderWidth: 1,
+    borderRadius: 20,
+    padding: 16,
+    gap: 12,
+    overflow: 'hidden',
+  },
+})
 
 const BASKET_TFS = ['7d', '30d'] as const
 

@@ -8,11 +8,13 @@ import { Banner, Bullets, Card, LiveLoading, Muted, SectionTitle, Trend, colors,
 import { api, HeatLabel, WatchCoin } from '@/lib/api'
 import { plainError } from '@/lib/errors'
 import { timeAgo } from '@/lib/format'
+import { useScrollPause } from '@/lib/scroll-activity'
 
 const LABEL: Record<string, HeatLabel> = { Rising: 'HOT', Steady: 'WARM', Fading: 'COOLING' }
 
 /** A watchlist theme: every coin, the ones that pass with their checks, the rest grouped by why they fail. */
 export default function WatchlistScreen() {
+  const scrollPause = useScrollPause()
   const { id, name } = useLocalSearchParams<{ id: string; name?: string }>()
   const q = useQuery({ queryKey: ['watchlist', id], queryFn: () => api.watchlist(id) })
 
@@ -20,6 +22,7 @@ export default function WatchlistScreen() {
     <>
       <Stack.Screen options={{ title: q.data?.name ?? name ?? 'Watchlist planet' }} />
       <ScrollView
+        {...scrollPause}
         style={styles.screen}
         contentContainerStyle={styles.content}
         refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => void q.refetch()} />}

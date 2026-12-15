@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import type { CgMarket, CoinLookupSource, QuoteSource } from "../src/clients/types.js";
 import { config } from "../src/config.js";
-import { CoinNotFoundError, CoinService, themesHolding } from "../src/engine/coinCheck.js";
+import { CoinNotFoundError, CoinService, NOT_ON_SOLANA, SEARCH_PAGE, SearchBusyError, matchScore, themesHolding } from "../src/engine/coinCheck.js";
+import { HttpError } from "../src/lib/http.js";
 import type { Snapshot, SnapshotService } from "../src/snapshot.js";
 import { fixtureDeps } from "./fixtureSource.js";
 import { market } from "./helpers.js";
@@ -47,19 +48,73 @@ const snapshot = {
 } as unknown as Snapshot;
 
 describe("CoinService", () => {
-  it("search marks coins without a Solana address and adds prices; cached", async () => {
+  it("search finds coins on every chain, ordered by market cap rank, with logos and prices; cached", async () => {
     const l = lookup();
     const s = new CoinService(l.src, d.src, jup("0.001"), d.rpc, () => now);
-    const hits = await s.search(" WIF ");
-    expect(hits.map((h) => [h.symbol, h.onSolana])).toEqual([
-      ["WIF", true],
-      ["BTC", false],
+    const page = await s.search(" WIF ");
+    const hits = page.results;
+    // Bitcoin (rank 1) before dogwifhat (rank 90), then the /coins/list matches CoinGecko's top 25 left out.
+    expect(hits.slice(0, 2).map((h) => [h.symbol, h.onSolana, h.marketCapRank])).toEqual([
+      ["BTC", false, 1],
+      ["WIF", true, 90],
     ]);
-    expect(hits[0]).toMatchObject({ mint: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm", thumb: "https://img/wif.png" });
-    expect(hits[0]!.priceUsd).toBeGreaterThan(0);
-    expect(hits[1]!.priceUsd).toBe(90_000);
+    expect(hits.map((h) => h.id)).toEqual(expect.arrayContaining(["catwifhat-2", "dogwifjob", "milady-wif-hat"]));
+    expect(new Set(hits.map((h) => h.id)).size).toBe(hits.length);
+    expect(page).toMatchObject({ query: "wif", page: 1, perPage: SEARCH_PAGE, total: hits.length, hasMore: false });
+    expect(hits[1]).toMatchObject({ mint: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm", thumb: "https://img/wif.png" });
+    expect(hits[1]!.priceUsd).toBeGreaterThan(0);
+    expect(hits[0]!.priceUsd).toBe(90_000);
+    // Ranked coins come before unranked ones.
+    const ranks = hits.map((h) => h.marketCapRank ?? Infinity);
+    expect([...ranks].sort((a, b) => a - b)).toEqual(ranks);
+    // One /coins/markets call prices every match; a second search is served from the cache.
+    expect(l.calls.filter((c) => c.startsWith("markets"))).toHaveLength(1);
     await s.search("wif");
     expect(l.calls.filter((c) => c.startsWith("search"))).toEqual(["search:wif"]);
+  });
+
+  it("search pages through many matches, 25 at a time", async () => {
+    const coins = Array.from({ length: 30 }, (_, i) => ({ id: `zzq-${i}`, name: `Zzq ${i}`, symbol: `zq${i}`, market_cap_rank: 30 - i, thumb: null, large: null }));
+    const src: CoinLookupSource = { search: async () => ({ coins }), marketsByIds: async () => [] };
+    const s = new CoinService(src, d.src, jup("0.001"), d.rpc, () => now);
+    const p1 = await s.search("zzq", 1);
+    expect(p1.results).toHaveLength(SEARCH_PAGE);
+    expect(p1).toMatchObject({ total: 30, hasMore: true });
+    expect(p1.results[0]!.marketCapRank).toBe(1);
+    const p2 = await s.search("zzq", 2);
+    expect(p2.results.map((h) => h.marketCapRank)).toEqual([26, 27, 28, 29, 30]);
+    expect(p2.hasMore).toBe(false);
+  });
+
+  it("search serves the last good results while CoinGecko rate-limits, and says busy when it has none", async () => {
+    let fail = false;
+    let t = now;
+    const base = lookup().src;
+    const src: CoinLookupSource = {
+      search: async (q) => {
+        if (fail) throw new HttpError(429, "https://cg/search", "rate limited");
+        return base.search(q);
+      },
+      marketsByIds: base.marketsByIds,
+    };
+    const s = new CoinService(src, d.src, jup("0.001"), d.rpc, () => t);
+    const fresh = await s.search("wif");
+    fail = true;
+    t += (config.cacheTtlSec.search + 1) * 1000; // the 10-minute cache has expired
+    const stale = await s.search("wif");
+    expect(stale.stale).toBe(true);
+    expect(stale.results).toEqual(fresh.results);
+    await expect(s.search("bonk")).rejects.toBeInstanceOf(SearchBusyError);
+  });
+
+  it("matches coin list entries by symbol, name start, name word and contains", () => {
+    const c = (symbol: string, name: string, id = name.toLowerCase()) => ({ id, symbol, name });
+    expect(matchScore(c("wif", "dogwifhat"), "wif")).toBe(0);
+    expect(matchScore(c("wifout", "X"), "wif")).toBe(1);
+    expect(matchScore(c("x", "Wifey Coin"), "wif")).toBe(2);
+    expect(matchScore(c("x", "Cat Wif Sword"), "wif")).toBe(3);
+    expect(matchScore(c("x", "catwifhat"), "wif")).toBe(4);
+    expect(matchScore(c("x", "Bonk"), "wif")).toBeNull();
   });
 
   it("runs every gate and the $100 exit quote on a basket coin: Basket-safe, found in its theme", async () => {
@@ -90,7 +145,9 @@ describe("CoinService", () => {
   it("doesn't check coins that aren't on Solana, and reports unknown coins", async () => {
     const s = new CoinService(lookup().src, d.src, jup("0.001"), d.rpc, () => now);
     const btc = await s.check("bitcoin", null);
-    expect(btc).toMatchObject({ onSolana: false, verdict: null, message: "This coin isn't on Solana, so it can't be a moon in an orbit." });
+    // Any CoinGecko coin opens: price data only, with a calm note instead of the orbit verdict.
+    expect(btc).toMatchObject({ onSolana: false, verdict: null, priceUsd: 90_000, message: NOT_ON_SOLANA });
+    expect(NOT_ON_SOLANA).toBe("Not on Solana, so it can't join an orbit. Price and chart only.");
     await expect(s.check("no-such-coin", null)).rejects.toBeInstanceOf(CoinNotFoundError);
   });
 
@@ -107,7 +164,27 @@ describe("GET /search and /coin/:id", () => {
     const r = await app.request("/search?q=wif");
     expect(r.status).toBe(200);
     expect(r.headers.get("cache-control")).toBe("public, max-age=600");
-    expect(((await r.json()) as { results: unknown[] }).results).toHaveLength(2);
+    const body = (await r.json()) as { results: { symbol: string }[]; page: number; hasMore: boolean };
+    expect(body.results[0]!.symbol).toBe("BTC");
+    expect(body.results.length).toBeGreaterThan(2);
+    expect(body).toMatchObject({ page: 1, hasMore: false });
+    expect((await app.request("/search?q=wif&page=2")).status).toBe(200);
+    expect((await app.request("/search?q=wif&page=0")).status).toBe(400);
+    expect((await app.request("/search?q=wif&page=x")).status).toBe(400);
+  });
+
+  it("answers 503 with Retry-After when CoinGecko is busy and nothing is cached", async () => {
+    const busy: CoinLookupSource = {
+      search: async () => {
+        throw new HttpError(429, "https://cg/search", "rate limited");
+      },
+      marketsByIds: async () => [],
+    };
+    const a = createApp({ ...d, coins: new CoinService(busy, d.src, jup("0.001"), d.rpc, () => now) }, { current: snapshot } as SnapshotService);
+    const r = await a.request("/search?q=wif");
+    expect(r.status).toBe(503);
+    expect(r.headers.get("retry-after")).toBe("10");
+    expect(await r.json()).toMatchObject({ code: "search_busy", error: expect.stringMatching(/busy/) });
   });
 
   it("returns a verdict, 404 for unknown coins and 400 for bad ids", async () => {

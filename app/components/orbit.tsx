@@ -41,6 +41,7 @@ export function OrbitMoon({
   t,
   frame,
   shine = true,
+  depthSort = true,
   label,
 }: {
   coin: MoonCoin
@@ -48,6 +49,8 @@ export function OrbitMoon({
   t: SharedValue<number>
   frame: OrbitFrame
   shine?: boolean
+  /** Re-stack front and back moons (needed around a planet; off for the dimmed background ring). */
+  depthSort?: boolean
   label?: string
 }) {
   const { cx, cy, rx, ry, tilt, size } = frame
@@ -56,16 +59,8 @@ export function OrbitMoon({
     const a = t.value + phase
     const p = orbitPose(a)
     const pt = orbitPoint(a, rx, ry, tilt)
-    return {
-      zIndex: orbitZ(a),
-      opacity: p.opacity,
-      transform: [{ translateX: pt.x }, { translateY: pt.y }, { scale: p.scale }, { scaleX: p.turn }],
-    }
-  })
-  const shineStyle = useAnimatedStyle(() => {
-    const a = t.value + phase
-    const front = Math.min(1, Math.max(0, (orbitDepth(a) - 0.82) / 0.18))
-    return { opacity: front, transform: [{ translateX: -Math.cos(a) * d * 1.6 }, { rotate: '20deg' }] }
+    const transform = [{ translateX: pt.x }, { translateY: pt.y }, { scale: p.scale }, { scaleX: p.turn }]
+    return depthSort ? { zIndex: orbitZ(a), opacity: p.opacity, transform } : { opacity: p.opacity, transform }
   })
   return (
     <Animated.View
@@ -76,10 +71,20 @@ export function OrbitMoon({
         symbol={coin.symbol}
         image={coin.image ?? knownLogo(coin.symbol)}
         size={size}
-        faceChildren={shine ? <ShineBand d={d} style={shineStyle} /> : null}
+        faceChildren={shine ? <MoonShine d={d} t={t} phase={phase} /> : null}
       />
     </Animated.View>
   )
+}
+
+/** The shine band crossing a moon's face as it passes the front; its own component so moons without it skip it. */
+function MoonShine({ d, t, phase }: { d: number; t: SharedValue<number>; phase: number }) {
+  const style = useAnimatedStyle(() => {
+    const a = t.value + phase
+    const front = Math.min(1, Math.max(0, (orbitDepth(a) - 0.82) / 0.18))
+    return { opacity: front, transform: [{ translateX: -Math.cos(a) * d * 1.6 }, { rotate: '20deg' }] }
+  })
+  return <ShineBand d={d} style={style} />
 }
 
 /** The planet in the middle of a frame, between the back and front moons. */

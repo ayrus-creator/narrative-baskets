@@ -1,4 +1,5 @@
 import { router } from 'expo-router'
+import { memo } from 'react'
 import { Text, View } from 'react-native'
 import { BasketSparkline } from '@/components/charts'
 import { moonCount } from '@/components/celebrate'
@@ -8,8 +9,8 @@ import { Bullets, Card, Label, Muted, RiskPill, Trend, colors, heatTone, styles 
 import { Narrative } from '@/lib/api'
 import { costPct } from '@/lib/format'
 
-/** A buyable theme (Home, Explore) and a watchlist theme. */
-export function ThemeCard({ n }: { n: Narrative }) {
+/** A buyable theme (Home, Explore) and a watchlist theme. Memoized: list rows re-render only when their theme does. */
+export const ThemeCard = memo(function ThemeCard({ n }: { n: Narrative }) {
   const coins = n.basket?.tokens ?? []
   return (
     <Card
@@ -28,9 +29,9 @@ export function ThemeCard({ n }: { n: Narrative }) {
       <Muted>{coins.map((c) => c.symbol).join(' · ')}</Muted>
     </Card>
   )
-}
+})
 
-export function WatchCard({ n }: { n: Narrative }) {
+export const WatchCard = memo(function WatchCard({ n }: { n: Narrative }) {
   const passing = n.passingTokens?.length ?? n.gates.passed
   return (
     <Card
@@ -48,4 +49,4 @@ export function WatchCard({ n }: { n: Narrative }) {
       <Text style={{ color: colors.primary, fontFamily: fonts.bodySemi }}>See every coin ›</Text>
     </Card>
   )
-}
+})

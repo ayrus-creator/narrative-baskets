@@ -35,6 +35,8 @@ function fromApi(e: ApiError): PlainError {
       return { text: 'None of the coins can be traded right now. Please try again in a minute.', detail }
     case 'simulation_failed':
       return { text: "The transaction wouldn't go through right now. Please try again in a minute.", detail }
+    case 'search_busy':
+      return { text: 'Search is busy right now. Try again in a few seconds.', detail }
   }
   if (e.status === 0) return { text: "Can't reach the server. Check your internet connection and try again.", detail }
   if (e.status === 429) return { text: "You're going a bit fast. Please wait a minute and try again.", detail }

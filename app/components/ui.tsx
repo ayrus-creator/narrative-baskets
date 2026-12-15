@@ -2,7 +2,7 @@ import { BlurView } from 'expo-blur'
 import * as Haptics from 'expo-haptics'
 import { LinearGradient } from 'expo-linear-gradient'
 import { PropsWithChildren, ReactNode, useId, useState } from 'react'
-import { ActivityIndicator, Pressable, StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native'
+import { ActivityIndicator, Platform, Pressable, StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native'
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated'
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg'
 import { useSettings } from '@/components/settings-provider'
@@ -95,11 +95,24 @@ export function usePressFeedback(haptic = true) {
   }
 }
 
-/** Glass: blur, a faint gradient fill, 1 px border with a lighter top edge, and an inner highlight line. */
-export function GlassFill({ radius }: { radius: number }) {
+/**
+ * The fill under glass when there is no blur (Android): close to what a dark blur over the space background looks
+ * like, at none of the cost.
+ */
+export const GLASS_TINT = 'rgba(16,4,7,0.62)'
+
+/**
+ * Glass: a blur (iOS, or `blur` where asked) or a semi-transparent tint (Android cards: a blur per card is too
+ * slow to scroll on low-end phones), a faint gradient fill, and an inner highlight line.
+ */
+export function GlassFill({ radius, blur = Platform.OS === 'ios' }: { radius: number; blur?: boolean }) {
   return (
     <>
-      <BlurView intensity={24} tint="dark" style={[StyleSheet.absoluteFill, { borderRadius: radius }]} />
+      {blur ? (
+        <BlurView intensity={24} tint="dark" style={[StyleSheet.absoluteFill, { borderRadius: radius }]} />
+      ) : (
+        <View style={[StyleSheet.absoluteFill, { borderRadius: radius, backgroundColor: GLASS_TINT }]} />
+      )}
       <LinearGradient
         colors={glassGradient}
         start={{ x: 0, y: 0 }}

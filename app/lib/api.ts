@@ -336,18 +336,50 @@ export interface WatchlistDetail {
 
 // --- Charts (server src/engine/charts.ts; CoinGecko onchain OHLCV) ---
 
-export type CoinTf = '1d' | '7d' | '30d'
 export type BasketTf = '7d' | '30d'
 
-export interface CoinChart {
-  mint: string
-  tf: CoinTf
-  pool: string | null
-  candles: Candle[]
-  /** First open to last close, as a fraction. */
-  change: number | null
-  /** Plain-English reason when there are no candles. */
+// --- Price charts of any CoinGecko coin (server src/engine/priceChart.ts; /coins/{id}/ohlc and market_chart) ---
+
+export type PriceRange = '1d' | '7d' | '1m' | '3m' | '1y'
+export type PriceKind = 'line' | 'candles'
+
+/** `t` is the candle's close time in unix ms; prices in USD (CoinGecko /ohlc has no volume). */
+export interface PriceCandle {
+  t: number
+  o: number
+  h: number
+  l: number
+  c: number
+}
+
+export interface PricePoint {
+  t: number
+  p: number
+}
+
+export interface PriceChart {
+  id: string
+  range: PriceRange
+  kind: PriceKind
+  /** Candle length in ms; 0 for a line. */
+  candleMs: number
+  candles: PriceCandle[]
+  points: PricePoint[]
+  /** High and low of the range, and the change first to last as a fraction. */
+  stats: { first: number; last: number; high: number; low: number; change: number } | null
+  /** Plain-English reason when there is nothing to draw. */
   message?: string
+}
+
+export interface SearchPage {
+  query: string
+  results: SearchHit[]
+  page: number
+  perPage: number
+  total: number
+  hasMore: boolean
+  /** CoinGecko was busy: these are the last good results. */
+  stale?: boolean
 }
 
 export interface BasketChart {
@@ -478,12 +510,12 @@ export const api = {
     request<SignInVerified>('/siws/verify', { method: 'POST', body: JSON.stringify(body) }, fetcher),
   /** Units of USD / INR / EUR per 1 USD (CoinGecko /exchange_rates). */
   fx: (fetcher?: typeof fetch) => request<{ base: 'usd'; rates: Record<string, number> }>('/fx', undefined, fetcher),
-  coinChart: (mint: string, tf: CoinTf, fetcher?: typeof fetch) =>
-    request<CoinChart>(`/chart/coin/${encodeURIComponent(mint)}?tf=${tf}`, undefined, fetcher),
+  priceChart: (id: string, range: PriceRange, kind: PriceKind, fetcher?: typeof fetch) =>
+    request<PriceChart>(`/chart/price/${encodeURIComponent(id)}?range=${range}&kind=${kind}`, undefined, fetcher),
   basketChart: (categoryId: string, tf: BasketTf, fetcher?: typeof fetch) =>
     request<BasketChart>(`/chart/basket/${encodeURIComponent(categoryId)}?tf=${tf}`, undefined, fetcher),
-  search: (q: string, fetcher?: typeof fetch) =>
-    request<{ query: string; results: SearchHit[] }>(`/search?q=${encodeURIComponent(q)}`, undefined, fetcher),
+  search: (q: string, page = 1, fetcher?: typeof fetch) =>
+    request<SearchPage>(`/search?q=${encodeURIComponent(q)}${page > 1 ? `&page=${page}` : ''}`, undefined, fetcher),
   coin: (id: string, fetcher?: typeof fetch) =>
     request<CoinCheck>(`/coin/${encodeURIComponent(id)}`, undefined, fetcher),
   swapStatus: (signatures: string[], fetcher?: typeof fetch) =>

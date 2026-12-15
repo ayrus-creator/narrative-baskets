@@ -3,12 +3,15 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { OrbitSystem } from '@/components/orbit'
 import { COOLING_SLOWDOWN, Planet, bodyKind, heatTurnMs } from '@/components/planet'
 import { CoinRing3D, RING_COINS, RING_MAX } from '@/components/coin-ring'
-import { STAR_COUNT, SpaceBackground, makeSky } from '@/components/space-background'
+import { STAR_COUNT, STAR_COUNT_LITE, SpaceBackground, makeSky } from '@/components/space-background'
+import { RING_COINS_LITE } from '@/components/coin-ring'
+import { setLowEndOverride } from '@/lib/device'
 import { setMotionOverride } from '@/lib/motion-flag'
 
 afterEach(async () => {
   await cleanup()
   setMotionOverride(false)
+  setLowEndOverride(null)
 })
 
 type Node = { type?: string; props?: Record<string, unknown>; children?: (Node | string)[] | null }
@@ -95,5 +98,25 @@ describe('space background', () => {
     expect(RING_MAX).toBe(10)
     expect(coins).toBe(10)
     expect(ring.props.style).not.toContainEqual({ backgroundColor: '#000' })
+  })
+
+  it('low-end phones get half the stars in half the animated groups, and 7 ring coins', async () => {
+    const lite = makeSky(7, true)
+    expect(lite.flat(2)).toHaveLength(STAR_COUNT_LITE)
+    expect(STAR_COUNT_LITE).toBe(STAR_COUNT / 2)
+    expect(lite.map((groups) => groups.length)).toEqual([2, 2, 2])
+    expect(makeSky().map((groups) => groups.length)).toEqual([4, 4, 4])
+
+    setLowEndOverride(true)
+    const s = await render(<SpaceBackground />)
+    const ring = s.getByTestId('coin-ring', { includeHiddenElements: true })
+    await fireEvent(ring, 'layout', { nativeEvent: { layout: { width: 360, height: 300 } } })
+    const tree = s.toJSON()
+    expect(count(tree, (n) => n.type === 'Circle' || n.type === 'RNSVGCircle')).toBe(STAR_COUNT_LITE)
+    const logo = (src: unknown) =>
+      [src]
+        .flat()
+        .some((x) => !!x && typeof x === 'object' && String((x as { uri?: string }).uri).includes('coin-images'))
+    expect(count(tree, (n) => !!n.props && 'source' in n.props && logo(n.props.source))).toBe(RING_COINS_LITE)
   })
 })

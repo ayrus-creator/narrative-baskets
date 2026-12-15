@@ -1,10 +1,10 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { router } from 'expo-router'
-import { useEffect, useState } from 'react'
+import { memo, useCallback, useEffect, useState } from 'react'
 import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native'
 import { ChromeCoin } from '@/components/chrome-coin'
 import { useSettings } from '@/components/settings-provider'
-import { Muted, PnL, colors, styles } from '@/components/ui'
+import { Button, Muted, PnL, colors, styles } from '@/components/ui'
 import { fonts } from '@/components/theme'
 import { api, SearchHit } from '@/lib/api'
 import { price } from '@/lib/chart-math'
@@ -30,11 +30,16 @@ function openCoin(c: RecentCoin & { mint?: string | null }) {
   })
 }
 
-const Logo = ({ uri, symbol, dark }: { uri: string | null; symbol: string; dark?: boolean }) => (
-  <ChromeCoin symbol={symbol} image={uri} size={34} shine={false} finish={dark ? 'dark' : 'chrome'} />
-)
+/** A coin logo at one fixed small size, cached on disk (expo-image); no shine, so nothing animates in the list. */
+export const LOGO_SIZE = 34
+const Logo = memo(function Logo({ uri, symbol, dark }: { uri: string | null; symbol: string; dark?: boolean }) {
+  return <ChromeCoin symbol={symbol} image={uri} size={LOGO_SIZE} shine={false} finish={dark ? 'dark' : 'chrome'} />
+})
 
-/** "Search any coin…" on Home: CoinGecko search through the server, recent searches kept on the phone. */
+/**
+ * "Search any coin…" on Explore: every CoinGecko coin on any chain, by market cap rank, 25 at a time with "Show
+ * more"; recent searches kept on the phone. Coins without a Solana mint open too (price and chart only).
+ */
 export function CoinSearch({ debounceMs = SEARCH_DEBOUNCE_MS }: { debounceMs?: number }) {
   useSettings() // prices follow the display currency
   const qc = useQueryClient()
@@ -42,14 +47,24 @@ export function CoinSearch({ debounceMs = SEARCH_DEBOUNCE_MS }: { debounceMs?: n
   const [focused, setFocused] = useState(false)
   const q = useDebounced(text.trim(), debounceMs)
   const searching = q.length >= 2
-  const results = useQuery({ queryKey: ['search', q.toLowerCase()], queryFn: () => api.search(q), enabled: searching })
+  const results = useInfiniteQuery({
+    queryKey: ['search', q.toLowerCase()],
+    queryFn: ({ pageParam }) => api.search(q, pageParam),
+    initialPageParam: 1,
+    getNextPageParam: (last) => (last.hasMore ? last.page + 1 : undefined),
+    enabled: searching,
+  })
   const recent = useQuery({ queryKey: ['recent-searches'], queryFn: loadRecent })
+  const hits = results.data?.pages.flatMap((pg) => pg.results) ?? []
 
-  const pick = async (hit: SearchHit | RecentCoin) => {
-    const coin = { id: hit.id, name: hit.name, symbol: hit.symbol, thumb: hit.thumb }
-    qc.setQueryData(['recent-searches'], await addRecent(coin))
-    openCoin({ ...coin, mint: 'mint' in hit ? hit.mint : undefined })
-  }
+  const pick = useCallback(
+    async (hit: SearchHit | RecentCoin) => {
+      const coin = { id: hit.id, name: hit.name, symbol: hit.symbol, thumb: hit.thumb }
+      qc.setQueryData(['recent-searches'], await addRecent(coin))
+      openCoin({ ...coin, mint: 'mint' in hit ? hit.mint : undefined })
+    },
+    [qc],
+  )
 
   const showRecent = !searching && (focused || text.length > 0) && (recent.data?.length ?? 0) > 0
   return (
@@ -88,12 +103,26 @@ export function CoinSearch({ debounceMs = SEARCH_DEBOUNCE_MS }: { debounceMs?: n
               <ActivityIndicator color={colors.primary} />
               <Muted>Searching…</Muted>
             </View>
-          ) : results.isError ? (
+          ) : hits.length === 0 && results.isError ? (
             <Muted>{plainError(results.error).text}</Muted>
-          ) : results.data.results.length === 0 ? (
+          ) : hits.length === 0 ? (
             <Muted>No coins match “{q}”.</Muted>
           ) : (
-            results.data.results.map((h) => <ResultRow key={h.id} hit={h} onPress={() => void pick(h)} />)
+            <>
+              {hits.map((h) => (
+                <ResultRow key={h.id} hit={h} onPick={pick} />
+              ))}
+              {results.hasNextPage ? (
+                <Button
+                  title={results.isFetchingNextPage ? 'Loading…' : 'Show more'}
+                  variant="secondary"
+                  disabled={results.isFetchingNextPage}
+                  onPress={() => void results.fetchNextPage()}
+                />
+              ) : null}
+              {/* A failed "Show more" keeps the results already shown. */}
+              {results.isFetchNextPageError ? <Muted>{plainError(results.error).text}</Muted> : null}
+            </>
           )}
         </View>
       ) : showRecent ? (
@@ -130,16 +159,21 @@ export function CoinSearch({ debounceMs = SEARCH_DEBOUNCE_MS }: { debounceMs?: n
   )
 }
 
-function ResultRow({ hit, onPress }: { hit: SearchHit; onPress: () => void }) {
+/** One result. Memoized; every coin opens (coins off Solana: price and chart only, marked "not on Solana"). */
+const ResultRow = memo(function ResultRow({
+  hit,
+  onPick,
+}: {
+  hit: SearchHit
+  onPick: (h: SearchHit) => void | Promise<void>
+}) {
   const off = !hit.onSolana
   return (
     <Pressable
-      onPress={off ? undefined : onPress}
-      disabled={off}
+      onPress={() => void onPick(hit)}
       accessibilityRole="button"
-      accessibilityState={{ disabled: off }}
       accessibilityLabel={`${hit.name} (${hit.symbol})${off ? ', not on Solana' : ''}`}
-      style={({ pressed }) => [styles.between, { paddingVertical: 6, opacity: off ? 0.45 : pressed ? 0.7 : 1 }]}
+      style={({ pressed }) => [styles.between, { paddingVertical: 6, opacity: pressed ? 0.7 : 1 }]}
     >
       <View style={[styles.row, { flexShrink: 1, flexWrap: 'nowrap' }]}>
         <Logo uri={hit.thumb} symbol={hit.symbol} dark={off} />
@@ -147,7 +181,10 @@ function ResultRow({ hit, onPress }: { hit: SearchHit; onPress: () => void }) {
           <Text style={styles.body} numberOfLines={1}>
             {hit.name}
           </Text>
-          <Muted>{off ? `${hit.symbol} · not on Solana` : hit.symbol}</Muted>
+          <Muted>
+            {hit.marketCapRank != null ? `#${hit.marketCapRank} · ` : ''}
+            {off ? `${hit.symbol} · not on Solana` : hit.symbol}
+          </Muted>
         </View>
       </View>
       <View style={{ alignItems: 'flex-end' }}>
@@ -156,4 +193,4 @@ function ResultRow({ hit, onPress }: { hit: SearchHit; onPress: () => void }) {
       </View>
     </Pressable>
   )
-}
+})

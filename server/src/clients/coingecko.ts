@@ -12,14 +12,16 @@ import type {
   CgGlobalMarketCapChart,
   CgMarket,
   CgMarketChart,
+  CgOhlc,
   MarketDataSource,
+  PriceChartSource,
   PriceSource,
   OnchainPools,
   OnchainTokenInfo,
   OnchainTopHolders,
 } from "./types.js";
 
-export class CoinGeckoClient implements MarketDataSource, PriceSource, ChartSource, CoinLookupSource {
+export class CoinGeckoClient implements MarketDataSource, PriceSource, ChartSource, CoinLookupSource, PriceChartSource {
   private readonly limiter = new RateLimiter(config.coingecko.requestsPerMinute, config.coingecko.maxConcurrency);
   /** Number of real HTTP requests made (cache misses). */
   requestCount = 0;
@@ -134,8 +136,20 @@ export class CoinGeckoClient implements MarketDataSource, PriceSource, ChartSour
   marketsByIds(ids: string[]) {
     return this.get<CgMarket[]>(
       "/coins/markets",
-      { vs_currency: "usd", ids: ids.join(","), price_change_percentage: config.universe.priceChangeWindows },
+      { vs_currency: "usd", ids: ids.join(","), per_page: 250, price_change_percentage: config.universe.priceChangeWindows },
       config.cacheTtlSec.coinLookup,
     );
+  }
+
+  coinOhlc(id: string, days: number, interval: "daily" | undefined, ttlSec: number) {
+    return this.get<CgOhlc>(
+      `/coins/${encodeURIComponent(id)}/ohlc`,
+      { vs_currency: "usd", days, ...(interval ? { interval } : {}) },
+      ttlSec,
+    );
+  }
+
+  coinPrices(id: string, days: number, ttlSec: number) {
+    return this.get<CgMarketChart>(`/coins/${encodeURIComponent(id)}/market_chart`, { vs_currency: "usd", days }, ttlSec);
   }
 }

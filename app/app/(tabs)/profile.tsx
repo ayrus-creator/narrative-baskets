@@ -13,6 +13,7 @@ import { useWallet } from '@/components/wallet-provider'
 import { CURRENCIES, Currency } from '@/lib/money'
 import { usd } from '@/lib/format'
 import { BASKETS_WIDGET, THEME_WIDGET } from '@/widgets/widget-data'
+import { useScrollPause } from '@/lib/scroll-activity'
 
 const README_URL = 'https://github.com/ayrus-creator/narrative-baskets#readme'
 
@@ -20,6 +21,7 @@ const DAYS = ['', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Frida
 
 /** Profile tab: wallet or demo account, Seeker identity, mode, currency, hide amounts, widgets, digest, about. */
 export default function ProfileScreen() {
+  const scrollPause = useScrollPause()
   const { currency, rate, hidden, setCurrency, toggleHidden } = useSettings()
   const identity = useIdentity()
   const { account, signedIn } = useWallet()
@@ -28,7 +30,7 @@ export default function ProfileScreen() {
 
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
-      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: TAB_CLEARANCE }]}>
+      <ScrollView {...scrollPause} contentContainerStyle={[styles.content, { paddingBottom: TAB_CLEARANCE }]}>
         <Text style={[styles.title, { fontSize: 28 }]}>Profile</Text>
         <SectionTitle>{account ? (account.instant ? 'Demo account' : 'Wallet') : 'Account'}</SectionTitle>
         <Card>

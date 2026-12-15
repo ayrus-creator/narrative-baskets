@@ -121,6 +121,12 @@ export const config = {
     /** OHLCV candles: the 1-day chart moves fast, 7- and 30-day charts slowly. */
     chart1d: 300,
     chartLong: 3_600,
+    /** Price charts of any coin (GET /chart/price/:id): 1D 5 min, 7D 15 min, longer ranges 1 h. */
+    price1d: 300,
+    price7d: 900,
+    priceLong: 3_600,
+    /** Last good search results, served when CoinGecko is rate-limiting us. */
+    searchStale: 6 * 3_600,
   },
 
   /** Requests per client IP per minute for the public chart, search and coin-check endpoints. */

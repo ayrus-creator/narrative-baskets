@@ -12,7 +12,7 @@ vi.mock('expo-router', () => ({
   useLocalSearchParams: () => params,
 }))
 
-import CoinScreen from '@/app/coin/[id]'
+import CoinScreen, { NOT_ON_SOLANA } from '@/app/coin/[id]'
 import { CoinSearch } from '@/components/coin-search'
 import { addRecent, loadRecent, MAX_RECENT, RECENT_KEY } from '@/lib/recent-searches'
 
@@ -41,6 +41,16 @@ const RESULTS = [
     onSolana: false,
   },
 ]
+
+/** A /search page as the server sends it. */
+const page = (results: unknown[], o: { page?: number; total?: number; hasMore?: boolean } = {}) => ({
+  query: 'wif',
+  results,
+  page: o.page ?? 1,
+  perPage: 25,
+  total: o.total ?? results.length,
+  hasMore: o.hasMore ?? false,
+})
 
 function withQuery(ui: ReactNode) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -84,8 +94,8 @@ describe('recent searches', () => {
 })
 
 describe('CoinSearch (Home)', () => {
-  it('searches once the typing pauses, greys out coins not on Solana', async () => {
-    const urls = stubFetch({ '/search': () => ({ body: { query: 'wif', results: RESULTS } }) })
+  it('searches once the typing pauses; coins on any chain open, those off Solana are marked', async () => {
+    const urls = stubFetch({ '/search': () => ({ body: page(RESULTS) }) })
     const s = await render(withQuery(<CoinSearch debounceMs={40} />))
     const input = s.getByLabelText('Search any coin')
     await fireEvent.changeText(input, 'w')
@@ -96,14 +106,56 @@ describe('CoinSearch (Home)', () => {
     expect(urls.filter((u) => u.includes('/search'))).toEqual([expect.stringMatching(/\/search\?q=wif$/)])
     expect(s.getByText('$0.1101')).toBeTruthy()
     expect(s.getByText('(−3.2%)')).toBeTruthy()
-    expect(s.getByText('BTC · not on Solana')).toBeTruthy()
-    // A coin not on Solana can't be opened.
+    expect(s.getByText('#1 · BTC · not on Solana')).toBeTruthy()
+    expect(s.getByText('#90 · WIF')).toBeTruthy()
+    // Any CoinGecko coin opens (price and chart only when it isn't on Solana).
     await fireEvent.press(s.getByLabelText('Bitcoin (BTC), not on Solana'))
-    expect(push).not.toHaveBeenCalled()
+    await waitFor(() =>
+      expect(push).toHaveBeenCalledWith({
+        pathname: '/coin/[id]',
+        params: { id: 'bitcoin', symbol: 'BTC', name: 'Bitcoin' },
+      }),
+    )
+    expect(s.queryByText('Show more')).toBeNull()
+  })
+
+  it('shows 25 at a time and loads the next page on "Show more"', async () => {
+    const many = (from: number, n: number) =>
+      Array.from({ length: n }, (_, i) => ({
+        ...RESULTS[1]!,
+        id: `coin-${from + i}`,
+        name: `Coin ${from + i}`,
+        symbol: `C${from + i}`,
+        marketCapRank: from + i,
+      }))
+    const urls = stubFetch({
+      '/search': (u) =>
+        u.searchParams.get('page') === '2'
+          ? { body: page(many(26, 3), { page: 2, total: 28, hasMore: false }) }
+          : { body: page(many(1, 25), { total: 28, hasMore: true }) },
+    })
+    const s = await render(withQuery(<CoinSearch debounceMs={0} />))
+    await fireEvent.changeText(s.getByLabelText('Search any coin'), 'coin')
+    await waitFor(() => expect(s.getByText('Coin 25')).toBeTruthy())
+    expect(s.queryByText('Coin 26')).toBeNull()
+    await fireEvent.press(s.getByText('Show more'))
+    await waitFor(() => expect(s.getByText('Coin 28')).toBeTruthy())
+    expect(s.getByText('Coin 1')).toBeTruthy()
+    expect(urls.at(-1)).toMatch(/\/search\?q=coin&page=2$/)
+    expect(s.queryByText('Show more')).toBeNull()
+  })
+
+  it('says plainly when search is busy', async () => {
+    stubFetch({
+      '/search': () => ({ status: 503, body: { error: 'Search is busy right now.', code: 'search_busy' } }),
+    })
+    const s = await render(withQuery(<CoinSearch debounceMs={0} />))
+    await fireEvent.changeText(s.getByLabelText('Search any coin'), 'wif')
+    await waitFor(() => expect(s.getByText('Search is busy right now. Try again in a few seconds.')).toBeTruthy())
   })
 
   it('opens a coin, saves it as a recent search, and can clear the list', async () => {
-    stubFetch({ '/search': () => ({ body: { query: 'wif', results: RESULTS } }) })
+    stubFetch({ '/search': () => ({ body: page(RESULTS) }) })
     const s = await render(withQuery(<CoinSearch debounceMs={0} />))
     await fireEvent.changeText(s.getByLabelText('Search any coin'), 'wif')
     await waitFor(() => expect(s.getByText('dogwifhat')).toBeTruthy())
@@ -126,12 +178,22 @@ describe('CoinSearch (Home)', () => {
   })
 
   it('says when nothing matches', async () => {
-    stubFetch({ '/search': () => ({ body: { query: 'zzz', results: [] } }) })
+    stubFetch({ '/search': () => ({ body: page([]) }) })
     const s = await render(withQuery(<CoinSearch debounceMs={0} />))
     await fireEvent.changeText(s.getByLabelText('Search any coin'), 'zzzz')
     await waitFor(() => expect(s.getByText('No coins match “zzzz”.')).toBeTruthy())
   })
 })
+
+const EMPTY_CHART = {
+  range: '1d',
+  kind: 'line',
+  candleMs: 0,
+  candles: [],
+  points: [],
+  stats: null,
+  message: 'No history.',
+}
 
 const CHECK = {
   id: 'dogwifcoin',
@@ -162,9 +224,7 @@ describe('Coin screen', () => {
   it('shows price, changes, the chart, a Basket-safe verdict and the themes holding it', async () => {
     const urls = stubFetch({
       '/coin/dogwifcoin': () => ({ body: CHECK }),
-      [`/chart/coin/${WIF_MINT}`]: () => ({
-        body: { mint: WIF_MINT, tf: '1d', pool: 'p', candles: [], change: null, message: 'No history.' },
-      }),
+      '/chart/price/dogwifcoin': () => ({ body: { ...EMPTY_CHART, id: 'dogwifcoin' } }),
     })
     const s = await render(withQuery(<CoinScreen />))
     await waitFor(() => expect(s.getByText('Orbit-safe ✓')).toBeTruthy())
@@ -175,7 +235,7 @@ describe('Coin screen', () => {
     expect(s.getByText('Traded in 24h $35.4M')).toBeTruthy()
     expect(s.getByText('Selling your share now costs 0.05%.')).toBeTruthy()
     await waitFor(() => expect(s.getByText('No history.')).toBeTruthy())
-    expect(urls.some((u) => u.includes(`/chart/coin/${WIF_MINT}?tf=1d`))).toBe(true)
+    expect(urls.some((u) => u.includes('/chart/price/dogwifcoin?range=1d&kind=line'))).toBe(true)
     await fireEvent.press(s.getByText('Solana Meme orbit ›'))
     expect(push).toHaveBeenCalledWith({
       pathname: '/basket/[id]',
@@ -220,9 +280,10 @@ describe('Coin screen', () => {
     expect(s.getByText('Not in any orbit.')).toBeTruthy()
   })
 
-  it('explains coins that are not on Solana, and unknown coins', async () => {
+  it('shows any coin off Solana with its chart and a calm note instead of the verdict; unknown coins', async () => {
     params = { id: 'bitcoin', symbol: 'BTC' }
-    stubFetch({
+    const urls = stubFetch({
+      '/chart/price/bitcoin': () => ({ body: { ...EMPTY_CHART, id: 'bitcoin' } }),
       '/coin/bitcoin': () => ({
         body: {
           ...CHECK,
@@ -231,13 +292,16 @@ describe('Coin screen', () => {
           onSolana: false,
           verdict: null,
           themes: [],
-          message: "This coin isn't on Solana, so it can't go in a basket.",
+          message: "Not on Solana, so it can't join an orbit. Price and chart only.",
         },
       }),
     })
     const s = await render(withQuery(<CoinScreen />))
-    await waitFor(() => expect(s.getByText("This coin isn't on Solana, so it can't go in a basket.")).toBeTruthy())
-    expect(s.getByText('There’s no Solana price chart for this coin.')).toBeTruthy()
+    await waitFor(() => expect(s.getByText(NOT_ON_SOLANA)).toBeTruthy())
+    expect(NOT_ON_SOLANA).toBe('Not on Solana, so it can’t join an orbit. Price and chart only.')
+    expect(s.queryByText(/Orbit-safe|Can’t hold orbit ✗/)).toBeNull()
+    await waitFor(() => expect(s.getByText('No history.')).toBeTruthy())
+    expect(urls.some((u) => u.includes('/chart/price/bitcoin?range=1d&kind=line'))).toBe(true)
     await cleanup()
 
     params = { id: 'nope' }

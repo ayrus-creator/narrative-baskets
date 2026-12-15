@@ -18,6 +18,7 @@ import { amount, base64ToBytes, parseAmount, rejectionReasons, solscanTx, usd } 
 import { secret } from '@/lib/money'
 import { WalletTimeoutError } from '@/lib/mwa'
 import { useHoldRings } from '@/lib/ring-pause'
+import { useScrollPause } from '@/lib/scroll-activity'
 
 const POLL_MS = 2_000
 const POLL_FOR_MS = 90_000
@@ -36,6 +37,7 @@ type Phase =
  * every fee; the wallet adds its signature and sends it (sign_and_send_transactions).
  */
 export default function DemoBuyScreen() {
+  const scrollPause = useScrollPause()
   // The space background holds still for the whole buy / confirm / success (or cash-out) flow.
   useHoldRings()
   const { id } = useLocalSearchParams<{ id: string }>()
@@ -129,7 +131,12 @@ export default function DemoBuyScreen() {
   return (
     <>
       <Stack.Screen options={{ title: 'Launch (demo)' }} />
-      <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        {...scrollPause}
+        style={styles.screen}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+      >
         <DemoBanner />
         {!owner ? (
           <Card>

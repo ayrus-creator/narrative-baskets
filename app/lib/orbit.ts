@@ -9,6 +9,7 @@ import {
 } from 'react-native-reanimated'
 import { useMotion } from '@/lib/motion'
 import { useAppActive, useRingsHeld, useScreenFocused } from '@/lib/ring-pause'
+import { useIsScrolling } from '@/lib/scroll-activity'
 
 /**
  * The one orbital motion of the app: the background coin ring and every planet's moons move with these. A body at
@@ -49,10 +50,14 @@ export function orbitPoint(a: number, rx: number, ry: number, tilt: number): Pt 
   return { x: x * c - y * s, y: x * s + y * c }
 }
 
-/** zIndex for a body: behind the planet (50) at the back, in front at the front. */
+/**
+ * zIndex for a body: behind the planet (50) at the back, in front at the front. In 8 steps rather than every
+ * frame, so the stacking order (a slower prop than transform and opacity) changes only a few times a turn.
+ */
 export function orbitZ(a: number): number {
   'worklet'
-  return Math.round(orbitDepth(a) * 100)
+  const d = orbitDepth(a)
+  return d >= 0.5 ? 51 + Math.round((d - 0.5) * 8) : 49 - Math.round((0.5 - d) * 8)
 }
 
 /** A point on the quadratic Bézier p0 -> p2 bending towards p1. */
@@ -75,8 +80,8 @@ export const ORBIT_REST = Math.PI / 2
 
 /**
  * The orbit clock: an angle turning once per `turnMs`, on the UI thread. It stops while the screen isn't focused,
- * the app is in the background, `paused` is set, or reduce motion is on; background systems (`yieldToShows`)
- * also stop while a big animation holds the rings.
+ * the app is in the background, a list is scrolling (lib/scroll-activity), `paused` is set, or reduce motion is
+ * on; background systems (`yieldToShows`) also stop while a big animation holds the rings.
  */
 export function useOrbitClock({
   turnMs,
@@ -91,7 +96,8 @@ export function useOrbitClock({
   const focused = useScreenFocused()
   const active = useAppActive()
   const held = useRingsHeld()
-  const running = motion && focused && active && !paused && !(yieldToShows && held)
+  const scrolling = useIsScrolling()
+  const running = motion && focused && active && !scrolling && !paused && !(yieldToShows && held)
   const t = useSharedValue(ORBIT_REST)
   useEffect(() => {
     if (!running) return

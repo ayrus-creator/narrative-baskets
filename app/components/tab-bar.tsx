@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import Svg, { Circle, Path } from 'react-native-svg'
 import { crimsonGradient, fonts, palette } from '@/components/theme'
 import { GlassFill } from '@/components/ui'
+import { isLowEnd } from '@/lib/device'
 
 /** Room under a tab's last card for the floating tab bar. */
 export const TAB_CLEARANCE = 110
@@ -66,7 +67,8 @@ export function GlassTabBar({ state, descriptors, emitter, navigateToTab }: Bott
       }}
       accessibilityRole="tablist"
     >
-      <GlassFill radius={28} />
+      {/* The one blur left on Android: a single view, and not on low-end phones. */}
+      <GlassFill radius={28} blur={!isLowEnd()} />
       <View style={{ flexDirection: 'row', padding: 6, backgroundColor: 'rgba(10,1,1,0.55)' }}>
         {state.routes.map((route, index) => {
           const { options } = descriptors[route.key]!

@@ -11,6 +11,7 @@ import { solscanTx } from '@/lib/format'
 import { describeMwaError, loadExperiments, MwaExperiments, saveExperiments } from '@/lib/mwa'
 import { BuyModePref, loadBuyMode, saveBuyMode } from '@/lib/per-coin'
 import { memoTransaction, onMwaLog, SMOKE_TEST_MEMO } from '@/lib/smoke-test'
+import { useScrollPause } from '@/lib/scroll-activity'
 
 const EXPERIMENTS: [keyof MwaExperiments, string][] = [
   ['visibleAuthorize', 'Visible authorize: skip the stored token, so the wallet shows its connect screen'],
@@ -26,6 +27,7 @@ type Result = { ok: true; signature: string; ms: number } | { ok: false; error: 
  * blockhash) through the same signing path as the swaps, with a timed log of every wallet step.
  */
 export default function DebugScreen() {
+  const scrollPause = useScrollPause()
   const wallet = useWallet()
   const { isDemo } = useMode()
   const [busy, setBusy] = useState(false)
@@ -93,7 +95,7 @@ export default function DebugScreen() {
   return (
     <>
       <Stack.Screen options={{ title: 'Wallet test' }} />
-      <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+      <ScrollView {...scrollPause} style={styles.screen} contentContainerStyle={styles.content}>
         <View style={styles.between}>
           <Muted>Wallet</Muted>
           <WalletButton />

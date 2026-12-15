@@ -7,6 +7,7 @@ import type { ChainSource, MarketDataSource, QuoteSource } from "./clients/types
 import { config } from "./config.js";
 import { ChartService } from "./engine/charts.js";
 import { CoinService } from "./engine/coinCheck.js";
+import { PriceChartService } from "./engine/priceChart.js";
 import { DemoService, parseSecretKey } from "./demo/devnet.js";
 import type { SwapDeps } from "./swap/build.js";
 import { IdentityService, mainnetLookup } from "./identity/seeker.js";
@@ -29,6 +30,8 @@ export interface Deps {
   charts?: ChartService;
   /** Coin search and the single-coin safety check (GET /search, GET /coin/:id). */
   coins?: CoinService;
+  /** Price charts of any CoinGecko coin by id (GET /chart/price/:id). */
+  prices?: PriceChartService;
 }
 
 /** Real clients sharing one disk-backed cache in server/.cache. */
@@ -47,6 +50,7 @@ export function liveDeps(): Deps & { cg: CoinGeckoClient; rpc: SolanaRpcClient; 
     fxRates: () => cg.fxPerUsd(),
     charts: new ChartService(cg),
     coins: new CoinService(cg, cg, jup, rpc),
+    prices: new PriceChartService(cg),
   };
 }
 

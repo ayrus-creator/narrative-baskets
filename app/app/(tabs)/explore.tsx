@@ -1,37 +1,56 @@
 import { useQuery } from '@tanstack/react-query'
-import { ScrollView, Text } from 'react-native'
+import { useCallback, useMemo, useRef } from 'react'
+import { FlatList, ListRenderItem, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { CoinSearch } from '@/components/coin-search'
-import { Stagger } from '@/components/motion'
 import { TAB_CLEARANCE } from '@/components/tab-bar'
-import { ThemeCard, WatchCard } from '@/components/theme-cards'
+import { LIST_TUNING, ThemeRow, ThemeRowView, entranceTracker, themeRowKey } from '@/components/theme-list'
 import { LiveLoading, Muted, SectionTitle, styles } from '@/components/ui'
 import { api } from '@/lib/api'
+import { useScrollPause } from '@/lib/scroll-activity'
 
-/** Explore tab: check any coin (price, chart, safety verdict), and the themes heating up fastest. */
+/** Explore tab: check any coin (price, chart, and the safety verdict for Solana coins), and the hottest themes. */
 export default function ExploreScreen() {
   const q = useQuery({ queryKey: ['narratives'], queryFn: () => api.narratives(), refetchInterval: 5 * 60_000 })
-  const trending = q.data
-    ? [...q.data.narratives, ...q.data.watchlist].sort((a, b) => b.heat.score - a.heat.score).slice(0, 6)
-    : []
+  const scroll = useScrollPause()
+  const entrance = useRef(entranceTracker()).current
+
+  const rows = useMemo((): ThemeRow[] => {
+    if (!q.data) return []
+    const trending = [...q.data.narratives, ...q.data.watchlist].sort((a, b) => b.heat.score - a.heat.score).slice(0, 6)
+    if (trending.length === 0) return [{ type: 'note', key: 'n-none', text: 'No planets right now.' }]
+    return trending.map((n) =>
+      n.flag === 'basketable' ? { type: 'theme', key: `t-${n.id}`, n } : { type: 'watch', key: `w-${n.id}`, n },
+    )
+  }, [q.data])
+
+  const renderItem = useCallback<ListRenderItem<ThemeRow>>(
+    ({ item }) => <ThemeRowView row={item} enter={item.type === 'note' ? null : entrance(item.key)} />,
+    [entrance],
+  )
+
+  const header = (
+    <View style={{ gap: 14 }}>
+      <Text style={[styles.title, { fontSize: 28 }]}>Explore</Text>
+      <Muted>Search any coin for its price, chart and whether it can hold orbit.</Muted>
+      <CoinSearch />
+      <SectionTitle>Trending planets</SectionTitle>
+      {q.isPending ? <LiveLoading failures={q.failureCount} /> : null}
+    </View>
+  )
+
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
-      <ScrollView
+      <FlatList
+        data={rows}
+        keyExtractor={themeRowKey}
+        renderItem={renderItem}
+        ListHeaderComponent={header}
         contentContainerStyle={[styles.content, { paddingBottom: TAB_CLEARANCE }]}
         keyboardShouldPersistTaps="handled"
-      >
-        <Text style={[styles.title, { fontSize: 28 }]}>Explore</Text>
-        <Muted>Search any coin for its price, chart and whether it can hold orbit.</Muted>
-        <CoinSearch />
-        <SectionTitle>Trending planets</SectionTitle>
-        {q.isPending ? <LiveLoading failures={q.failureCount} /> : null}
-        {q.data && trending.length === 0 ? <Muted>No planets right now.</Muted> : null}
-        {trending.map((n, i) => (
-          <Stagger key={n.id} index={i}>
-            {n.flag === 'basketable' ? <ThemeCard n={n} /> : <WatchCard n={n} />}
-          </Stagger>
-        ))}
-      </ScrollView>
+        {...LIST_TUNING}
+        {...scroll}
+      />
     </SafeAreaView>
   )
 }

@@ -17,6 +17,7 @@ import { fonts } from '@/components/theme'
 import coinArt from '@/assets/3d/coin/coin.webp'
 import { knownLogo } from '@/lib/known-coins'
 import { useMotion } from '@/lib/motion'
+import { useIsScrolling } from '@/lib/scroll-activity'
 
 /** The photographed chrome coin (assets/3d/coin, made by assets/3d/process-art.mjs), seen at three quarters. */
 export const COIN_ART = coinArt
@@ -179,11 +180,13 @@ export function ShineBand({ d, style }: { d: number; style: ComponentProps<typeo
   )
 }
 
-/** A sweep across the face every few seconds. */
+/** A sweep across the face every few seconds; it rests while a list scrolls. */
 function Shine({ size, delay }: { size: number; delay: number }) {
   const d = faceDiameter(size)
   const x = useSharedValue(-1)
+  const scrolling = useIsScrolling()
   useEffect(() => {
+    if (scrolling) return
     x.set(
       withDelay(
         delay,
@@ -197,7 +200,7 @@ function Shine({ size, delay }: { size: number; delay: number }) {
       ),
     )
     return () => cancelAnimation(x)
-  }, [x, delay])
+  }, [x, delay, scrolling])
   const style = useAnimatedStyle(() => ({ transform: [{ translateX: x.value * d }, { rotate: '20deg' }] }))
   return <ShineBand d={d} style={style} />
 }
@@ -227,13 +230,16 @@ export function ChromeCoin({
   style?: StyleProp<ViewStyle>
 }) {
   const motion = useMotion()
+  const scrolling = useIsScrolling()
   const turning = spin && motion && finish === 'chrome'
   const t = useSharedValue(0)
   useEffect(() => {
-    if (!turning) return
-    t.set(withDelay(delay, withRepeat(withTiming(1, { duration: 7000, easing: Easing.linear }), -1)))
+    if (!turning || scrolling) return
+    // From where it rested (after a scroll), one turn every 7 s.
+    const from = t.get() % 1
+    t.set(withDelay(delay, withRepeat(withTiming(from + 1, { duration: 7000, easing: Easing.linear }), -1)))
     return () => cancelAnimation(t)
-  }, [t, turning, delay])
+  }, [t, turning, delay, scrolling])
   const spinStyle = useAnimatedStyle(() => ({
     transform: [{ scaleX: Math.max(0.06, Math.abs(Math.cos(t.value * Math.PI * 2))) }],
   }))

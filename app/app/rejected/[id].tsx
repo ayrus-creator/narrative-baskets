@@ -8,9 +8,11 @@ import { Bullets, Card, LiveLoading, Muted, colors, styles } from '@/components/
 import { api, RejectedToken } from '@/lib/api'
 import { plainError } from '@/lib/errors'
 import { rejectionReasons, stageLabel } from '@/lib/format'
+import { useScrollPause } from '@/lib/scroll-activity'
 
 /** Every coin of a theme that didn't make its basket, with the plain reasons why. */
 export default function RejectedScreen() {
+  const scrollPause = useScrollPause()
   const { id } = useLocalSearchParams<{ id: string }>()
   // Same query as the factsheet: usually already cached.
   const q = useQuery({ queryKey: ['basket', id], queryFn: () => api.basket(id) })
@@ -30,6 +32,7 @@ export default function RejectedScreen() {
         </View>
       ) : (
         <FlatList
+          {...scrollPause}
           style={styles.screen}
           contentContainerStyle={styles.content}
           data={q.data.rejected}

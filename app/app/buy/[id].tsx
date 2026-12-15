@@ -28,6 +28,7 @@ import { ErrorBox } from '@/components/error-box'
 import { fonts } from '@/components/theme'
 import { BuyModePref, buyPerCoin, CoinStep, isExpiry, loadBuyMode, saveBuyMode } from '@/lib/per-coin'
 import { useHoldRings } from '@/lib/ring-pause'
+import { useScrollPause } from '@/lib/scroll-activity'
 
 const POLL_MS = 2_500
 const POLL_FOR_MS = 90_000
@@ -58,6 +59,7 @@ type Phase =
     }
 
 export default function BuyScreen() {
+  const scrollPause = useScrollPause()
   // The space background holds still for the whole buy / confirm / success (or cash-out) flow.
   useHoldRings()
   const { id } = useLocalSearchParams<{ id: string }>()
@@ -201,7 +203,12 @@ export default function BuyScreen() {
   return (
     <>
       <Stack.Screen options={{ title: 'Launch into orbit' }} />
-      <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        {...scrollPause}
+        style={styles.screen}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+      >
         <Banner kind="danger">Real money, use small amounts. Swaps run on Solana mainnet and can’t be undone.</Banner>
 
         <View style={styles.between}>

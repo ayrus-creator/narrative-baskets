@@ -10,8 +10,9 @@ export { RING_COINS, type RingCoin }
 
 /** One turn of the wheel. */
 export const RING_TURN_MS = 30_000
-/** Never more coins than this (low-end phones: each coin is two animated views). */
+/** Never more coins than this (each coin is two animated views); low-end phones get RING_COINS_LITE. */
 export const RING_MAX = 10
+export const RING_COINS_LITE = 7
 
 /** The pose maths, shared with every planet's moons (lib/orbit). */
 export { orbitPose as ringPose } from '@/lib/orbit'
@@ -20,8 +21,9 @@ export { orbitPose as ringPose } from '@/lib/orbit'
  * A ring of chrome coins with real token logos, turning like a 3D wheel on a tilted ellipse (~30 s a turn) over
  * black with a crimson glow. Decorative. Transforms and opacity only, on the UI thread; logos are prefetched and
  * cached. It stops while its screen is not focused, the app is in the background, a big animation holds the rings
- * (useHoldRings), `paused` is set, or reduce motion is on (then it rests, still). `bare` drops the black backing
- * and glow, for the space background where the ring floats over the starfield.
+ * (useHoldRings), a list scrolls, `paused` is set, or reduce motion is on (then it rests, still). `bare` drops the
+ * black backing and glow, for the space background where the ring floats over the starfield. `lite` (low-end
+ * phones): 7 coins, no shine band and no depth re-stacking, so each coin is one animated view.
  */
 export function CoinRing3D({
   coins = RING_COINS,
@@ -29,6 +31,7 @@ export function CoinRing3D({
   dim = 0,
   paused = false,
   bare = false,
+  lite = false,
   turnMs = RING_TURN_MS,
   style,
 }: {
@@ -38,13 +41,14 @@ export function CoinRing3D({
   dim?: number
   paused?: boolean
   bare?: boolean
+  lite?: boolean
   turnMs?: number
   style?: StyleProp<ViewStyle>
 }) {
   const [width, setWidth] = useState(0)
   const t = useOrbitClock({ turnMs, paused, yieldToShows: true })
 
-  const shown = useMemo(() => coins.slice(0, RING_MAX), [coins])
+  const shown = useMemo(() => coins.slice(0, lite ? RING_COINS_LITE : RING_MAX), [coins, lite])
   useEffect(() => {
     void CachedImage.prefetch(
       shown.map((c) => c.image),
@@ -77,7 +81,15 @@ export function CoinRing3D({
       {width > 0 ? (
         <View style={{ flex: 1, opacity: 1 - dim }}>
           {shown.map((c, i) => (
-            <OrbitMoon key={`${c.symbol}${i}`} coin={c} phase={(i / n) * Math.PI * 2} t={t} frame={frame} />
+            <OrbitMoon
+              key={`${c.symbol}${i}`}
+              coin={c}
+              phase={(i / n) * Math.PI * 2}
+              t={t}
+              frame={frame}
+              shine={!lite}
+              depthSort={!lite}
+            />
           ))}
         </View>
       ) : null}

@@ -27,8 +27,10 @@ import { ShareButton, trendText } from '@/components/share-card'
 import { api, BasketToken } from '@/lib/api'
 import { plainError } from '@/lib/errors'
 import { costPct, pct, sellCost, timeAgo } from '@/lib/format'
+import { useScrollPause } from '@/lib/scroll-activity'
 
 export default function BasketScreen() {
+  const scrollPause = useScrollPause()
   const { id, name } = useLocalSearchParams<{ id: string; name?: string }>()
   const q = useQuery({ queryKey: ['basket', id], queryFn: () => api.basket(id) })
   const { isDemo } = useMode()
@@ -39,6 +41,7 @@ export default function BasketScreen() {
     <>
       <Stack.Screen options={{ title: q.data?.category.name ?? name ?? 'Orbit' }} />
       <ScrollView
+        {...scrollPause}
         style={styles.screen}
         contentContainerStyle={styles.content}
         refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => void q.refetch()} />}
