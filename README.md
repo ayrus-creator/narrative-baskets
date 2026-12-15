@@ -6,7 +6,7 @@ Pick a theme (AI, memes, DePIN…). Orbit finds its Solana coins on CoinGecko, r
 
 <p align="center">
 <b>📱 <a href="https://github.com/ayrus-creator/orbit/releases/latest">Download the APK</a></b> &nbsp;·&nbsp;
-<b>🎬 <a href="PASTE_YOUTUBE_LINK">Watch the 3-minute demo</a></b> &nbsp;·&nbsp;
+<b>🎬 <a href="https://youtu.be/s1nw9wasmaA">Watch the 3-minute demo</a></b> &nbsp;·&nbsp;
 <b>🧪 No wallet, no SOL, no sign-up needed</b>
 </p>
 
@@ -31,7 +31,7 @@ If the very first load takes a moment, the free server is waking up; the app sho
 
 ## Demo video
 
-[![Orbit demo video](docs/screens/02-home.png)](PASTE_YOUTUBE_LINK)
+[![Orbit demo video](docs/screens/02-home.png)](https://youtu.be/s1nw9wasmaA)
 
 2 min 48 s: the problem, Explore, the six-layer safety engine ("250 coins in, 6 moons out"), a one-approval launch from a wallet holding zero SOL, Leave orbit, and the extras.
 
