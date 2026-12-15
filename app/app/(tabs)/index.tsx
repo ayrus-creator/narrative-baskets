@@ -26,7 +26,7 @@ import type { Narrative } from '@/lib/api'
 import { plainError } from '@/lib/errors'
 import { timeAgo } from '@/lib/format'
 import { useScrollPause } from '@/lib/scroll-activity'
-import { prefetchTheme, useThemes } from '@/lib/theme-cache'
+import { isBundledThemes, prefetchTheme, useThemes } from '@/lib/theme-cache'
 import { formingNote, sortedThemes, themeCountLabel } from '@/lib/themes'
 
 const openBaskets = () => router.push('/baskets')
@@ -55,7 +55,11 @@ export default function HomeScreen() {
         type: 'section',
         key: 's-planets',
         title: 'Planets you can orbit',
-        right: q.isFetching ? 'updating…' : `updated ${timeAgo(d.updatedAt)}`,
+        right: isBundledThemes(d)
+          ? 'saved list · updating…'
+          : q.isFetching
+            ? 'updating…'
+            : `updated ${timeAgo(d.updatedAt)}`,
       },
       { type: 'note', key: 'n-count', text: themeCountLabel(d) },
     ]

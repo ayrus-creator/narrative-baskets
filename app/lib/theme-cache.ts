@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 import { QueryClient, useQuery } from '@tanstack/react-query'
 import { api, type NarrativesResponse } from '@/lib/api'
 import { retryDelay, retryTransient } from '@/lib/errors'
+import bundled from '@/assets/themes-fallback.json'
 
 /** The app's one query client (shared so lists can prefetch theme screens outside React). */
 export const queryClient = new QueryClient({
@@ -19,14 +20,26 @@ const MAX_AGE_MS = 7 * 24 * 3_600_000
  * once per launch, before the first screen (bounded by HYDRATE_WAIT_MS so a slow disk never blocks the app).
  */
 export const HYDRATE_WAIT_MS = 400
+
+/**
+ * A recent theme list bundled into the app (assets/themes-fallback.json, made by `npm run snapshot:themes` before
+ * a build): shown on a first launch with no saved list, so the app never opens empty while the server is still
+ * preparing. It is replaced by live data as soon as the server answers, and never saved as the phone's own copy.
+ */
+export const BUNDLED_THEMES = bundled as unknown as { at: number; data: NarrativesResponse }
+export const isBundledThemes = (d: NarrativesResponse | undefined) => !!d && d === BUNDLED_THEMES.data
+
 let hydrating: Promise<void> | null = null
-export function hydrateThemes(client: QueryClient = queryClient): Promise<void> {
+export function hydrateThemes(client: QueryClient = queryClient, fallback = BUNDLED_THEMES): Promise<void> {
   hydrating ??= AsyncStorage.getItem(STORE_KEY)
     .then((raw) => {
-      if (!raw || client.getQueryData(NARRATIVES_KEY)) return
-      const saved = JSON.parse(raw) as { at: number; data: NarrativesResponse }
-      if (Date.now() - saved.at > MAX_AGE_MS) return
-      client.setQueryData(NARRATIVES_KEY, saved.data, { updatedAt: saved.at })
+      if (client.getQueryData(NARRATIVES_KEY)) return
+      const saved = raw ? (JSON.parse(raw) as { at: number; data: NarrativesResponse }) : null
+      if (saved && Date.now() - saved.at <= MAX_AGE_MS) {
+        client.setQueryData(NARRATIVES_KEY, saved.data, { updatedAt: saved.at })
+      } else if (fallback?.data?.narratives) {
+        client.setQueryData(NARRATIVES_KEY, fallback.data, { updatedAt: fallback.at })
+      }
     })
     .catch(() => undefined)
   return hydrating

@@ -18,7 +18,7 @@ import {
 import { LiveLoading, Muted, SectionTitle, styles } from '@/components/ui'
 import type { Narrative } from '@/lib/api'
 import { useScrollPause } from '@/lib/scroll-activity'
-import { prefetchTheme, useThemes } from '@/lib/theme-cache'
+import { isBundledThemes, prefetchTheme, useThemes } from '@/lib/theme-cache'
 import { type HeatFilter, type ThemeSort, emptyBandNote, heatCounts, sortedThemes, themeCountLabel } from '@/lib/themes'
 import { ThemeControls } from '@/components/theme-controls'
 
@@ -59,7 +59,11 @@ export default function ExploreScreen() {
       {q.data ? (
         <ThemeControls counts={heatCounts(q.data)} filter={filter} sort={sort} onFilter={setFilter} onSort={setSort} />
       ) : null}
-      {q.data ? <Muted testID="theme-count">{themeCountLabel(q.data, filter)}</Muted> : null}
+      {q.data ? (
+        <Muted testID="theme-count">
+          {`${themeCountLabel(q.data, filter)}${isBundledThemes(q.data) ? ' · saved list, updating…' : ''}`}
+        </Muted>
+      ) : null}
       {q.isPending && q.failureCount > 0 ? <LiveLoading failures={q.failureCount} /> : null}
     </View>
   )

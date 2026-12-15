@@ -115,9 +115,17 @@ export class SnapshotService {
 
   /** Load from disk, refresh now, then every basketIntervalMs. */
   start(): void {
-    this.load();
+    const boot = Date.now();
+    const saved = this.load();
+    this.log(
+      saved
+        ? `boot: serving the saved snapshot from ${saved.updatedAt}; first scan started now`
+        : "boot: no saved snapshot (the host has no persistent disk?); first scan started now, /narratives answers 503 until it is ready",
+    );
     const tick = () => this.refresh().catch((e: Error) => this.log(`refresh failed, keeping the previous snapshot: ${e.message}`));
-    void tick();
+    void this.refresh()
+      .then(() => this.log(`boot: first snapshot ready ${((Date.now() - boot) / 1000).toFixed(0)}s after boot`))
+      .catch((e: Error) => this.log(`boot: first scan failed after ${((Date.now() - boot) / 1000).toFixed(0)}s: ${e.message}`));
     this.timer = setInterval(tick, this.basketIntervalMs);
   }
 

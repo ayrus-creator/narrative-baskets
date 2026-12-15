@@ -1,10 +1,18 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, render, waitFor } from '@testing-library/react-native'
+import { Text } from 'react-native'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SparkLine } from '@/components/charts'
 import { ENTRANCE_ROWS, entranceTracker } from '@/components/theme-list'
-import { NARRATIVES_KEY, hydrateThemes, resetThemeCache, useThemes } from '@/lib/theme-cache'
+import {
+  BUNDLED_THEMES,
+  NARRATIVES_KEY,
+  hydrateThemes,
+  isBundledThemes,
+  resetThemeCache,
+  useThemes,
+} from '@/lib/theme-cache'
 import { RESUME_MS } from '@/lib/scroll-activity'
 
 vi.mock('expo-router', () => ({ router: { push: vi.fn() }, Stack: { Screen: () => null } }))
@@ -48,14 +56,38 @@ describe('instant load', () => {
     await waitFor(() => expect(seen[seen.length - 1]).toBe('2026-12-15T01:00:00Z'))
   })
 
-  it('ignores a saved list older than a week', async () => {
+  it('ignores a saved list older than a week (falls back to the bundled list)', async () => {
     await AsyncStorage.setItem(
       'narrative-baskets:narratives:v1',
       JSON.stringify({ at: Date.now() - 8 * 86_400_000, data: LIST }),
     )
     const qc = new QueryClient()
-    await hydrateThemes(qc)
+    await hydrateThemes(qc, null as never)
     expect(qc.getQueryData(NARRATIVES_KEY)).toBeUndefined()
+  })
+
+  it('first launch with no saved list: the bundled list shows at once, then live data replaces it', async () => {
+    const qc = new QueryClient()
+    await hydrateThemes(qc)
+    const first = qc.getQueryData<typeof LIST>(NARRATIVES_KEY)!
+    expect(isBundledThemes(first as never)).toBe(true)
+    expect(BUNDLED_THEMES.data.narratives.length + BUNDLED_THEMES.data.watchlist.length).toBeGreaterThan(0)
+    expect(qc.getQueryState(NARRATIVES_KEY)?.dataUpdatedAt).toBe(BUNDLED_THEMES.at)
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ ...LIST, updatedAt: 'live' })))
+    function Probe() {
+      const q = useThemes()
+      return q.data ? <Text>{isBundledThemes(q.data) ? 'bundled' : q.data.updatedAt}</Text> : null
+    }
+    const s = await render(
+      <QueryClientProvider client={qc}>
+        <Probe />
+      </QueryClientProvider>,
+    )
+    expect(s.getByText('bundled')).toBeTruthy()
+    await waitFor(() => expect(s.getByText('live')).toBeTruthy())
+    // The bundled list is never saved as the phone's own copy; the live one is.
+    const saved = JSON.parse((await AsyncStorage.getItem('narrative-baskets:narratives:v1'))!)
+    expect(saved.data.updatedAt).toBe('live')
   })
 })
 

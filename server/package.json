@@ -13,7 +13,8 @@
     "capture-fixtures": "tsx scripts/captureFixtures.ts",
     "heat": "tsx src/cli/heat.ts",
     "demo:treasury": "tsx scripts/demoTreasury.ts",
-    "demo:smoke": "tsx scripts/demoSmoke.ts"
+    "demo:smoke": "tsx scripts/demoSmoke.ts",
+    "lite-snapshot": "tsx src/cli/liteSnapshot.ts"
   },
   "type": "module",
   "dependencies": {
