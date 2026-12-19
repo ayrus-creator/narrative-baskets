@@ -3,6 +3,7 @@ import { serve } from "@hono/node-server";
 import { createApp, snapshotCoins } from "./app.js";
 import { demoFromEnv, liveDeps } from "./context.js";
 import { SnapshotService } from "./snapshot.js";
+import { startKeepAlive } from "./lib/keepAlive.js";
 
 const port = Number(process.env.PORT ?? 8787);
 const deps = liveDeps();
@@ -39,4 +40,6 @@ const app = createApp({ ...deps, demo }, snapshots, {
 });
 serve({ fetch: app.fetch, port, hostname: "0.0.0.0" }, (info) => {
   console.log(`basket engine listening on port ${info.port}`);
+  // Keep the free Render instance awake (it sleeps after 15 idle minutes).
+  startKeepAlive();
 });
